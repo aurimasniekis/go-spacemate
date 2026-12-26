@@ -171,7 +171,7 @@ func (s *Service) terralink(l *link.Link) error {
 				"instructions":    optional("", "Added to the assistant's instructions."),
 				"knowledge": {Type: schema.TypeList, Optional: true, Description: "Files of SpaceMan role memory the assistant may read.", Element: &schema.TypeSpec{Type: schema.TypeObject, Fields: map[string]*schema.TypeSpec{
 					"role": {Type: schema.TypeString}, "pattern": {Type: schema.TypeString}, "level": {Type: schema.TypeString}}}},
-				"notify_on": {Type: schema.TypeSet, Element: &schema.TypeSpec{Type: schema.TypeString}, Optional: true, Description: "What the requester hears about: created, question, approved, rejected, delivered, completed."},
+				"notify_on": {Type: schema.TypeSet, Element: &schema.TypeSpec{Type: schema.TypeString}, Optional: true, Description: "What people hear about: created (reviewers), question, approved, rejected, delivered, completed (the requester)."},
 			}},
 		Create: func(ctx context.Context, cfg spaceState) (spaceState, error) {
 			sp, err := s.Create(ctx, cfg.input())

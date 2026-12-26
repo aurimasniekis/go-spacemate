@@ -51,9 +51,10 @@ type Source struct {
 	Level   string `json:"level" enum:"project_summary,documentation,technical_read_only" doc:"The least inquiry access that may read it"`
 }
 
-// Notify says which changes of a task the requester hears about.
+// Notify says which changes of a task people hear about: reviewers of new
+// proposals, the requester of everything else.
 type Notify struct {
-	Created   bool `json:"created"`
+	Created   bool `json:"created" doc:"Tell reviewers about new proposals"`
 	Question  bool `json:"question" doc:"The reviewer asked for information"`
 	Approved  bool `json:"approved"`
 	Rejected  bool `json:"rejected"`

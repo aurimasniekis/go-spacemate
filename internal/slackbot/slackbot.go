@@ -1,0 +1,548 @@
+// Package slackbot connects Slack to the conversation service, over Socket
+// Mode: the server opens the connection, so it needs no public address.
+//
+// The rules of a shared channel are here, in code, and no setting turns them
+// off: only a new message that mentions the bot is a request, the answer goes
+// into its thread, and it starts with a mention of whoever asked.
+package slackbot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/slack-go/slack"
+	"github.com/slack-go/slack/slackevents"
+	"github.com/slack-go/slack/socketmode"
+
+	"github.com/aurimasniekis/go-spacemate/internal/chat"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/spaces"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
+)
+
+const (
+	// Command and Shortcut are what the app manifest declares.
+	Command  = "/spacemate"
+	Shortcut = "create_task"
+
+	pageSize = 200
+	maxPages = 50
+	recent   = 40 // messages of a direct message
+	rolling  = 12 * time.Hour
+	nameAge  = time.Hour
+	longest  = 30_000 // Slack cuts at 40,000
+)
+
+// Scopes are what the bot needs. Without the last one it only cannot show
+// that it is working on an answer.
+//
+//nolint:gochecknoglobals // read-only
+var Scopes = []string{"app_mentions:read", "channels:history", "groups:history", "im:history", "channels:read", "groups:read", "users:read", "chat:write", "commands", "reactions:write"}
+
+// Bot is the adapter.
+type Bot struct {
+	*chat.Connection
+	st   *store.Store
+	chat *chat.Service
+	log  *slog.Logger
+	url  string // of the Slack API; empty: the real one
+
+	mu    sync.Mutex
+	conn  *connected
+	names map[string]person
+}
+
+type connected struct {
+	api                               *slack.Client
+	team, enterprise, user, bot, base string
+}
+
+type person struct {
+	name    string
+	foreign bool
+	at      time.Time
+}
+
+// New returns the adapter and registers it. url replaces the address of
+// Slack's API, for tests.
+func New(st *store.Store, c *chat.Service, log *slog.Logger, url string) *Bot {
+	b := &Bot{Connection: chat.NewConnection(chat.Slack, log), st: st, chat: c, log: log, url: url, names: map[string]person{}}
+	c.Register(chat.Slack, b)
+	return b
+}
+
+// Run keeps the bot connected until ctx ends.
+func (b *Bot) Run(ctx context.Context) { b.Connection.Run(ctx, b.connect) }
+
+//nolint:gochecknoglobals // sentinel
+var errNotConnected = errors.New("not connected to Slack")
+
+func (b *Bot) current() (*connected, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.conn == nil {
+		return nil, errNotConnected
+	}
+	return b.conn, nil
+}
+
+func (b *Bot) connect(ctx context.Context) error {
+	cfg, err := settings.Slack.Get(ctx, b.st.Read())
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	b.conn, b.names = nil, map[string]person{}
+	b.mu.Unlock()
+	if !cfg.Enabled {
+		return chat.ErrOff
+	}
+	bot, err1 := settings.Slack.Secret(ctx, b.st, "bot_token")
+	app, err2 := settings.Slack.Secret(ctx, b.st, "app_token")
+	if err := errors.Join(err1, err2); err != nil {
+		return err
+	}
+	if bot == "" || app == "" {
+		return errors.New("the bot token or the app token is missing")
+	}
+	b.Set(ctx, chat.ConnectionStatus{State: chat.Connecting})
+	opts := []slack.Option{slack.OptionAppLevelToken(app), slack.OptionHTTPClient(&http.Client{Timeout: 30 * time.Second})}
+	if b.url != "" {
+		opts = append(opts, slack.OptionAPIURL(b.url))
+	}
+	api := slack.New(bot, opts...)
+	who, err := api.AuthTestContext(ctx)
+	if err != nil {
+		return fmt.Errorf("sign in to Slack: %w", err)
+	}
+	c := &connected{api: api, team: who.TeamID, enterprise: who.EnterpriseID, user: who.UserID, bot: who.BotID, base: strings.TrimRight(who.URL, "/")}
+	b.mu.Lock()
+	b.conn = c
+	b.mu.Unlock()
+	st := chat.ConnectionStatus{State: chat.Connected, Name: "@" + who.User + " in " + who.Team, Installation: who.TeamID, Missing: missing(who.Header.Get("X-OAuth-Scopes"))}
+
+	sock := socketmode.New(api)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() { ended <- sock.RunContext(ctx) }()
+	for {
+		select {
+		case err := <-ended:
+			return err
+		case e := <-sock.Events:
+			b.event(ctx, c, sock, e, st)
+		}
+	}
+}
+
+func missing(granted string) []string {
+	out := []string{}
+	if granted == "" {
+		return out // Slack did not say
+	}
+	have := strings.Split(strings.ReplaceAll(granted, " ", ""), ",")
+	for _, s := range Scopes {
+		if !slices.Contains(have, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (b *Bot) event(ctx context.Context, c *connected, sock *socketmode.Client, e socketmode.Event, st chat.ConnectionStatus) {
+	switch e.Type {
+	case socketmode.EventTypeConnected:
+		b.Set(ctx, st)
+		return
+	case socketmode.EventTypeConnectionError:
+		st.State = chat.Failing
+		if d, ok := e.Data.(*slack.ConnectionErrorEvent); ok {
+			st.Error = d.Error()
+		}
+		b.Set(ctx, st)
+		return
+	}
+	if e.Request == nil || e.Request.EnvelopeID == "" {
+		return
+	}
+	var err error
+	switch d := e.Data.(type) {
+	case slackevents.EventsAPIEvent:
+		switch in := d.InnerEvent.Data.(type) {
+		case *slackevents.AppMentionEvent:
+			err = b.mention(ctx, c, in)
+		case *slackevents.MessageEvent:
+			err = b.direct(ctx, c, in)
+		}
+	case slack.SlashCommand:
+		err = b.slash(ctx, c, d)
+	case slack.InteractionCallback:
+		if d.Type == slack.InteractionTypeMessageAction && d.CallbackID == Shortcut {
+			err = b.shortcut(ctx, c, d)
+		}
+	}
+	if err != nil {
+		// Not acknowledged: Slack sends it again.
+		b.log.Error("store a Slack event", "error", err)
+		return
+	}
+	if err := sock.Ack(*e.Request); err != nil {
+		b.log.Warn("acknowledge a Slack event", "error", err)
+	}
+}
+
+// mention takes a request of a shared channel.
+func (b *Bot) mention(ctx context.Context, c *connected, e *slackevents.AppMentionEvent) error {
+	// An edit that adds a mention, bots and the bot itself are no requests;
+	// neither is a message without the mention, whatever Slack calls it.
+	if e.Edited != nil || e.BotID != "" || e.User == "" || e.User == c.user || !strings.Contains(e.Text, "<@"+c.user+">") || strings.HasPrefix(e.Channel, "D") {
+		return nil
+	}
+	return b.request(ctx, c, e.Channel, e.TimeStamp, e.ThreadTimeStamp, e.User, e.UserTeam, e.Text, files(e.Files), false)
+}
+
+// direct takes a direct message. Every other kind of message is left alone,
+// even if Slack is set up to send it.
+func (b *Bot) direct(ctx context.Context, c *connected, e *slackevents.MessageEvent) error {
+	if e.ChannelType != "im" || e.SubType != "" && e.SubType != "file_share" || e.BotID != "" || e.User == "" || e.User == c.user || e.User == "USLACKBOT" {
+		return nil
+	}
+	attached := ""
+	if e.Message != nil {
+		if e.Message.Edited != nil {
+			return nil
+		}
+		attached = files(e.Message.Files)
+	}
+	return b.request(ctx, c, e.Channel, e.TimeStamp, e.ThreadTimeStamp, e.User, e.UserTeam, e.Text, attached, true)
+}
+
+func (b *Bot) request(ctx context.Context, c *connected, channel, ts, thread, user, team, text, attached string, private bool) error {
+	p := b.person(ctx, c, user, team)
+	in := chat.Incoming{Key: "slack:" + c.team + ":" + channel + ":" + ts, Platform: chat.Slack, Installation: c.team, ChannelID: channel, ThreadID: thread, Private: private,
+		Person:  spaces.Person{Platform: chat.Slack, Installation: c.team, ExternalID: user, Name: p.name, Foreign: p.foreign},
+		Message: chat.Message{ID: ts, AuthorID: user, AuthorName: p.name, Kind: chat.Human, Text: b.read(ctx, c, strings.TrimSpace(strings.ReplaceAll(text, "<@"+c.user+">", ""))) + attached, At: when(ts)},
+		To:      chat.Destination{Installation: c.team, ChannelID: channel, ThreadID: thread, MentionID: user, MentionName: p.name, Private: private}}
+	in.URL = c.link(channel, ts, thread)
+	in.Command, in.Args = chat.Plain(in.Message.Text)
+	if !private {
+		in.ChannelName = b.channel(ctx, c, channel)
+		if thread == "" { // the request starts the thread
+			in.ThreadID, in.To.ThreadID = ts, ts
+		}
+	}
+	if in.Message.Text == "" {
+		in.Command, in.Message.Text = "help", "(only a mention)"
+		if in.ThreadID != ts && !private { // "@SpaceMate" below a discussion means: look at this
+			in.Command, in.Message.Text = "", "(only a mention: help with this discussion)"
+		}
+	}
+	_, err := b.chat.Accept(ctx, in)
+	return err
+}
+
+func (b *Bot) slash(ctx context.Context, c *connected, d slack.SlashCommand) error {
+	if d.Command != Command {
+		return nil
+	}
+	p := b.person(ctx, c, d.UserID, d.TeamID)
+	in := b.alone(c, "command:"+d.TriggerID, d.ChannelID, d.UserID, p)
+	in.ChannelName = d.ChannelName
+	in.Message.Text = b.read(ctx, c, d.Text)
+	in.Command, in.Args = chat.Parse(in.Message.Text)
+	in.Alone = true
+	if in.Message.Text == "" {
+		in.Message.Text = "help"
+	}
+	_, err := b.chat.Accept(ctx, in)
+	return err
+}
+
+// shortcut turns a message somebody chose into a proposal of whoever chose it.
+func (b *Bot) shortcut(ctx context.Context, c *connected, d slack.InteractionCallback) error {
+	p := b.person(ctx, c, d.User.ID, d.User.TeamID)
+	in := b.alone(c, "shortcut:"+d.TriggerID, d.Channel.ID, d.User.ID, p)
+	in.ChannelName = d.Channel.Name
+	in.ThreadID = d.Message.ThreadTimestamp
+	if in.ThreadID == "" {
+		in.ThreadID = d.Message.Timestamp
+	}
+	in.Until = d.Message.Timestamp
+	in.URL = c.link(d.Channel.ID, d.Message.Timestamp, d.Message.ThreadTimestamp)
+	in.Command, in.Args = chat.FromMessage, b.read(ctx, c, d.Message.Text)
+	in.Message.Text = "Propose a task from the last message of the discussion, which I selected. The messages before it are only its background."
+	if in.Private { // a conversation the bot is not in: all it has is the message
+		in.Supplied, in.Alone = []chat.Message{b.message(ctx, c, d.Message.Msg)}, true
+	}
+	_, err := b.chat.Accept(ctx, in)
+	return err
+}
+
+// alone is a request that is not a message, so only its person sees the
+// answer.
+func (b *Bot) alone(c *connected, id, channel, user string, p person) chat.Incoming {
+	private := strings.HasPrefix(channel, "D")
+	in := chat.Incoming{Key: "slack:" + c.team + ":" + id, Platform: chat.Slack, Installation: c.team, ChannelID: channel, ThreadID: id, Private: private,
+		Person:  spaces.Person{Platform: chat.Slack, Installation: c.team, ExternalID: user, Name: p.name, Foreign: p.foreign},
+		Message: chat.Message{ID: id, AuthorID: user, AuthorName: p.name, Kind: chat.Human, At: time.Now().UTC()},
+		To:      chat.Destination{Installation: c.team, ChannelID: channel, MentionID: user, MentionName: p.name, Ephemeral: true}}
+	if private { // it may be a conversation of two other people
+		in.To = chat.Destination{Installation: c.team, ChannelID: user, MentionID: user, MentionName: p.name, Private: true}
+	}
+	return in
+}
+
+func (c *connected) link(channel, ts, thread string) string {
+	if c.base == "" {
+		return ""
+	}
+	u := c.base + "/archives/" + channel + "/p" + strings.ReplaceAll(ts, ".", "")
+	if thread != "" && thread != ts {
+		u += "?thread_ts=" + thread + "&cid=" + channel
+	}
+	return u
+}
+
+func when(ts string) time.Time {
+	sec, frac, _ := strings.Cut(ts, ".")
+	s, err := strconv.ParseInt(sec, 10, 64)
+	if err != nil {
+		return time.Now().UTC()
+	}
+	us, _ := strconv.ParseInt((frac + "000000")[:6], 10, 64)
+	return time.Unix(s, us*1000).UTC()
+}
+
+func files(list []slack.File) string {
+	out := ""
+	for _, f := range list {
+		out += "\n[attached file, not readable here: " + f.Name + "]"
+	}
+	return out
+}
+
+// person looks up who a user is. Whoever cannot be looked up counts as
+// somebody of another organization.
+func (b *Bot) person(ctx context.Context, c *connected, id, team string) person {
+	b.mu.Lock()
+	p, ok := b.names[id]
+	b.mu.Unlock()
+	if ok && time.Since(p.at) < nameAge {
+		return p
+	}
+	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	u, err := c.api.GetUserInfoContext(ctx, id)
+	if err != nil {
+		b.log.Warn("look up a Slack user", "error", err)
+		return person{name: id, foreign: team == "" || team != c.team}
+	}
+	p = person{name: u.Profile.DisplayName, at: time.Now(), foreign: u.IsStranger || u.TeamID != c.team && (c.enterprise == "" || u.Enterprise.EnterpriseID != c.enterprise)}
+	for _, n := range []string{u.RealName, u.Name, id} {
+		if p.name == "" {
+			p.name = n
+		}
+	}
+	b.mu.Lock()
+	b.names[id] = p
+	b.mu.Unlock()
+	return p
+}
+
+func (b *Bot) channel(ctx context.Context, c *connected, id string) string {
+	b.mu.Lock()
+	p, ok := b.names[id]
+	b.mu.Unlock()
+	if ok && time.Since(p.at) < nameAge {
+		return p.name
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	ch, err := c.api.GetConversationInfoContext(ctx, &slack.GetConversationInfoInput{ChannelID: id})
+	if err != nil {
+		return id
+	}
+	b.mu.Lock()
+	b.names[id] = person{name: "#" + ch.Name, at: time.Now()}
+	b.mu.Unlock()
+	return "#" + ch.Name
+}
+
+func (b *Bot) message(ctx context.Context, c *connected, m slack.Msg) chat.Message {
+	out := chat.Message{ID: m.Timestamp, AuthorID: m.User, Kind: chat.Human, Text: b.read(ctx, c, m.Text) + files(m.Files), At: when(m.Timestamp)}
+	switch {
+	case m.User == c.user || m.BotID != "" && m.BotID == c.bot:
+		out.Kind, out.AuthorName = chat.Assistant, "SpaceMate"
+	case m.BotID != "" || m.SubType == "bot_message":
+		out.Kind, out.AuthorName = chat.Bot, m.Username
+		if out.AuthorID == "" {
+			out.AuthorID = m.BotID
+		}
+	default:
+		out.AuthorName = b.person(ctx, c, m.User, m.Team).name
+	}
+	return out
+}
+
+// History reads the thread of a request up to and including it, page by page.
+func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, err error) {
+	c, err := b.current()
+	if err != nil {
+		return h, err
+	}
+	until := in.Until
+	if until == "" {
+		until = in.Message.ID
+	}
+	add := func(list []slack.Message) {
+		for _, m := range list {
+			// Slack pads neither part of a timestamp differently, so text
+			// compares as time does. What came later does not count.
+			skip := m.SubType != "" && !slices.Contains([]string{"bot_message", "file_share", "thread_broadcast", "me_message"}, m.SubType)
+			if !skip && m.Timestamp <= until && !slices.ContainsFunc(h.Messages, func(o chat.Message) bool { return o.ID == m.Timestamp }) {
+				h.Messages = append(h.Messages, b.message(ctx, c, m.Msg))
+			}
+		}
+	}
+	defer func() {
+		slices.SortStableFunc(h.Messages, func(a, b chat.Message) int { return strings.Compare(a.ID, b.ID) })
+		i := slices.IndexFunc(h.Messages, func(m chat.Message) bool { return m.ID == in.Message.ID })
+		if i < 0 {
+			h.Messages = append(h.Messages, in.Message)
+		} else {
+			h.Messages[i] = in.Message // as it was sent, not as it was edited since
+		}
+	}()
+	switch {
+	case in.Private && in.ThreadID == "":
+		res, err := again(ctx, func() (*slack.GetConversationHistoryResponse, error) {
+			return c.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{ChannelID: in.ChannelID, Latest: until, Inclusive: true, Limit: recent,
+				Oldest: strconv.FormatInt(in.Message.At.Add(-rolling).Unix(), 10) + ".000000"})
+		})
+		if err != nil {
+			return h, err
+		}
+		add(res.Messages)
+		return h, nil
+	case in.ThreadID == in.Message.ID:
+		return h, nil // the request starts the thread
+	}
+	cursor := ""
+	for range maxPages {
+		type page struct {
+			list []slack.Message
+			more bool
+			next string
+		}
+		p, err := again(ctx, func() (p page, err error) {
+			p.list, p.more, p.next, err = c.api.GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{ChannelID: in.ChannelID, Timestamp: in.ThreadID, Cursor: cursor,
+				Latest: until, Inclusive: true, Limit: pageSize})
+			return p, err
+		})
+		if err != nil {
+			return h, err
+		}
+		add(p.list)
+		if !p.more || p.next == "" {
+			if len(h.Messages) == 0 || h.Messages[0].ID != in.ThreadID {
+				h.Missing = "the first message of the thread is not there"
+			}
+			return h, nil
+		}
+		cursor = p.next
+	}
+	h.Missing = fmt.Sprintf("the thread has more than %d messages", len(h.Messages))
+	return h, nil
+}
+
+// again waits when Slack asks to, as long as the request may take.
+func again[T any](ctx context.Context, f func() (T, error)) (T, error) {
+	for range 3 {
+		v, err := f()
+		var limit *slack.RateLimitedError
+		if !errors.As(err, &limit) {
+			return v, err
+		}
+		if end, ok := ctx.Deadline(); ok && time.Until(end) < limit.RetryAfter+10*time.Second {
+			return v, err
+		}
+		select {
+		case <-ctx.Done():
+			return v, ctx.Err()
+		case <-time.After(limit.RetryAfter):
+		}
+	}
+	return f()
+}
+
+// Working marks the request with a reaction. Without the permission for it
+// nothing happens.
+func (b *Bot) Working(ctx context.Context, in chat.Incoming) {
+	if in.To.Ephemeral || in.Until != "" || in.Alone {
+		return
+	}
+	if c, err := b.current(); err == nil {
+		_ = c.api.AddReactionContext(ctx, "eyes", slack.NewRefToMessage(in.ChannelID, in.Message.ID))
+	}
+}
+
+// Send posts Markdown. In a channel it goes into the thread and starts with a
+// mention of the person it is for, and mentions nobody else: everything a
+// mention could be made of is escaped.
+func (b *Bot) Send(ctx context.Context, to chat.Destination, markdown string) (string, error) {
+	c, err := b.current()
+	if err != nil {
+		return "", err
+	}
+	if to.Installation != c.team {
+		return "", chat.PermanentError{Err: errors.New("the workspace is not the connected one")}
+	}
+	if !to.Private && !to.Ephemeral && to.ThreadID == "" {
+		return "", chat.PermanentError{Err: errors.New("a channel message without a thread")}
+	}
+	text := format(markdown)
+	if r := []rune(text); len(r) > longest {
+		text = string(r[:longest]) + " …"
+	}
+	if !to.Private && !to.Ephemeral {
+		text = "<@" + to.MentionID + "> " + text
+	}
+	opts := []slack.MsgOption{slack.MsgOptionText(text, false), slack.MsgOptionDisableLinkUnfurl(), slack.MsgOptionDisableMediaUnfurl(), slack.MsgOptionParse(false), slack.MsgOptionLinkNames(false)}
+	if to.Ephemeral {
+		_, err := c.api.PostEphemeralContext(ctx, to.ChannelID, to.MentionID, opts...)
+		var refused slack.SlackErrorResponse
+		if !errors.As(err, &refused) || refused.Err != "channel_not_found" && refused.Err != "not_in_channel" {
+			return "", failure(err)
+		}
+		// The bot is not in the channel: say it in a direct message.
+		to.ChannelID = to.MentionID
+	} else if to.ThreadID != "" {
+		opts = append(opts, slack.MsgOptionTS(to.ThreadID)) // never broadcast to the channel
+	}
+	_, ts, err := c.api.PostMessageContext(ctx, to.ChannelID, opts...)
+	return ts, failure(err)
+}
+
+func failure(err error) error {
+	if err == nil {
+		return nil
+	}
+	var limit *slack.RateLimitedError
+	if errors.As(err, &limit) {
+		return chat.RetryError{Err: err, After: limit.RetryAfter}
+	}
+	var refused slack.SlackErrorResponse
+	if errors.As(err, &refused) && !slices.Contains([]string{"internal_error", "fatal_error", "service_unavailable", "request_timeout", "ratelimited", "team_added_to_org"}, refused.Err) {
+		return chat.PermanentError{Err: err}
+	}
+	return err
+}

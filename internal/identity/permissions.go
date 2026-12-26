@@ -42,6 +42,8 @@ var (
 	TasksPropose = rbac.Permission{Object: "tasks", Action: "propose"}
 	TasksReview  = rbac.Permission{Object: "tasks", Action: "review"}
 	AssistantUse = rbac.Permission{Object: "assistant", Action: "use"}
+	// ConversationsInspect reads what others wrote, for finding faults.
+	ConversationsInspect = rbac.Permission{Object: "conversations", Action: "inspect"}
 )
 
 // Roles, from weakest to strongest.

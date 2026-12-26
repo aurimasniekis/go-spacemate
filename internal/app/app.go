@@ -40,6 +40,8 @@ import (
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/link"
 
 	"github.com/aurimasniekis/go-spacemate/internal/board"
+	"github.com/aurimasniekis/go-spacemate/internal/chat"
+	"github.com/aurimasniekis/go-spacemate/internal/claude"
 	"github.com/aurimasniekis/go-spacemate/internal/config"
 	"github.com/aurimasniekis/go-spacemate/internal/drain"
 	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
@@ -50,9 +52,11 @@ import (
 	"github.com/aurimasniekis/go-spacemate/internal/scheduler"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/setup"
+	"github.com/aurimasniekis/go-spacemate/internal/slackbot"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/storage"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/telegrambot"
 	"github.com/aurimasniekis/go-spacemate/internal/terralink"
 	"github.com/aurimasniekis/go-spacemate/internal/webui"
 )
@@ -73,7 +77,11 @@ type App struct {
 	// Spaces and Board are the product: who works where, and on what.
 	Spaces *spaces.Service
 	Board  *board.Service
-	Jobs   *scheduler.Scheduler
+	// Chat is the conversation service behind the web chat, Slack and Telegram.
+	Chat     *chat.Service
+	Slack    *slackbot.Bot
+	Telegram *telegrambot.Bot
+	Jobs     *scheduler.Scheduler
 	// Webhooks and Pulse are nil while their module is off.
 	Webhooks *publish.Webhooks
 	Pulse    *publish.Pulse
@@ -95,6 +103,7 @@ type App struct {
 	handler  http.Handler
 	mgmt     http.Handler
 	listener net.Listener
+	spaceman watch
 }
 
 // Options tune New.
@@ -106,6 +115,11 @@ type Options struct {
 	// OIDC adds options to the single sign-on client; tests give the network
 	// policy of a local identity provider here.
 	OIDC []oidc.Option
+	// Runtime replaces Claude Code, for tests and the demo.
+	Runtime chat.Runtime
+	// SlackURL and TelegramURL replace the addresses of the platforms' APIs,
+	// for tests.
+	SlackURL, TelegramURL string
 	// Listener, when set, is what Run serves on instead of http.listen.
 	Listener net.Listener
 }
@@ -156,7 +170,13 @@ func (a *App) wire(ctx context.Context, o Options) error {
 	// The roles are only read when somebody asks, after every module is known.
 	a.Spaces = spaces.New(a.Store, func() rbac.Policy { return identity.Policy(a.permissions()) }, a.log)
 	a.Board = board.New(a.Store, a.Spaces, a.log, a.URL)
-	a.modules, a.features = []modules.Module{a.core(), a.Spaces.Module(), a.Board.Module()}, map[string]bool{}
+	if o.Runtime == nil {
+		o.Runtime = claude.Runtime{}
+	}
+	a.Chat = chat.New(a.Store, a.Spaces, a.Board, o.Runtime, a.log, a.URL)
+	a.Slack = slackbot.New(a.Store, a.Chat, a.log, o.SlackURL)
+	a.Telegram = telegrambot.New(a.Store, a.Chat, a.Spaces, a.log, o.TelegramURL)
+	a.modules, a.features = []modules.Module{a.core(), a.Spaces.Module(), a.Board.Module(), a.Chat.Module(), a.platforms()}, map[string]bool{}
 	for _, m := range a.optional() {
 		if a.features[m.id] = m.on; m.on {
 			a.modules = append(a.modules, m.build())
@@ -603,6 +623,13 @@ func (a *App) retain(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
+	// Tasks keep what they need of a conversation; what was only read along
+	// goes earlier than what was said to SpaceMate.
+	remove(keep.ThreadContextDays, `DELETE FROM conversation_messages WHERE kind = 'context' AND stored_at < ?`)
+	remove(keep.ThreadContextDays, `DELETE FROM conversation_summaries WHERE created_at < ?`)
+	remove(keep.ConversationDays, `DELETE FROM conversations WHERE updated_at < ? AND NOT EXISTS (SELECT 1 FROM invocations i WHERE i.conversation_id = conversations.id AND i.state IN ('queued', 'running'))`)
+	remove(keep.ConversationDays, `DELETE FROM outgoing_messages WHERE state NOT IN ('pending', 'sending') AND created_at < ?`)
+	remove(keep.NotificationDays, `DELETE FROM notifications WHERE created_at < ?`)
 	remove(keep.MCPDays, `DELETE FROM mcp_calls WHERE at < ?`)
 	remove(keep.DeliveriesDays, `DELETE FROM webhook_deliveries WHERE status IN ('succeeded', 'dead') AND created_at < ?`)
 	if keep.DeliveriesDays > 0 && a.relay != nil {

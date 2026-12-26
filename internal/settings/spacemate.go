@@ -50,7 +50,7 @@ const (
 type AssistantValues struct {
 	Enabled bool   `json:"enabled" doc:"Answer questions with Claude Code. Boards work without it."`
 	Binary  string `json:"binary" maxLength:"500" doc:"The claude program; empty: from PATH"`
-	Auth    string `json:"auth" enum:"api_key,oauth_token,host_login" doc:"api_key and oauth_token use the stored credential in a configuration of their own; host_login uses the sign-in of the user the server runs as"`
+	Auth    string `json:"auth" enum:"api_key,oauth_token,host_login" doc:"api_key and oauth_token use the stored credential in a configuration of their own; host_login uses the sign-in and plugins of the user the server runs as, and is meant for trying it out"`
 	Model   string `json:"model" maxLength:"100" doc:"Model name or alias; empty: Claude Code's default"`
 
 	Credential      string `json:"credential,omitempty" writeOnly:"true" maxLength:"2000" doc:"API key, or the token of claude setup-token; leave out to keep the stored one"`

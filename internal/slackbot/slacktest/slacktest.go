@@ -1,0 +1,332 @@
+// Package slacktest is a stand-in for Slack: the methods of the Web API the
+// bot uses and a Socket Mode connection. It is written from Slack's
+// documentation; passing against it is no proof that Slack agrees.
+package slacktest
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// Who is there.
+const (
+	Team = "T0001"
+	Bot  = "UBOT"
+)
+
+// Tokens it accepts.
+const (
+	BotToken = "xoxb-0000000000-good"
+	AppToken = "xapp-0000000000-good"
+)
+
+// Msg is a message in a channel.
+type Msg struct {
+	User   string `json:"user,omitempty"`
+	BotID  string `json:"bot_id,omitempty"`
+	Text   string `json:"text"`
+	TS     string `json:"ts"`
+	Thread string `json:"thread_ts,omitempty"`
+	Sub    string `json:"subtype,omitempty"`
+}
+
+// Post is what the bot sent.
+type Post struct {
+	Method, Channel, User, Text, Thread, Broadcast string
+}
+
+// Server is the stand-in.
+type Server struct {
+	srv  *httptest.Server
+	tb   testing.TB
+	mu   sync.Mutex
+	conn *websocket.Conn
+	acks map[string]chan bool
+	n    int
+
+	channels map[string][]Msg
+	names    map[string]string
+	foreign  map[string]bool
+	posts    []Post
+	calls    map[string]int
+	// PageSize is how many messages conversations.replies returns at once.
+	PageSize int
+	// Fail answers a method with an error, such as "missing_scope".
+	fail map[string]string
+	// limit answers a method once with 429.
+	limit map[string]int
+}
+
+// New starts it.
+func New(tb testing.TB) *Server {
+	tb.Helper()
+	s := &Server{tb: tb, acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, calls: map[string]int{}, PageSize: 200,
+		fail: map[string]string{}, limit: map[string]int{}}
+	s.srv = httptest.NewServer(s)
+	tb.Cleanup(func() {
+		s.mu.Lock()
+		if s.conn != nil {
+			_ = s.conn.Close()
+		}
+		s.mu.Unlock()
+		s.srv.Close()
+	})
+	return s
+}
+
+// URL is the address of the API.
+func (s *Server) URL() string { return s.srv.URL + "/api/" }
+
+// Person adds a user.
+func (s *Server) Person(id, name string, foreign bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.names[id], s.foreign[id] = name, foreign
+}
+
+// Say adds a message to a channel without telling the bot.
+func (s *Server) Say(channel string, m Msg) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.channels[channel] = append(s.channels[channel], m)
+}
+
+// Edit changes a message.
+func (s *Server) Edit(channel, ts, text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, m := range s.channels[channel] {
+		if m.TS == ts {
+			s.channels[channel][i].Text = text
+		}
+	}
+}
+
+// Fail makes a method fail; an empty reason ends that.
+func (s *Server) Fail(method, reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fail[method] = reason
+}
+
+// Limit makes the next call of a method answer 429.
+func (s *Server) Limit(method string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.limit[method]++
+}
+
+// Posts returns what the bot sent.
+func (s *Server) Posts() []Post {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Post{}, s.posts...)
+}
+
+// Calls counts the calls of a method.
+func (s *Server) Calls(method string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls[method]
+}
+
+// Connected reports whether the bot is.
+func (s *Server) Connected() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.conn != nil
+}
+
+// Drop ends the connection, as Slack does every few hours.
+func (s *Server) Drop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn != nil {
+		_ = s.conn.Close()
+		s.conn = nil
+	}
+}
+
+// Event sends an event of the Events API and returns whether it was
+// acknowledged.
+func (s *Server) Event(event map[string]any) bool {
+	return s.push("events_api", map[string]any{"type": "event_callback", "team_id": Team, "api_app_id": "A1", "event_id": "Ev1", "event_time": 1, "event": event})
+}
+
+// Mention says something to the bot in a channel and sends the event.
+func (s *Server) Mention(channel string, m Msg) bool {
+	s.Say(channel, m)
+	return s.Event(map[string]any{"type": "app_mention", "user": m.User, "text": m.Text, "ts": m.TS, "thread_ts": m.Thread, "channel": channel, "event_ts": m.TS, "bot_id": m.BotID})
+}
+
+// Message sends the event of an ordinary message.
+func (s *Server) Message(channel, kind string, m Msg) bool {
+	s.Say(channel, m)
+	return s.Event(map[string]any{"type": "message", "user": m.User, "text": m.Text, "ts": m.TS, "thread_ts": m.Thread, "channel": channel, "channel_type": kind, "event_ts": m.TS, "bot_id": m.BotID, "subtype": m.Sub})
+}
+
+// Slash sends the slash command.
+func (s *Server) Slash(channel, user, text string) bool {
+	s.mu.Lock()
+	s.n++
+	id := s.n
+	s.mu.Unlock()
+	return s.push("slash_commands", map[string]any{"command": "/spacemate", "text": text, "channel_id": channel, "channel_name": "general", "user_id": user, "team_id": Team, "trigger_id": fmt.Sprint("t", id)})
+}
+
+// Shortcut sends the message shortcut.
+func (s *Server) Shortcut(channel, user string, m Msg) bool {
+	return s.push("interactive", map[string]any{"type": "message_action", "callback_id": "create_task", "trigger_id": "s" + m.TS, "team": map[string]any{"id": Team},
+		"channel": map[string]any{"id": channel, "name": "general"}, "user": map[string]any{"id": user, "team_id": Team}, "message": map[string]any{"type": "message", "user": m.User, "text": m.Text, "ts": m.TS, "thread_ts": m.Thread}})
+}
+
+func (s *Server) push(kind string, payload any) bool {
+	s.tb.Helper()
+	s.mu.Lock()
+	s.n++
+	id, ack := fmt.Sprint("env", s.n), make(chan bool, 1)
+	s.acks[id] = ack
+	if s.conn == nil {
+		s.mu.Unlock()
+		s.tb.Fatal("the bot is not connected")
+	}
+	err := s.conn.WriteJSON(map[string]any{"type": kind, "envelope_id": id, "accepts_response_payload": false, "payload": payload})
+	s.mu.Unlock()
+	if err != nil {
+		s.tb.Fatal(err)
+	}
+	select {
+	case <-ack:
+		return true
+	case <-time.After(3 * time.Second): // as long as Slack waits
+		return false
+	}
+}
+
+func (s *Server) socket(w http.ResponseWriter, r *http.Request) {
+	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	c, err := up.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	s.conn = c
+	_ = c.WriteJSON(map[string]any{"type": "hello", "num_connections": 1})
+	s.mu.Unlock()
+	for {
+		var in struct {
+			EnvelopeID string `json:"envelope_id"`
+		}
+		if c.ReadJSON(&in) != nil {
+			s.mu.Lock()
+			if s.conn == c {
+				s.conn = nil
+			}
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Lock()
+		if a := s.acks[in.EnvelopeID]; a != nil {
+			a <- true
+			delete(s.acks, in.EnvelopeID)
+		}
+		s.mu.Unlock()
+	}
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/socket" {
+		s.socket(w, r)
+		return
+	}
+	method := strings.TrimPrefix(r.URL.Path, "/api/")
+	_ = r.ParseForm()
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if token == "" {
+		token = r.Form.Get("token")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls[method]++
+	answer := func(v map[string]any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	refuse := func(why string) { answer(map[string]any{"ok": false, "error": why}) }
+	want := BotToken
+	if method == "apps.connections.open" {
+		want = AppToken
+	}
+	if token != want {
+		refuse("invalid_auth")
+		return
+	}
+	if s.limit[method] > 0 {
+		s.limit[method]--
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	if why := s.fail[method]; why != "" {
+		refuse(why)
+		return
+	}
+	f := r.Form
+	switch method {
+	case "auth.test":
+		w.Header().Set("X-OAuth-Scopes", "app_mentions:read,chat:write,users:read,channels:history")
+		answer(map[string]any{"ok": true, "url": "https://example.slack.com/", "team": "Example", "user": "spacemate", "team_id": Team, "user_id": Bot, "bot_id": "BBOT"})
+	case "apps.connections.open":
+		answer(map[string]any{"ok": true, "url": strings.Replace(s.srv.URL, "http", "ws", 1) + "/socket"})
+	case "users.info":
+		id := f.Get("user")
+		name, ok := s.names[id]
+		if !ok {
+			refuse("user_not_found")
+			return
+		}
+		team := Team
+		if s.foreign[id] {
+			team = "T9999"
+		}
+		answer(map[string]any{"ok": true, "user": map[string]any{"id": id, "team_id": team, "name": name, "real_name": name, "profile": map[string]any{"display_name": name}, "is_stranger": s.foreign[id]}})
+	case "conversations.info":
+		answer(map[string]any{"ok": true, "channel": map[string]any{"id": f.Get("channel"), "name": "orbit-dev"}})
+	case "conversations.replies", "conversations.history":
+		list := []Msg{}
+		for _, m := range s.channels[f.Get("channel")] {
+			in := method == "conversations.history" && m.Thread == "" || method == "conversations.replies" && (m.TS == f.Get("ts") || m.Thread == f.Get("ts"))
+			if in && (f.Get("latest") == "" || m.TS <= f.Get("latest")) {
+				list = append(list, m)
+			}
+		}
+		from, _ := strconv.Atoi(f.Get("cursor"))
+		to := min(from+s.PageSize, len(list))
+		next := ""
+		if to < len(list) {
+			next = strconv.Itoa(to)
+		}
+		answer(map[string]any{"ok": true, "messages": list[from:to], "has_more": next != "", "response_metadata": map[string]any{"next_cursor": next}})
+	case "chat.postMessage", "chat.postEphemeral":
+		s.posts = append(s.posts, Post{method, f.Get("channel"), f.Get("user"), f.Get("text"), f.Get("thread_ts"), f.Get("reply_broadcast")})
+		s.n++
+		ts := fmt.Sprintf("%d.%06d", time.Now().Unix(), s.n)
+		if method == "chat.postMessage" {
+			s.channels[f.Get("channel")] = append(s.channels[f.Get("channel")], Msg{User: Bot, BotID: "BBOT", Text: f.Get("text"), TS: ts, Thread: f.Get("thread_ts")})
+		}
+		answer(map[string]any{"ok": true, "channel": f.Get("channel"), "ts": ts, "message_ts": ts})
+	case "reactions.add":
+		answer(map[string]any{"ok": true})
+	default:
+		refuse("unknown_method")
+	}
+}

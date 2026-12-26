@@ -277,6 +277,8 @@ CREATE TABLE invocations (
     seq             INTEGER NOT NULL UNIQUE,
     dedupe_key      TEXT NOT NULL UNIQUE,
     conversation_id TEXT NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+    requester       TEXT NOT NULL, -- account or chat identity, for limits
+    space_id        TEXT NOT NULL DEFAULT '',
     request         TEXT NOT NULL CHECK (json_valid(request)),
     state           TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed', 'canceled')),
     attempts        INTEGER NOT NULL DEFAULT 0,
@@ -294,6 +296,8 @@ CREATE TABLE invocations (
     finished_at     INTEGER
 ) STRICT;
 CREATE INDEX invocations_open ON invocations (state, next_attempt_at);
+CREATE INDEX invocations_requester ON invocations (requester, created_at);
+CREATE INDEX invocations_space ON invocations (space_id, created_at);
 CREATE INDEX invocations_conversation ON invocations (conversation_id, seq);
 
 CREATE TABLE assistant_tool_calls (

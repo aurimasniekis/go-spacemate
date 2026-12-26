@@ -41,6 +41,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the assistant is doing
+         * @description Requires `settings:read`.
+         */
+        get: operations["get-assistant-status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assistant/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try the assistant with one tiny question
+         * @description Requires `settings:manage`.
+         */
+        post: operations["test-assistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit-events": {
         parameters: {
             query?: never;
@@ -555,6 +595,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How Slack and Telegram are doing
+         * @description Requires `settings:read`.
+         */
+        get: operations["list-chat-connections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clients/{id}/policy": {
         parameters: {
             query?: never;
@@ -567,6 +627,122 @@ export interface paths {
         /** Narrow what one of my API tokens may do here */
         put: operations["set-client-policy"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List conversations
+         * @description Mine, and the shared threads I may read.
+         *
+         *     Requires `assistant:use`.
+         */
+        get: operations["list-conversations"];
+        put?: never;
+        /**
+         * Start a conversation
+         * @description Only you can read it.
+         *
+         *     Requires `assistant:use`.
+         */
+        post: operations["start-conversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a conversation
+         * @description Requires `assistant:use`.
+         */
+        get: operations["get-conversation"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete my conversation
+         * @description Tasks proposed in it stay.
+         *
+         *     Requires `assistant:use`.
+         */
+        delete: operations["delete-conversation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the answer being made
+         * @description Requires `assistant:use`.
+         */
+        post: operations["cancel-answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{id}/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read anybody's conversation to find a fault
+         * @description The reason goes to the audit log.
+         *
+         *     Requires `conversations:inspect`.
+         */
+        post: operations["inspect-conversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Continue a conversation
+         * @description Requires `assistant:use`.
+         */
+        post: operations["send-message"];
         delete?: never;
         options?: never;
         head?: never;
@@ -770,6 +946,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List my notifications
+         * @description Requires `tasks:read`.
+         */
+        get: operations["list-notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark my notifications as read
+         * @description Requires `tasks:read`.
+         */
+        post: operations["read-notifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/overview": {
         parameters: {
             query?: never;
@@ -844,6 +1060,34 @@ export interface paths {
          *     Requires `settings:manage`.
          */
         post: operations["test-pulse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assistant settings
+         * @description Secrets (credential) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         *
+         *     Requires `settings:read`.
+         */
+        get: operations["get-settings-assistant"];
+        /**
+         * Change the assistant settings
+         * @description Secrets (credential) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         *
+         *     Requires `settings:manage`.
+         */
+        put: operations["update-settings-assistant"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -950,6 +1194,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/slack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Slack settings
+         * @description Secrets (bot_token, app_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         *
+         *     Requires `settings:read`.
+         */
+        get: operations["get-settings-slack"];
+        /**
+         * Change the slack settings
+         * @description Secrets (bot_token, app_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         *
+         *     Requires `settings:manage`.
+         */
+        put: operations["update-settings-slack"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/spaceman": {
         parameters: {
             query?: never;
@@ -971,6 +1243,34 @@ export interface paths {
          *     Requires `settings:manage`.
          */
         put: operations["update-settings-spaceman"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Telegram settings
+         * @description Secrets (token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         *
+         *     Requires `settings:read`.
+         */
+        get: operations["get-settings-telegram"];
+        /**
+         * Change the telegram settings
+         * @description Secrets (token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         *
+         *     Requires `settings:manage`.
+         */
+        put: operations["update-settings-telegram"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1116,6 +1416,28 @@ export interface paths {
          *     Requires `spaces:manage`.
          */
         delete: operations["delete-space"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the assistant about a space
+         * @description Waits for the answer. The assistant can propose tasks when asked to; a person reviews them.
+         *
+         *     Requires `assistant:use`.
+         */
+        post: operations["ask-space"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1845,6 +2167,9 @@ export interface components {
             field: string;
             message: string;
         };
+        "Ask-spaceRequest": {
+            question: string;
+        };
         AuditActor: {
             channel?: string;
             id?: string;
@@ -2238,6 +2563,138 @@ export interface components {
             platform: string;
             version: string;
         };
+        ChatAskAnswer: {
+            answer: string;
+            conversation_id: string;
+            state: string;
+            /** @description Keys of proposals it made */
+            tasks: string[] | null;
+        };
+        ChatAssistantStatus: {
+            /** Format: double */
+            cost_usd: number;
+            enabled: boolean;
+            /** Format: int64 */
+            failed: number;
+            /**
+             * Format: int64
+             * @description In the last 24 hours
+             */
+            requests: number;
+            /** Format: int64 */
+            waiting: number;
+        };
+        ChatConnectionStatus: {
+            error: string;
+            /** @description Workspace or bot ID, as channels name it */
+            installation: string;
+            /** @description Permissions the bot should have but does not */
+            missing: string[] | null;
+            /** @description The bot, and its workspace */
+            name: string;
+            /** @enum {string} */
+            platform: "slack" | "telegram";
+            /** Format: date-time */
+            since: string;
+            /** @enum {string} */
+            state: "off" | "connecting" | "connected" | "error";
+        };
+        ChatConversation: {
+            /** @description Name of the channel; empty for a private conversation */
+            channel: string;
+            id: string;
+            /** @description The caller can continue it here */
+            mine: boolean;
+            /** @enum {string} */
+            platform: "web" | "slack" | "telegram";
+            private: boolean;
+            space_id: string;
+            space_name: string;
+            space_slug: string;
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+            url: string;
+            /** @description An answer is being made */
+            working: boolean;
+        };
+        ChatNotification: {
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            kind: string;
+            read: boolean;
+            space_slug: string;
+            task_key: string;
+            text: string;
+        };
+        ChatRequest: {
+            /** Format: double */
+            cost_usd: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            duration_ms: number;
+            /** @description For administrators */
+            error: string;
+            /** @description Why part of the discussion was missing */
+            history_note: string;
+            id: string;
+            message_id: string;
+            model: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "done" | "failed" | "canceled";
+            /** @description What the assistant looked at */
+            tools: string[] | null;
+        };
+        ChatShown: {
+            /** Format: date-time */
+            at: string;
+            author: string;
+            author_id: string;
+            id: string;
+            kind: string;
+            reply_to?: string;
+            /**
+             * @description trigger: addressed to SpaceMate; context: only read along
+             * @enum {string}
+             */
+            role: "trigger" | "context" | "answer" | "notice";
+            text: string;
+        };
+        ChatTestAnswer: {
+            /** Format: double */
+            cost_usd: number;
+            message: string;
+            model: string;
+            ok: boolean;
+        };
+        ChatTextInput: {
+            text: string;
+        };
+        ChatThread: {
+            /** @description Name of the channel; empty for a private conversation */
+            channel: string;
+            id: string;
+            messages: components["schemas"]["ChatShown"][] | null;
+            /** @description The caller can continue it here */
+            mine: boolean;
+            /** @enum {string} */
+            platform: "web" | "slack" | "telegram";
+            private: boolean;
+            requests: components["schemas"]["ChatRequest"][] | null;
+            space_id: string;
+            space_name: string;
+            space_slug: string;
+            /** @description Keys of the tasks proposed in it */
+            tasks: string[] | null;
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+            url: string;
+            /** @description An answer is being made */
+            working: boolean;
+        };
         HealthCheckResult: {
             code?: string;
             detail?: string;
@@ -2494,11 +2951,20 @@ export interface components {
             updated_at: string;
             username: string;
         };
+        "Inspect-conversationRequest": {
+            reason: string;
+        };
         ListActivityEntryBody: {
             items: components["schemas"]["BoardActivityEntry"][] | null;
         };
         ListBindingBody: {
             items: components["schemas"]["SpacesBinding"][] | null;
+        };
+        ListConnectionStatusBody: {
+            items: components["schemas"]["ChatConnectionStatus"][] | null;
+        };
+        ListConversationBody: {
+            items: components["schemas"]["ChatConversation"][] | null;
         };
         ListDiscoveredBody: {
             items: components["schemas"]["SpacesDiscovered"][] | null;
@@ -2520,6 +2986,9 @@ export interface components {
         };
         ListMemberBody: {
             items: components["schemas"]["SpacesMember"][] | null;
+        };
+        ListNotificationBody: {
+            items: components["schemas"]["ChatNotification"][] | null;
         };
         ListStatusBody: {
             items: components["schemas"]["SchedulerStatus"][] | null;
@@ -2722,6 +3191,58 @@ export interface components {
             /** @enum {string} */
             role: "viewer" | "contributor" | "manager";
         };
+        SettingsAssistantValues: {
+            /**
+             * @description api_key and oauth_token use the stored credential in a configuration of their own; host_login uses the sign-in and plugins of the user the server runs as, and is meant for trying it out
+             * @enum {string}
+             */
+            auth: "api_key" | "oauth_token" | "host_login";
+            /** @description The claude program; empty: from PATH */
+            binary: string;
+            clear_credential?: boolean;
+            /**
+             * Format: int64
+             * @description Requests answered at the same time
+             */
+            concurrency: number;
+            /** @description API key, or the token of claude setup-token; leave out to keep the stored one */
+            credential?: string;
+            /** @description Answer questions with Claude Code. Boards work without it. */
+            enabled: boolean;
+            readonly has_credential?: boolean;
+            /** Format: int64 */
+            max_answer_chars: number;
+            /**
+             * Format: int64
+             * @description How much of a discussion is given word by word; older parts are summarized
+             */
+            max_context_chars: number;
+            /**
+             * Format: double
+             * @description Per request; 0: no limit
+             */
+            max_cost_usd: number;
+            /** Format: int64 */
+            max_turns: number;
+            /** @description Model name or alias; empty: Claude Code's default */
+            model: string;
+            /**
+             * Format: int64
+             * @description Requests of one person in an hour; 0: no limit
+             */
+            person_hourly_limit: number;
+            /**
+             * Format: int64
+             * @description Requests for one space in an hour; 0: no limit
+             */
+            space_hourly_limit: number;
+            /** @description Off: a discussion that is too long is cut, and the assistant is told so */
+            summarize_long_talks: boolean;
+            /** @description Added to the built-in instructions, for all spaces */
+            system_prompt: string;
+            /** Format: int64 */
+            timeout_seconds: number;
+        };
         SettingsGeneralValues: {
             /** @description Name of this installation, shown in the interface */
             instance_name: string;
@@ -2781,6 +3302,17 @@ export interface components {
              */
             thread_context_days: number;
         };
+        SettingsSlackValues: {
+            /** @description App-level token with connections:write, xapp-…; leave out to keep the stored one */
+            app_token?: string;
+            /** @description Bot user OAuth token, xoxb-…; leave out to keep the stored one */
+            bot_token?: string;
+            clear_app_token?: boolean;
+            clear_bot_token?: boolean;
+            enabled: boolean;
+            readonly has_app_token?: boolean;
+            readonly has_bot_token?: boolean;
+        };
         SettingsSpaceManValues: {
             clear_inbox_token?: boolean;
             clear_read_token?: boolean;
@@ -2792,6 +3324,13 @@ export interface components {
             read_token?: string;
             /** @description Where SpaceMan is, such as https://spaceman.example.com */
             url: string;
+        };
+        SettingsTelegramValues: {
+            clear_token?: boolean;
+            enabled: boolean;
+            readonly has_token?: boolean;
+            /** @description Token from @BotFather; leave out to keep the stored one */
+            token?: string;
         };
         SettingsWebhooksValues: {
             /** @description Allow http:// addresses, not only https:// */
@@ -2960,6 +3499,7 @@ export interface components {
         SpacesNotify: {
             approved: boolean;
             completed: boolean;
+            /** @description Tell reviewers about new proposals */
             created: boolean;
             delivered: boolean;
             /** @description The reviewer asked for information */
@@ -3055,6 +3595,11 @@ export interface components {
             upstream_id: string;
             /** Format: int64 */
             version: number;
+        };
+        "Start-conversationRequest": {
+            /** @description ID or slug */
+            space_id: string;
+            text: string;
         };
         StorageCategoryUsage: {
             /**
@@ -3227,6 +3772,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListActivityEntryBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-assistant-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatAssistantStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "test-assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTestAnswer"];
                 };
             };
             /** @description Error */
@@ -4177,6 +4780,35 @@ export interface operations {
             };
         };
     };
+    "list-chat-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListConnectionStatusBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "get-client-policy": {
         parameters: {
             query?: never;
@@ -4229,6 +4861,230 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "list-conversations": {
+        parameters: {
+            query?: {
+                /** @description ID or slug */
+                space?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListConversationBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "start-conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Start-conversationRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThread"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThread"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "delete-conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "cancel-answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "inspect-conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Inspect-conversationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThread"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "send-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatTextInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThread"];
+                };
             };
             /** @description Error */
             default: {
@@ -4541,6 +5397,62 @@ export interface operations {
             };
         };
     };
+    "list-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListNotificationBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "read-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "get-overview": {
         parameters: {
             query?: never;
@@ -4677,6 +5589,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublishPulseStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-settings-assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsAssistantValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "update-settings-assistant": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Entity tag of the resource version this update is based on */
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsAssistantValues"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsAssistantValues"];
                 };
             };
             /** @description Error */
@@ -4958,6 +5937,73 @@ export interface operations {
             };
         };
     };
+    "get-settings-slack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSlackValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "update-settings-slack": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Entity tag of the resource version this update is based on */
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsSlackValues"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSlackValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "get-settings-spaceman": {
         parameters: {
             query?: never;
@@ -5012,6 +6058,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsSpaceManValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-settings-telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsTelegramValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "update-settings-telegram": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Entity tag of the resource version this update is based on */
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsTelegramValues"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsTelegramValues"];
                 };
             };
             /** @description Error */
@@ -5363,6 +6476,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "ask-space": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Ask-spaceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatAskAnswer"];
+                };
             };
             /** @description Error */
             default: {

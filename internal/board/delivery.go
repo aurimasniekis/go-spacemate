@@ -156,7 +156,7 @@ func (s *Service) attempt(ctx context.Context, d delivery) outcome {
 		case d.credential != "" && d.credential != cred:
 			return outcome{state: stateUncertain, admin: true, cred: d.credential,
 				err: errors.New("the inbox token was replaced, and the new one cannot see what the old one sent")}
-		case time.Now().Sub(d.first) > keyLifetime:
+		case time.Since(d.first) > keyLifetime:
 			return outcome{state: stateUncertain, admin: true, cred: d.credential,
 				err: errors.New("SpaceMan shows no such item, but it is too late to send it again without risking a second one")}
 		}

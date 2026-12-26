@@ -11,6 +11,16 @@ components:
         - field
         - message
       type: object
+    Ask-spaceRequest:
+      additionalProperties: false
+      properties:
+        question:
+          maxLength: 20000
+          minLength: 1
+          type: string
+      required:
+        - question
+      type: object
     AuditActor:
       additionalProperties: false
       properties:
@@ -1000,6 +1010,356 @@ components:
         - go_version
         - platform
       type: object
+    ChatAskAnswer:
+      additionalProperties: false
+      properties:
+        answer:
+          type: string
+        conversation_id:
+          type: string
+        state:
+          type: string
+        tasks:
+          description: Keys of proposals it made
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - answer
+        - conversation_id
+        - state
+        - tasks
+      type: object
+    ChatAssistantStatus:
+      additionalProperties: false
+      properties:
+        cost_usd:
+          format: double
+          type: number
+        enabled:
+          type: boolean
+        failed:
+          format: int64
+          type: integer
+        requests:
+          description: In the last 24 hours
+          format: int64
+          type: integer
+        waiting:
+          format: int64
+          type: integer
+      required:
+        - enabled
+        - requests
+        - failed
+        - waiting
+        - cost_usd
+      type: object
+    ChatConnectionStatus:
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+        installation:
+          description: Workspace or bot ID, as channels name it
+          type: string
+        missing:
+          description: Permissions the bot should have but does not
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        name:
+          description: The bot, and its workspace
+          type: string
+        platform:
+          enum:
+            - slack
+            - telegram
+          type: string
+        since:
+          format: date-time
+          type: string
+        state:
+          enum:
+            - "off"
+            - connecting
+            - connected
+            - error
+          type: string
+      required:
+        - platform
+        - state
+        - name
+        - installation
+        - error
+        - missing
+        - since
+      type: object
+    ChatConversation:
+      additionalProperties: false
+      properties:
+        channel:
+          description: Name of the channel; empty for a private conversation
+          type: string
+        id:
+          type: string
+        mine:
+          description: The caller can continue it here
+          type: boolean
+        platform:
+          enum:
+            - web
+            - slack
+            - telegram
+          type: string
+        private:
+          type: boolean
+        space_id:
+          type: string
+        space_name:
+          type: string
+        space_slug:
+          type: string
+        title:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        url:
+          type: string
+        working:
+          description: An answer is being made
+          type: boolean
+      required:
+        - id
+        - platform
+        - space_id
+        - space_slug
+        - space_name
+        - title
+        - channel
+        - url
+        - private
+        - mine
+        - working
+        - updated_at
+      type: object
+    ChatNotification:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        kind:
+          type: string
+        read:
+          type: boolean
+        space_slug:
+          type: string
+        task_key:
+          type: string
+        text:
+          type: string
+      required:
+        - id
+        - kind
+        - text
+        - task_key
+        - space_slug
+        - read
+        - created_at
+      type: object
+    ChatRequest:
+      additionalProperties: false
+      properties:
+        cost_usd:
+          format: double
+          type: number
+        created_at:
+          format: date-time
+          type: string
+        duration_ms:
+          format: int64
+          type: integer
+        error:
+          description: For administrators
+          type: string
+        history_note:
+          description: Why part of the discussion was missing
+          type: string
+        id:
+          type: string
+        message_id:
+          type: string
+        model:
+          type: string
+        state:
+          enum:
+            - queued
+            - running
+            - done
+            - failed
+            - canceled
+          type: string
+        tools:
+          description: What the assistant looked at
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - id
+        - message_id
+        - state
+        - error
+        - history_note
+        - tools
+        - duration_ms
+        - cost_usd
+        - model
+        - created_at
+      type: object
+    ChatShown:
+      additionalProperties: false
+      properties:
+        at:
+          format: date-time
+          type: string
+        author:
+          type: string
+        author_id:
+          type: string
+        id:
+          type: string
+        kind:
+          type: string
+        reply_to:
+          type: string
+        role:
+          description: "trigger: addressed to SpaceMate; context: only read along"
+          enum:
+            - trigger
+            - context
+            - answer
+            - notice
+          type: string
+        text:
+          type: string
+      required:
+        - role
+        - id
+        - author_id
+        - author
+        - kind
+        - text
+        - at
+      type: object
+    ChatTestAnswer:
+      additionalProperties: false
+      properties:
+        cost_usd:
+          format: double
+          type: number
+        message:
+          type: string
+        model:
+          type: string
+        ok:
+          type: boolean
+      required:
+        - ok
+        - message
+        - model
+        - cost_usd
+      type: object
+    ChatTextInput:
+      additionalProperties: false
+      properties:
+        text:
+          maxLength: 20000
+          minLength: 1
+          type: string
+      required:
+        - text
+      type: object
+    ChatThread:
+      additionalProperties: false
+      properties:
+        channel:
+          description: Name of the channel; empty for a private conversation
+          type: string
+        id:
+          type: string
+        messages:
+          items:
+            $ref: "#/components/schemas/ChatShown"
+          type:
+            - array
+            - "null"
+        mine:
+          description: The caller can continue it here
+          type: boolean
+        platform:
+          enum:
+            - web
+            - slack
+            - telegram
+          type: string
+        private:
+          type: boolean
+        requests:
+          items:
+            $ref: "#/components/schemas/ChatRequest"
+          type:
+            - array
+            - "null"
+        space_id:
+          type: string
+        space_name:
+          type: string
+        space_slug:
+          type: string
+        tasks:
+          description: Keys of the tasks proposed in it
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        title:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        url:
+          type: string
+        working:
+          description: An answer is being made
+          type: boolean
+      required:
+        - messages
+        - requests
+        - tasks
+        - id
+        - platform
+        - space_id
+        - space_slug
+        - space_name
+        - title
+        - channel
+        - url
+        - private
+        - mine
+        - working
+        - updated_at
+      type: object
     HealthCheckResult:
       additionalProperties: false
       properties:
@@ -1606,6 +1966,16 @@ components:
         - created_at
         - updated_at
       type: object
+    Inspect-conversationRequest:
+      additionalProperties: false
+      properties:
+        reason:
+          maxLength: 500
+          minLength: 5
+          type: string
+      required:
+        - reason
+      type: object
     ListActivityEntryBody:
       additionalProperties: false
       properties:
@@ -1624,6 +1994,30 @@ components:
         items:
           items:
             $ref: "#/components/schemas/SpacesBinding"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
+    ListConnectionStatusBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/ChatConnectionStatus"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
+    ListConversationBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/ChatConversation"
           type:
             - array
             - "null"
@@ -1708,6 +2102,18 @@ components:
         items:
           items:
             $ref: "#/components/schemas/SpacesMember"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
+    ListNotificationBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/ChatNotification"
           type:
             - array
             - "null"
@@ -2161,6 +2567,106 @@ components:
       required:
         - role
       type: object
+    SettingsAssistantValues:
+      additionalProperties: false
+      properties:
+        auth:
+          description: api_key and oauth_token use the stored credential in a configuration of their own; host_login uses the sign-in and plugins of the user the server runs as, and is meant for trying it out
+          enum:
+            - api_key
+            - oauth_token
+            - host_login
+          type: string
+        binary:
+          description: "The claude program; empty: from PATH"
+          maxLength: 500
+          type: string
+        clear_credential:
+          type: boolean
+          writeOnly: true
+        concurrency:
+          description: Requests answered at the same time
+          format: int64
+          maximum: 32
+          minimum: 1
+          type: integer
+        credential:
+          description: API key, or the token of claude setup-token; leave out to keep the stored one
+          maxLength: 2000
+          type: string
+          writeOnly: true
+        enabled:
+          description: Answer questions with Claude Code. Boards work without it.
+          type: boolean
+        has_credential:
+          readOnly: true
+          type: boolean
+        max_answer_chars:
+          format: int64
+          maximum: 100000
+          minimum: 200
+          type: integer
+        max_context_chars:
+          description: How much of a discussion is given word by word; older parts are summarized
+          format: int64
+          maximum: 2000000
+          minimum: 4000
+          type: integer
+        max_cost_usd:
+          description: "Per request; 0: no limit"
+          format: double
+          maximum: 100
+          minimum: 0
+          type: number
+        max_turns:
+          format: int64
+          maximum: 100
+          minimum: 1
+          type: integer
+        model:
+          description: "Model name or alias; empty: Claude Code's default"
+          maxLength: 100
+          type: string
+        person_hourly_limit:
+          description: "Requests of one person in an hour; 0: no limit"
+          format: int64
+          maximum: 10000
+          minimum: 0
+          type: integer
+        space_hourly_limit:
+          description: "Requests for one space in an hour; 0: no limit"
+          format: int64
+          maximum: 100000
+          minimum: 0
+          type: integer
+        summarize_long_talks:
+          description: "Off: a discussion that is too long is cut, and the assistant is told so"
+          type: boolean
+        system_prompt:
+          description: Added to the built-in instructions, for all spaces
+          maxLength: 20000
+          type: string
+        timeout_seconds:
+          format: int64
+          maximum: 1800
+          minimum: 10
+          type: integer
+      required:
+        - enabled
+        - binary
+        - auth
+        - model
+        - system_prompt
+        - timeout_seconds
+        - max_turns
+        - max_cost_usd
+        - concurrency
+        - max_context_chars
+        - max_answer_chars
+        - person_hourly_limit
+        - space_hourly_limit
+        - summarize_long_talks
+      type: object
     SettingsGeneralValues:
       additionalProperties: false
       properties:
@@ -2274,6 +2780,36 @@ components:
         - thread_context_days
         - notification_days
       type: object
+    SettingsSlackValues:
+      additionalProperties: false
+      properties:
+        app_token:
+          description: App-level token with connections:write, xapp-…; leave out to keep the stored one
+          maxLength: 500
+          type: string
+          writeOnly: true
+        bot_token:
+          description: Bot user OAuth token, xoxb-…; leave out to keep the stored one
+          maxLength: 500
+          type: string
+          writeOnly: true
+        clear_app_token:
+          type: boolean
+          writeOnly: true
+        clear_bot_token:
+          type: boolean
+          writeOnly: true
+        enabled:
+          type: boolean
+        has_app_token:
+          readOnly: true
+          type: boolean
+        has_bot_token:
+          readOnly: true
+          type: boolean
+      required:
+        - enabled
+      type: object
     SettingsSpaceManValues:
       additionalProperties: false
       properties:
@@ -2305,6 +2841,25 @@ components:
           type: string
       required:
         - url
+      type: object
+    SettingsTelegramValues:
+      additionalProperties: false
+      properties:
+        clear_token:
+          type: boolean
+          writeOnly: true
+        enabled:
+          type: boolean
+        has_token:
+          readOnly: true
+          type: boolean
+        token:
+          description: Token from @BotFather; leave out to keep the stored one
+          maxLength: 200
+          type: string
+          writeOnly: true
+      required:
+        - enabled
       type: object
     SettingsWebhooksValues:
       additionalProperties: false
@@ -2717,6 +3272,7 @@ components:
         completed:
           type: boolean
         created:
+          description: Tell reviewers about new proposals
           type: boolean
         delivered:
           type: boolean
@@ -2944,6 +3500,20 @@ components:
         - allow_proposals
         - inquiry_access
         - notifications
+      type: object
+    Start-conversationRequest:
+      additionalProperties: false
+      properties:
+        space_id:
+          description: ID or slug
+          type: string
+        text:
+          maxLength: 20000
+          minLength: 1
+          type: string
+      required:
+        - text
+        - space_id
       type: object
     StorageCategoryUsage:
       additionalProperties: false
@@ -3335,6 +3905,56 @@ paths:
         - Tasks
       x-mcp-class: read
       x-mcp-permission: tasks:read
+  /assistant:
+    get:
+      description: Requires `settings:read`.
+      operationId: get-assistant-status
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatAssistantStatus"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: How the assistant is doing
+      tags:
+        - Conversations
+      x-mcp-class: excluded
+      x-mcp-permission: settings:read
+  /assistant/test:
+    post:
+      description: Requires `settings:manage`.
+      operationId: test-assistant
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatTestAnswer"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Try the assistant with one tiny question
+      tags:
+        - Conversations
+      x-mcp-class: excluded
+      x-mcp-permission: settings:manage
   /audit-events:
     get:
       description: Requires `audit:read`.
@@ -4226,6 +4846,31 @@ paths:
         - Chat accounts
       x-mcp-class: destructive
       x-mcp-permission: spaces:manage
+  /chat-connections:
+    get:
+      description: Requires `settings:read`.
+      operationId: list-chat-connections
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListConnectionStatusBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: How Slack and Telegram are doing
+      tags:
+        - Channels
+      x-mcp-class: excluded
+      x-mcp-permission: settings:read
   /clients/{id}/policy:
     get:
       operationId: get-client-policy
@@ -4285,6 +4930,239 @@ paths:
       tags:
         - Clients
       x-mcp-class: excluded
+  /conversations:
+    get:
+      description: |-
+        Mine, and the shared threads I may read.
+
+        Requires `assistant:use`.
+      operationId: list-conversations
+      parameters:
+        - description: ID or slug
+          explode: false
+          in: query
+          name: space
+          schema:
+            description: ID or slug
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListConversationBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: List conversations
+      tags:
+        - Conversations
+      x-mcp-class: excluded
+      x-mcp-permission: assistant:use
+    post:
+      description: |-
+        Only you can read it.
+
+        Requires `assistant:use`.
+      operationId: start-conversation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Start-conversationRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatThread"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Start a conversation
+      tags:
+        - Conversations
+      x-mcp-class: excluded
+      x-mcp-permission: assistant:use
+  /conversations/{id}:
+    delete:
+      description: |-
+        Tasks proposed in it stay.
+
+        Requires `assistant:use`.
+      operationId: delete-conversation
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Delete my conversation
+      tags:
+        - Conversations
+      x-mcp-class: excluded
+      x-mcp-permission: assistant:use
+    get:
+      description: Requires `assistant:use`.
+      operationId: get-conversation
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatThread"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Read a conversation
+      tags:
+        - Conversations
+      x-mcp-class: excluded
+      x-mcp-permission: assistant:use
+  /conversations/{id}/cancel:
+    post:
+      description: Requires `assistant:use`.
+      operationId: cancel-answer
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Stop the answer being made
+      tags:
+        - Conversations
+      x-mcp-class: excluded
+      x-mcp-permission: assistant:use
+  /conversations/{id}/inspect:
+    post:
+      description: |-
+        The reason goes to the audit log.
+
+        Requires `conversations:inspect`.
+      operationId: inspect-conversation
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Inspect-conversationRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatThread"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Read anybody's conversation to find a fault
+      tags:
+        - Conversations
+      x-mcp-class: excluded
+      x-mcp-permission: conversations:inspect
+  /conversations/{id}/messages:
+    post:
+      description: Requires `assistant:use`.
+      operationId: send-message
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatTextInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatThread"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Continue a conversation
+      tags:
+        - Conversations
+      x-mcp-class: excluded
+      x-mcp-permission: assistant:use
   /event-types:
     get:
       description: Requires `webhooks:read`.
@@ -4579,6 +5457,52 @@ paths:
       tags:
         - Chat accounts
       x-mcp-class: excluded
+  /notifications:
+    get:
+      description: Requires `tasks:read`.
+      operationId: list-notifications
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListNotificationBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: List my notifications
+      tags:
+        - Notifications
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:read
+  /notifications/read:
+    post:
+      description: Requires `tasks:read`.
+      operationId: read-notifications
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Mark my notifications as read
+      tags:
+        - Notifications
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:read
   /overview:
     get:
       description: Requires `tasks:read`.
@@ -4706,6 +5630,82 @@ paths:
       summary: Connect to Pulse again with the stored settings
       tags:
         - Pulse
+      x-mcp-class: write
+      x-mcp-permission: settings:manage
+  /settings/assistant:
+    get:
+      description: |-
+        Secrets (credential) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:read`.
+      operationId: get-settings-assistant
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsAssistantValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Assistant settings
+      tags:
+        - Settings
+      x-mcp-class: read
+      x-mcp-permission: settings:read
+    put:
+      description: |-
+        Secrets (credential) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:manage`.
+      operationId: update-settings-assistant
+      parameters:
+        - description: Entity tag of the resource version this update is based on
+          in: header
+          name: If-Match
+          schema:
+            description: Entity tag of the resource version this update is based on
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsAssistantValues"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsAssistantValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Change the assistant settings
+      tags:
+        - Settings
       x-mcp-class: write
       x-mcp-permission: settings:manage
   /settings/general:
@@ -4994,6 +5994,82 @@ paths:
         - Settings
       x-mcp-class: write
       x-mcp-permission: settings:manage
+  /settings/slack:
+    get:
+      description: |-
+        Secrets (bot_token, app_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:read`.
+      operationId: get-settings-slack
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsSlackValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Slack settings
+      tags:
+        - Settings
+      x-mcp-class: read
+      x-mcp-permission: settings:read
+    put:
+      description: |-
+        Secrets (bot_token, app_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:manage`.
+      operationId: update-settings-slack
+      parameters:
+        - description: Entity tag of the resource version this update is based on
+          in: header
+          name: If-Match
+          schema:
+            description: Entity tag of the resource version this update is based on
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsSlackValues"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsSlackValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Change the slack settings
+      tags:
+        - Settings
+      x-mcp-class: write
+      x-mcp-permission: settings:manage
   /settings/spaceman:
     get:
       description: |-
@@ -5066,6 +6142,82 @@ paths:
         - session: []
         - token: []
       summary: Change the spaceMan settings
+      tags:
+        - Settings
+      x-mcp-class: write
+      x-mcp-permission: settings:manage
+  /settings/telegram:
+    get:
+      description: |-
+        Secrets (token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:read`.
+      operationId: get-settings-telegram
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsTelegramValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Telegram settings
+      tags:
+        - Settings
+      x-mcp-class: read
+      x-mcp-permission: settings:read
+    put:
+      description: |-
+        Secrets (token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:manage`.
+      operationId: update-settings-telegram
+      parameters:
+        - description: Entity tag of the resource version this update is based on
+          in: header
+          name: If-Match
+          schema:
+            description: Entity tag of the resource version this update is based on
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsTelegramValues"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsTelegramValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Change the telegram settings
       tags:
         - Settings
       x-mcp-class: write
@@ -5411,6 +6563,46 @@ paths:
         - Spaces
       x-mcp-class: write
       x-mcp-permission: spaces:manage
+  /spaces/{id}/ask:
+    post:
+      description: |-
+        Waits for the answer. The assistant can propose tasks when asked to; a person reviews them.
+
+        Requires `assistant:use`.
+      operationId: ask-space
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Ask-spaceRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatAskAnswer"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Ask the assistant about a space
+      tags:
+        - Conversations
+      x-mcp-class: write
+      x-mcp-permission: assistant:use
   /spaces/{id}/knowledge-files:
     get:
       description: Requires `spaces:manage`.

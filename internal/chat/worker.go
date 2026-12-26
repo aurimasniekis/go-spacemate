@@ -1,0 +1,632 @@
+package chat
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/aurimasniekis/go-x/apperr"
+	"github.com/aurimasniekis/go-x/audit"
+	"github.com/aurimasniekis/go-x/sqlitedb"
+	"github.com/aurimasniekis/go-x/ulid"
+
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/spaces"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
+)
+
+const (
+	idle = 15 * time.Second
+	// maxAttempts bounds how often a request is tried after the server
+	// stopped in the middle of it.
+	maxAttempts = 2
+	// rolling is how long a conversation without threads (a direct message,
+	// a Telegram group) goes on when nobody says anything.
+	rolling = 12 * time.Hour
+)
+
+// invocation is a request the worker took.
+type invocation struct {
+	id, conversation string
+	attempts         int
+	in               Incoming
+}
+
+// Run answers requests until ctx ends.
+func (s *Service) Run(ctx context.Context) {
+	if err := s.recover(ctx); err != nil && ctx.Err() == nil {
+		s.log.Error("recover requests", "error", err)
+	}
+	defer s.wg.Wait()
+	for ctx.Err() == nil {
+		started, err := s.Next(ctx, func(work func()) { s.wg.Go(work) })
+		if err != nil && ctx.Err() == nil {
+			s.log.Error("take a request", "error", err)
+		}
+		if started && err == nil {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+		case <-s.wake:
+		case <-time.After(idle):
+		}
+	}
+}
+
+func (s *Service) recover(ctx context.Context) error {
+	return s.st.Tx(ctx, "chat.recover", func(tx *sqlitedb.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE invocations SET state = 'queued' WHERE state = 'running'`)
+		return err
+	})
+}
+
+// Next takes the oldest request whose conversation is not busy, unless enough
+// run already, and hands the work to start.
+func (s *Service) Next(ctx context.Context, start func(work func())) (bool, error) {
+	cfg, err := settings.Assistant.Get(ctx, s.st.Read())
+	if err != nil {
+		return false, err
+	}
+	var inv invocation
+	found := false
+	err = s.st.Tx(ctx, "chat.claim", func(tx *sqlitedb.Tx) error {
+		var busy int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM invocations WHERE state = 'running'`).Scan(&busy); err != nil || busy >= cfg.Concurrency {
+			return err
+		}
+		var request string
+		err := tx.QueryRowContext(ctx, `UPDATE invocations SET state = 'running', attempts = attempts + 1 WHERE id = (SELECT id FROM invocations i WHERE state = 'queued' AND next_attempt_at <= ?
+			AND NOT EXISTS (SELECT 1 FROM invocations o WHERE o.conversation_id = i.conversation_id AND o.state = 'running') ORDER BY seq LIMIT 1)
+			RETURNING id, conversation_id, attempts, request`, tx.NowMillis()).Scan(&inv.id, &inv.conversation, &inv.attempts, &request)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found = true
+		return json.Unmarshal([]byte(request), &inv.in)
+	})
+	if err != nil || !found {
+		return false, err
+	}
+	start(func() { s.process(ctx, inv, cfg); kick(s.wake) })
+	return true, nil
+}
+
+// reply is what a request leads to.
+type reply struct {
+	text  string
+	state string
+	err   error
+	note  string // about the history
+	// choices are offered as buttons.
+	choices []Choice
+	// asked says that the assistant worked on it, about this space.
+	asked bool
+	space string
+	used  Answer
+}
+
+func said(format string, args ...any) reply {
+	return reply{text: fmt.Sprintf(format, args...), state: "done"}
+}
+
+func (s *Service) process(ctx context.Context, inv invocation, cfg settings.AssistantValues) {
+	began := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.TimeoutSeconds)*time.Second)
+	defer cancel()
+	s.mu.Lock()
+	s.running[inv.id] = cancel
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.running, inv.id)
+		s.mu.Unlock()
+	}()
+	var r reply
+	if inv.attempts > maxAttempts {
+		r = reply{text: "Something went wrong with this request twice, so I stopped. Please ask again.", state: "failed", err: errors.New("the server stopped twice during this request")}
+	} else {
+		r = s.answer(ctx, inv, cfg)
+	}
+	if ctx.Err() != nil && errors.Is(context.Cause(ctx), context.Canceled) && r.state != "done" {
+		if canceled, _ := s.canceled(inv.id); !canceled {
+			return // the server stops; the request stays and is answered after the restart
+		}
+		r.state, r.text = "canceled", ""
+	}
+	keep, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer stop()
+	if err := s.finish(keep, inv, r, cfg, time.Since(began)); err != nil {
+		s.log.Error("store an answer", "invocation", inv.id, "error", err)
+	}
+	s.live.Publish(inv.conversation, Live{InvocationID: inv.id, Done: true})
+	if s.Observe != nil {
+		s.Observe(inv.in.Platform, r.state, r.used, time.Since(began))
+	}
+}
+
+func (s *Service) canceled(id string) (bool, error) {
+	var state string
+	err := s.st.Read().QueryRowContext(context.Background(), `SELECT state FROM invocations WHERE id = ?`, id).Scan(&state)
+	return state == "canceled", err
+}
+
+func (s *Service) finish(ctx context.Context, inv invocation, r reply, cfg settings.AssistantValues, took time.Duration) error {
+	ctx = who(ctx, inv.in)
+	text := clean(r.text, cfg.MaxAnswerChars)
+	return s.st.Tx(ctx, "chat.finish", func(tx *sqlitedb.Tx) error {
+		reason := ""
+		if r.err != nil {
+			reason = r.err.Error()
+			reason = clean(reason, 500)
+			s.log.Warn("a request had no proper answer", "invocation", inv.id, "error", reason)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE invocations SET state = ?, answer = ?, error = ?, history_note = ?, model = ?, turns = ?, input_tokens = ?, output_tokens = ?, cost_usd = ?,
+			duration_ms = ?, finished_at = ? WHERE id = ?`, r.state, text, reason, r.note, r.used.Model, r.used.Turns, r.used.InputTokens, r.used.OutputTokens, r.used.CostUSD,
+			took.Milliseconds(), tx.NowMillis(), inv.id); err != nil {
+			return err
+		}
+		if r.asked {
+			// Who asked and what it cost, but not what was said.
+			action := "answered"
+			if r.state != "done" {
+				action = r.state
+			}
+			if err := s.st.Record(ctx, tx, store.Change{Kind: "inquiry", Action: action, ID: inv.id, Name: inv.in.Platform,
+				Details: map[string]any{"space": r.space, "model": r.used.Model, "turns": r.used.Turns, "cost_usd": r.used.CostUSD},
+				Event:   map[string]any{"id": inv.id, "space_id": r.space, "platform": inv.in.Platform}}); err != nil {
+				return err
+			}
+		}
+		if text != "" {
+			if err := saveMessage(ctx, tx, inv.conversation, "answer", Message{ID: "answer:" + inv.id, AuthorName: "SpaceMate", Kind: Assistant, Text: text, ReplyTo: inv.in.Message.ID, At: tx.Now()}); err != nil {
+				return err
+			}
+			if inv.in.Platform != Web {
+				inv.in.To.Choices = r.choices
+				if err := s.enqueue(ctx, tx, outgoing{Key: "answer:" + inv.id, Platform: inv.in.Platform, Kind: "answer", Conversation: inv.conversation, To: inv.in.To, Body: text}); err != nil {
+					return err
+				}
+			}
+		}
+		return s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: inv.conversation})
+	})
+}
+
+var secretRE = regexp.MustCompile(`(?i)\b(spaceman_(at|rt)_[\w-]{8,}|spacemate_at_[\w-]{8,}|xox[abeprs]-[\w-]{8,}|xapp-[\w-]{8,}|sk-ant-[\w-]{8,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|[0-9]{6,}:[A-Za-z0-9_-]{30,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)`)
+
+// clean removes what looks like a credential, whoever wrote it, and cuts text
+// that is too long.
+func clean(text string, limit int) string {
+	text = strings.TrimSpace(secretRE.ReplaceAllString(text, "[removed]"))
+	if utf8.RuneCountInString(text) > limit {
+		text = string([]rune(text)[:limit]) + "\n\n… (cut: the answer was too long)"
+	}
+	return text
+}
+
+// place is where a request is answered from.
+type place struct {
+	scope  spaces.Scope
+	space  spaces.Space
+	access spaces.Access
+	ok     bool
+	why    string // what to say when there is no place
+}
+
+// find decides which space a request is about, never from its words: a
+// channel's space is fixed, and a private conversation has the one its person
+// chose.
+func (s *Service) find(ctx context.Context, inv invocation) (p place, identity spaces.Identity, err error) {
+	in, q := inv.in, s.st.Read()
+	if in.Platform != Web {
+		var id string
+		if err := q.QueryRowContext(ctx, `SELECT id FROM external_identities WHERE platform = ? AND installation = ? AND external_id = ?`, in.Platform, in.Installation, in.Person.ExternalID).Scan(&id); err != nil {
+			return p, identity, err
+		}
+		if identity, err = s.spaces.Identity(ctx, q, id); err != nil {
+			return p, identity, err
+		}
+	}
+	switch {
+	case in.Platform == Web:
+		p.scope = s.spaces.Direct(in.Actor, in.SpaceID)
+	case !in.Private:
+		b, ok, err := s.spaces.Resolve(ctx, q, in.Platform, in.Installation, in.ChannelID, in.TopicID)
+		if err != nil {
+			return p, identity, err
+		}
+		if !ok {
+			p.why = "This channel is not connected to a space yet. An administrator can connect it in SpaceMate under Settings, Channels."
+			return p, identity, nil
+		}
+		p.scope = s.spaces.Through(identity.Actor(), in.Person.Foreign, b.SpaceID, b.ID)
+	default:
+		space, err := s.privateSpace(ctx, identity)
+		if err != nil {
+			return p, identity, err
+		}
+		if space == "" {
+			p.why = "Which space is this about? Choose one with the command space, such as `space orbit`; `spaces` lists yours."
+			if identity.UserID == "" {
+				p.why = "I do not know who you are in SpaceMate yet. Make a code in the web application under Settings, Chat accounts, and send me `link` and the code here."
+			}
+			return p, identity, nil
+		}
+		p.scope = s.spaces.Direct(identity.Actor(), space)
+	}
+	p.space, p.access, err = p.scope.Look(ctx, q)
+	if apperr.CodeOf(err) == apperr.CodeNotFound {
+		err = nil
+	}
+	if err != nil {
+		return p, identity, err
+	}
+	if p.ok = p.access.Read || p.access.Own || p.access.Propose; !p.ok {
+		p.why = "You do not take part in this space. A space manager can add you in SpaceMate."
+		if in.Platform != Web && !in.Private {
+			p.why = "You cannot use SpaceMate in this channel. If you have an account, link it: make a code under Settings, Chat accounts, and send it to me in a direct message."
+		}
+	}
+	return p, identity, nil
+}
+
+func (s *Service) privateSpace(ctx context.Context, i spaces.Identity) (string, error) {
+	list, err := s.spaces.For(ctx, i.Actor())
+	if err != nil {
+		return "", err
+	}
+	for _, sp := range list {
+		if sp.ID == i.ActiveSpace {
+			return sp.ID, nil
+		}
+	}
+	if len(list) == 1 {
+		return list[0].ID, nil
+	}
+	return "", nil
+}
+
+// who makes the person of a request the actor of what it changes.
+func who(ctx context.Context, in Incoming) context.Context {
+	if in.Platform == Web {
+		return store.WithActor(ctx, audit.Actor{Kind: audit.KindUser, ID: in.Actor.UserID, Name: in.Actor.Name, Via: "chat"})
+	}
+	return store.WithActor(ctx, audit.Actor{Kind: in.Platform, ID: in.Person.ExternalID, Name: in.Person.Name, Via: "chat"})
+}
+
+func (s *Service) answer(ctx context.Context, inv invocation, cfg settings.AssistantValues) reply {
+	in := inv.in
+	ctx = who(ctx, in)
+	if in.Command == limited {
+		return said("You or this space asked a lot in the last hour. Please try again later.")
+	}
+	p, person, err := s.find(ctx, inv)
+	if err != nil {
+		return reply{text: "I could not look up this conversation. Please try again.", state: "failed", err: err}
+	}
+	if in.Command != "" && in.Command != FromMessage {
+		if r, ok := s.command(ctx, inv, p, person); ok {
+			return r
+		}
+	}
+	if !p.ok {
+		return said("%s", p.why)
+	}
+	if in.Command == FromMessage && (p.access.Level == spaces.Disabled || !cfg.Enabled || s.runtime == nil) {
+		text, err := s.quickTask(ctx, inv, p)
+		if err != nil {
+			return s.trouble(err)
+		}
+		return said("%s", text)
+	}
+	if p.access.Level == spaces.Disabled {
+		return s.fallback(ctx, p, in, "The assistant is not available to you here.")
+	}
+	if !cfg.Enabled || s.runtime == nil {
+		return s.fallback(ctx, p, in, "The assistant is turned off.")
+	}
+	if pf := s.platforms[in.Platform]; pf != nil {
+		pf.Working(ctx, in)
+	}
+	h := s.history(ctx, inv)
+	r := s.converse(ctx, inv, cfg, p, h)
+	r.asked, r.space = true, p.space.ID
+	return r
+}
+
+// history reads the discussion and stores it as context.
+func (s *Service) history(ctx context.Context, inv invocation) History {
+	in := inv.in
+	if in.Alone {
+		return History{Messages: append(slices.Clone(in.Supplied), in.Message)}
+	}
+	if in.Platform == Slack {
+		h, err := s.platforms[Slack].History(ctx, in)
+		if in.Private {
+			h.Messages = s.sinceNew(ctx, inv.conversation, h.Messages)
+		}
+		if err != nil {
+			h.Missing = "the earlier messages could not be read: " + clean(err.Error(), 200)
+		}
+		if len(h.Messages) == 0 {
+			h.Messages = []Message{in.Message}
+		}
+		if err := s.storeContext(ctx, inv.conversation, h); err != nil {
+			s.log.Error("store the context of a request", "invocation", inv.id, "error", err)
+		}
+		return h
+	}
+	// Telegram gives bots no history, and the web's is here: what was said to
+	// SpaceMate and what it answered.
+	rows, err := s.st.Read().QueryContext(ctx, `SELECT external_id, author_id, author_name, author_kind, content, reply_to, sent_at FROM conversation_messages WHERE conversation_id = ?1
+		AND seq > coalesce((SELECT max(seq) FROM conversation_messages WHERE conversation_id = ?1 AND kind = 'notice' AND external_id LIKE 'new:%'), 0)
+		AND seq <= (SELECT seq FROM conversation_messages WHERE conversation_id = ?1 AND external_id = ?2) AND kind <> 'notice' AND (?3 = 0 OR sent_at > ?3) ORDER BY seq`,
+		inv.conversation, in.Message.ID, since(in))
+	list, err := store.Collect(rows, err, func(r *sql.Rows) (m Message, err error) {
+		var at int64
+		err = r.Scan(&m.ID, &m.AuthorID, &m.AuthorName, &m.Kind, &m.Text, &m.ReplyTo, &at)
+		m.At = sqlitedb.FromMillis(at)
+		return m, err
+	})
+	h := History{Messages: list}
+	if err != nil {
+		h = History{Missing: "the earlier messages could not be read"}
+	}
+	known := map[string]bool{}
+	for _, m := range h.Messages {
+		known[m.ID] = true
+	}
+	for _, m := range in.Supplied {
+		if !known[m.ID] {
+			h.Messages = append([]Message{m}, h.Messages...)
+		}
+	}
+	if !known[in.Message.ID] {
+		h.Messages = append(h.Messages, in.Message)
+	}
+	return h
+}
+
+// sinceNew leaves out what was said before the person started again.
+func (s *Service) sinceNew(ctx context.Context, conversation string, list []Message) []Message {
+	var at int64
+	if err := s.st.Read().QueryRowContext(ctx, `SELECT coalesce(max(sent_at), 0) FROM conversation_messages WHERE conversation_id = ? AND external_id LIKE 'new:%'`, conversation).Scan(&at); err != nil || at == 0 {
+		return list
+	}
+	return slices.DeleteFunc(list, func(m Message) bool { return m.At.UnixMilli() < at })
+}
+
+func since(in Incoming) int64 {
+	if in.Platform == Web {
+		return 0
+	}
+	return in.Message.At.Add(-rolling).UnixMilli()
+}
+
+// storeContext keeps what was read, and forgets what was deleted there.
+func (s *Service) storeContext(ctx context.Context, conversation string, h History) error {
+	return s.st.Tx(ctx, "chat.context", func(tx *sqlitedb.Tx) error {
+		ids := []string{}
+		for _, m := range h.Messages {
+			if err := saveMessage(ctx, tx, conversation, "context", m); err != nil {
+				return err
+			}
+			ids = append(ids, m.ID)
+		}
+		if h.Missing != "" {
+			return nil
+		}
+		list, err := json.Marshal(ids)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM conversation_messages WHERE conversation_id = ? AND kind = 'context' AND external_id NOT IN (SELECT value FROM json_each(?))`, conversation, string(list))
+		return err
+	})
+}
+
+func (s *Service) converse(ctx context.Context, inv invocation, cfg settings.AssistantValues, p place, h History) reply {
+	sess, err := s.session(ctx, inv, p, h)
+	if err != nil {
+		return reply{text: "I could not look up this conversation. Please try again.", state: "failed", err: err}
+	}
+	prompt, note, spent := s.prompt(ctx, inv, cfg, h)
+	if note != "" {
+		sess.incomplete = note
+	}
+	a, err := s.think(ctx, cfg, Job{System: system(cfg, p, sess, inv.in), Prompt: prompt, Tools: sess.server(), OnText: func(d string) {
+		s.live.Publish(inv.conversation, Live{InvocationID: inv.id, Delta: d})
+	}})
+	a.CostUSD += spent.CostUSD
+	a.InputTokens += spent.InputTokens
+	a.OutputTokens += spent.OutputTokens
+	if err == nil && strings.TrimSpace(a.Text) == "" {
+		err = errors.New("the assistant said nothing")
+	}
+	if err != nil {
+		why := "I cannot answer right now."
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			why = "This took too long, so I stopped."
+		}
+		// What was proposed before the failure exists: say so.
+		keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		r := s.fallback(keep, p, inv.in, why)
+		if made := sess.madeText(); made != "" {
+			r.text = why + "\n\n" + made
+		}
+		r.state, r.err, r.note, r.used = "failed", err, note, a
+		return r
+	}
+	text := clean(a.Text, cfg.MaxAnswerChars)
+	return reply{text: text + sess.footer(text), state: "done", note: note, used: a}
+}
+
+func hash(parts ...string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		fmt.Fprintf(h, "%d:%s", len(p), p)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+// Cancel stops the requests of a conversation that are not answered yet.
+func (s *Service) cancel(ctx context.Context, conversation, except string) (int, error) {
+	var ids []string
+	err := s.st.Tx(ctx, "chat.cancel", func(tx *sqlitedb.Tx) error {
+		rows, err := tx.QueryContext(ctx, `UPDATE invocations SET state = 'canceled', finished_at = ? WHERE conversation_id = ? AND id <> ? AND state IN ('queued', 'running') RETURNING id`,
+			tx.NowMillis(), conversation, except)
+		ids, err = store.Collect(rows, err, func(r *sql.Rows) (id string, err error) { err = r.Scan(&id); return id, err })
+		if err != nil {
+			return err
+		}
+		return s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: conversation})
+	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range ids {
+		if stop := s.running[id]; stop != nil {
+			stop()
+		}
+	}
+	return len(ids), err
+}
+
+type outgoing struct {
+	Key, Platform, Kind, Conversation, TaskID string
+	To                                        Destination
+	Body                                      string
+}
+
+func (s *Service) enqueue(ctx context.Context, tx *sqlitedb.Tx, o outgoing) error {
+	id, err := ulid.NewPrefixed("out")
+	if err != nil {
+		return err
+	}
+	to, err := json.Marshal(o.To)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO outgoing_messages (id, seq, dedupe_key, platform, kind, conversation_id, task_id, destination, body, state, next_attempt_at, created_at)
+		VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM outgoing_messages), ?, ?, ?, nullif(?, ''), nullif(?, ''), ?, ?, 'pending', ?, ?) ON CONFLICT (dedupe_key) DO NOTHING`,
+		id, o.Key, o.Platform, o.Kind, o.Conversation, o.TaskID, string(to), o.Body, tx.NowMillis(), tx.NowMillis())
+	tx.AfterCommit(func() { kick(s.wakeSender) })
+	return err
+}
+
+const (
+	sendFor     = 24 * time.Hour
+	maxSendWait = 5 * time.Minute
+)
+
+// SendAll sends messages until ctx ends. A message that was being sent when
+// the server stopped is sent again: twice is better than never.
+func (s *Service) SendAll(ctx context.Context) {
+	if err := s.st.Tx(ctx, "chat.resend", func(tx *sqlitedb.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE outgoing_messages SET state = 'pending' WHERE state = 'sending'`)
+		return err
+	}); err != nil && ctx.Err() == nil {
+		s.log.Error("recover messages", "error", err)
+	}
+	for ctx.Err() == nil {
+		sent, err := s.SendNext(ctx)
+		if err != nil && ctx.Err() == nil {
+			s.log.Error("send a message", "error", err)
+		}
+		if sent && err == nil {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+		case <-s.wakeSender:
+		case <-time.After(s.nextSend(ctx)):
+		}
+	}
+}
+
+// nextSend is how long until a message is due again.
+func (s *Service) nextSend(ctx context.Context) time.Duration {
+	var at sql.NullInt64
+	if err := s.st.Read().QueryRowContext(ctx, `SELECT min(next_attempt_at) FROM outgoing_messages WHERE state = 'pending'`).Scan(&at); err != nil || !at.Valid {
+		return idle
+	}
+	return min(idle, max(100*time.Millisecond, time.Until(sqlitedb.FromMillis(at.Int64))))
+}
+
+// SendNext sends the message that is due longest and reports whether there
+// was one.
+func (s *Service) SendNext(ctx context.Context) (bool, error) {
+	var id, platform, to, body, conversation, key string
+	var attempts int
+	var created int64
+	err := s.st.Tx(ctx, "chat.take", func(tx *sqlitedb.Tx) error {
+		return tx.QueryRowContext(ctx, `UPDATE outgoing_messages SET state = 'sending', attempts = attempts + 1 WHERE id = (SELECT id FROM outgoing_messages WHERE state = 'pending' AND next_attempt_at <= ?
+			ORDER BY seq LIMIT 1) RETURNING id, platform, destination, body, coalesce(conversation_id, ''), dedupe_key, attempts, created_at`, tx.NowMillis()).
+			Scan(&id, &platform, &to, &body, &conversation, &key, &attempts, &created)
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var dest Destination
+	if err := json.Unmarshal([]byte(to), &dest); err != nil {
+		return true, err
+	}
+	var external string
+	pf := s.platforms[platform]
+	if pf == nil {
+		err = PermanentError{errors.New("the platform is not there")}
+	} else {
+		one, cancel := context.WithTimeout(ctx, 30*time.Second)
+		external, err = pf.Send(one, dest, body)
+		cancel()
+	}
+	if ctx.Err() != nil && err != nil {
+		return true, nil // sent again after the restart
+	}
+	state, wait, reason := "sent", time.Duration(0), ""
+	if err != nil {
+		reason = clean(err.Error(), 500)
+		state, wait = "pending", min(maxSendWait, time.Second<<min(attempts, 9))
+		var retry RetryError
+		if errors.As(err, &retry) {
+			wait = max(wait, retry.After)
+		}
+		var permanent PermanentError
+		if errors.As(err, &permanent) {
+			state = "failed"
+		} else if time.Since(sqlitedb.FromMillis(created)) > sendFor {
+			state = "dropped"
+		}
+		s.log.Warn("a message was not sent", "platform", platform, "state", state, "error", reason)
+	}
+	keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return true, s.st.Tx(keep, "chat.sent", func(tx *sqlitedb.Tx) error {
+		if _, err := tx.ExecContext(keep, `UPDATE outgoing_messages SET state = ?, next_attempt_at = ?, last_error = ?, external_id = ?, sent_at = CASE WHEN ? = 'sent' THEN ? END WHERE id = ?`,
+			state, tx.Now().Add(wait).UnixMilli(), reason, external, state, tx.NowMillis(), id); err != nil {
+			return err
+		}
+		if state == "sent" && external != "" && conversation != "" {
+			// The platform will show the answer again when the thread is read.
+			_, err := tx.ExecContext(keep, `UPDATE OR IGNORE conversation_messages SET external_id = ? WHERE conversation_id = ? AND external_id = ?`, external, conversation, key)
+			return err
+		}
+		return nil
+	})
+}

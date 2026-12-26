@@ -1,0 +1,125 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/aurimasniekis/go-x/health"
+	"github.com/aurimasniekis/go-x/sqlitedb"
+
+	"github.com/aurimasniekis/go-spacemate/internal/chat"
+	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/modules"
+	"github.com/aurimasniekis/go-spacemate/internal/publish"
+	"github.com/aurimasniekis/go-spacemate/internal/scheduler"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/spaces"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
+)
+
+// platforms is the part of the server that talks to Slack and Telegram.
+func (a *App) platforms() modules.Module {
+	links := []*chat.Connection{a.Slack.Connection, a.Telegram.Connection}
+	check := func(c *chat.Connection) health.Check {
+		return health.Check{Name: c.Status().Platform, Func: func(context.Context) error {
+			if st := c.Status(); st.State == chat.Failing {
+				return errors.New(st.Error)
+			}
+			return nil
+		}}
+	}
+	for _, c := range links {
+		c.Changed = a.integration
+	}
+	return modules.Module{
+		ID: "platforms",
+		Operations: func(ops *httpapi.Operations) {
+			httpapi.AddSettings(ops, a.Store, settings.Slack, a.Slack.Reconfigured)
+			httpapi.AddSettings(ops, a.Store, settings.Telegram, a.Telegram.Reconfigured)
+			httpapi.Add(ops, huma.Operation{OperationID: "list-chat-connections", Method: http.MethodGet, Path: "/chat-connections", Summary: "How Slack and Telegram are doing",
+				Tags: []string{"Channels"}, Extensions: spaces.ByHand()}, httpapi.Can(identity.SettingsRead),
+				func(context.Context, *struct{}) (*httpapi.List[chat.ConnectionStatus], error) {
+					return httpapi.ListOf([]chat.ConnectionStatus{links[0].Status(), links[1].Status()}, nil)
+				})
+		},
+		Settings: []settings.Raw{settings.Slack, settings.Telegram},
+		Changed:  map[string]func(){settings.Slack.Name(): a.Slack.Reconfigured, settings.Telegram.Name(): a.Telegram.Reconfigured},
+		Workers:  []func(context.Context){a.Slack.Run, a.Telegram.Run},
+		Jobs:     []scheduler.Job{{Name: "spaceman-health", Description: "Looks whether SpaceMan answers.", Every: time.Minute, Run: a.checkSpaceMan}},
+		Checks:   []health.Check{check(links[0]), check(links[1]), {Name: "spaceman", Func: a.spaceman.check}},
+		Events: []publish.EventType{
+			{Name: "integration.failed", Description: "The connection to Slack or Telegram broke."},
+			{Name: "integration.recovered", Description: "The connection to Slack or Telegram works again."},
+			{Name: "spaceman.degraded", Description: "SpaceMan does not answer. Approved tasks wait."},
+			{Name: "spaceman.recovered", Description: "SpaceMan answers again."},
+		},
+	}
+}
+
+// watch is what the server knows about SpaceMan's health.
+type watch struct {
+	mu     sync.Mutex
+	reason string
+}
+
+func (w *watch) set(reason string) (changed bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	changed = (w.reason == "") != (reason == "")
+	w.reason = reason
+	return changed
+}
+
+func (w *watch) check(context.Context) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.reason != "" {
+		return errors.New(w.reason)
+	}
+	return nil
+}
+
+// checkSpaceMan asks SpaceMan for something small, so that an administrator
+// hears about an outage before an approval waits for it.
+func (a *App) checkSpaceMan(ctx context.Context) error {
+	c, err := a.Spaces.SpaceMan(ctx, spaces.ForReading)
+	reason := ""
+	if err == nil {
+		if _, err = c.Spaces(ctx); err != nil {
+			reason = spaces.Upstream(err).Error()
+		}
+	} else if !errors.Is(err, spaces.ErrNotConnected) {
+		return err
+	}
+	if !a.spaceman.set(reason) {
+		return nil
+	}
+	action := "recovered"
+	if reason != "" {
+		action = "degraded"
+	}
+	ctx = store.System(ctx, "spaceman")
+	return a.Store.Tx(ctx, "spaceman.health", func(tx *sqlitedb.Tx) error {
+		return a.Store.Record(ctx, tx, store.Change{Kind: "spaceman", Action: action, ID: "primary", Name: "SpaceMan", Details: map[string]any{"reason": reason}})
+	})
+}
+
+// integration records that a connection broke or works again.
+func (a *App) integration(ctx context.Context, platform string, ok bool, reason string) {
+	action := "failed"
+	if ok {
+		action = "recovered"
+	}
+	ctx = store.System(ctx, platform)
+	if err := a.Store.Tx(ctx, "integration", func(tx *sqlitedb.Tx) error {
+		return a.Store.Record(ctx, tx, store.Change{Kind: "integration", Action: action, ID: platform, Name: platform, Details: map[string]any{"reason": reason}})
+	}); err != nil && ctx.Err() == nil {
+		a.log.Error("record the state of a connection", "platform", platform, "error", err)
+	}
+}

@@ -49,6 +49,10 @@ type Actor struct {
 	can func(rbac.Permission) bool
 }
 
+// Stored is the actor as it is kept for later. The permissions of the moment
+// stay behind: they are looked up again when they are needed.
+func (a Actor) Stored() Actor { a.can = nil; return a }
+
 // Caller returns the account that sent an HTTP request.
 func Caller(ctx context.Context) (Actor, error) {
 	p, ok := webapi.PrincipalFrom(ctx)
@@ -233,4 +237,16 @@ func (s *Service) Through(a Actor, foreign bool, spaceID, bindingID string) Scop
 		acc, err := s.ChannelAccess(ctx, q, a, foreign, sp, b)
 		return sp, acc, err
 	}}
+}
+
+// ForAssistant is the scope without what only a person may do. A model works
+// with it, so no words in a chat can make it decide about a task.
+func (s Scope) ForAssistant() Scope {
+	look := s.look
+	s.look = func(ctx context.Context, q querier) (Space, Access, error) {
+		sp, acc, err := look(ctx, q)
+		acc.Review, acc.Manage = false, false
+		return sp, acc, err
+	}
+	return s
 }
