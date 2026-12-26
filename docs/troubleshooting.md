@@ -37,6 +37,12 @@ settings page also says what is wrong with its own connection.
 | Another program uses the bot | Two servers must not share a token. |
 | A group stopped working | It became a supergroup. Connect the new one. |
 
+## Saving
+
+| What you see | What to do |
+| ------------ | ---------- |
+| Every change is refused because "the resource changed" | A proxy or CDN compresses `/api`. Turn that off, see [Installation](installation.md#behind-a-proxy). |
+
 ## Logs and metrics
 
 The log is JSON, one line for each event, without tokens or message texts.

@@ -10,6 +10,10 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 - **Slack over HTTP.** Only Socket Mode, and one workspace.
 - **Telegram supergroups.** A group that becomes one must be connected again.
 
+- **Compressing proxies.** Saving fails behind them, see
+  [Installation](installation.md#behind-a-proxy). The fix belongs in go-x's
+  `humakit`, where it is being worked on.
+
 ## Where it needs SpaceMan
 
 | Need | Today | What would be better |

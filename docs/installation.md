@@ -42,6 +42,10 @@ Set `SPACEMATE_HTTP_EXTERNAL_URL` to the address people open, such as
 Put the proxy's address into `SPACEMATE_HTTP_TRUSTED_PROXIES`. The proxy must
 not buffer `text/event-stream`.
 
+For now the proxy must also not compress answers of `/api`. Compression weakens
+the `ETag` header, and then saving a change is refused as if somebody else had
+been faster.
+
 Slack and Telegram need no public address: SpaceMate opens those connections.
 
 ## Then
