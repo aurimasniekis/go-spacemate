@@ -50,7 +50,7 @@ function Channels() {
                   }
                   description={[sources[c.platform], spaceName(c.space_id), c.space_id && `Tells: ${levelLabel(c.inquiry_access).toLowerCase()}`, c.topic_id && `Topic ${c.topic_id}`]}
                   actions={
-                    <Button size="sm" aria-label={`Change ${c.name || c.channel_id}`} onClick={() => setEdited(c)}>
+                    <Button size="sm" aria-label={`${c.space_id ? 'Change' : 'Choose a space for'} ${c.name || c.channel_id}`} onClick={() => setEdited(c)}>
                       {c.space_id ? 'Change' : 'Choose a space'}
                     </Button>
                   }
@@ -164,6 +164,7 @@ function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose: () =>
               </NativeSelect>
             )}
           </Field>
+          <div className="grid gap-3">
           <SwitchRow label="On" checked={v.enabled} onCheckedChange={(enabled) => set({ enabled })} />
           <SwitchRow label="Accept proposals" checked={v.allow_proposals} onCheckedChange={(allow_proposals) => set({ allow_proposals })} />
           <SwitchRow label="Tell the channel about its tasks" checked={v.notify} onCheckedChange={(notify) => set({ notify })} />
@@ -172,6 +173,7 @@ function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose: () =>
           ) : (
             <SwitchRow label="A reply to SpaceMate counts as a mention" checked={v.reply_triggers} onCheckedChange={(reply_triggers) => set({ reply_triggers })} />
           )}
+          </div>
         </form>
       </Dialog.Content>
     </Dialog>

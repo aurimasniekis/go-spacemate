@@ -75,10 +75,10 @@ function Home() {
       {!!d?.deliveries?.length && <Tasks title="Approved, not in SpaceMan yet" tasks={d.deliveries} />}
       {!!d?.spaces?.length && (
         <Card title="Spaces">
-          <ul className="-mx-2 grid">
+          <ul className="-mx-2 grid min-w-0 grid-cols-1">
             {d.spaces.map((s) => (
               <li key={s.space_id}>
-                <NavLink to={`/spaces/${s.slug}`} className="flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-surface-hover">
+                <NavLink to={`/spaces/${s.slug}`} className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-primary hover:bg-surface-hover">
                   <SpaceMark name={s.name} color={s.color} />
                   <span className="min-w-0 flex-1 truncate">{s.name}</span>
                   <Text as="span" size="meta" tone="muted">
@@ -101,12 +101,12 @@ function Home() {
             </Button>
           }
         >
-          <ul className="grid gap-2">
+          <ul className="grid grid-cols-1 gap-2">
             {d.activity.slice(0, 8).map((a) => (
               <li key={a.id} className="flex items-baseline gap-2">
                 <span className="min-w-0 flex-1 truncate">
                   <span className="font-medium">{a.author}</span> <span className="text-secondary">{a.kind === 'activity' ? a.body : a.kind === 'question' ? 'asked about' : 'commented on'}</span>{' '}
-                  <NavLink to={taskPath(a)} className="hover:underline">
+                  <NavLink to={taskPath(a)} className="text-primary underline decoration-subtle underline-offset-4 hover:decoration-current">
                     <span className="font-mono text-meta">{a.task_key}</span> {a.task_title}
                   </NavLink>
                 </span>
@@ -125,10 +125,10 @@ function Home() {
 
 const Tasks = ({ title, tasks }: { title: string; tasks: Task[] }) => (
   <Card title={title}>
-    <ul className="-mx-2 grid">
+    <ul className="-mx-2 grid min-w-0 grid-cols-1">
       {tasks.map((t) => (
         <li key={t.id}>
-          <NavLink to={taskPath(t)} className="block rounded-sm px-2 py-1.5 hover:bg-surface-hover">
+          <NavLink to={taskPath(t)} className="block rounded-sm px-2 text-primary py-1.5 hover:bg-surface-hover">
             <TaskLine task={t} />
           </NavLink>
         </li>

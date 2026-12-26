@@ -34,6 +34,7 @@ func demo(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	listen := fs.String("listen", "127.0.0.1:8098", "`address` to listen on; everyone who reaches it can sign in")
+	real := fs.Bool("claude", false, "answer with the Claude Code of this computer, signed in as you, instead of prepared answers")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -45,7 +46,7 @@ func demo(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelError}))
-	return serve(ctx, l, log, func(url string) {
+	return serve(ctx, l, log, *real, func(url string) {
 		fmt.Fprintf(stdout, "\n  %s with demo data: %s\n\n", config.Title, url)
 		for _, p := range people {
 			if !p.disabled {
@@ -58,7 +59,7 @@ func demo(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 
 // serve runs the server on l until ctx ends, and calls ready when the data is
 // in.
-func serve(ctx context.Context, l net.Listener, log *slog.Logger, ready func(url string)) (err error) {
+func serve(ctx context.Context, l net.Listener, log *slog.Logger, claude bool, ready func(url string)) (err error) {
 	defer func() { _ = l.Close() }()
 	dir, err := os.MkdirTemp("", config.Name+"-demo-")
 	if err != nil {
@@ -73,12 +74,21 @@ func serve(ctx context.Context, l net.Listener, log *slog.Logger, ready func(url
 	if host, port, splitErr := net.SplitHostPort(addr); splitErr == nil && host == "127.0.0.1" {
 		url = "http://localhost:" + port
 	}
+	w, err := newWorld(ctx)
+	if err != nil {
+		return err
+	}
+	defer w.stop()
+	opts := app.Options{Info: buildinfo.Info{Version: "demo"}, Log: log, Listener: l, Runtime: w.brain, SlackURL: w.slack.URL()}
+	if claude {
+		opts.Runtime = nil
+	}
 	a, err := app.New(ctx, config.Config{
 		Data:      config.Data{Dir: dir},
 		HTTP:      config.HTTP{Listen: addr, ExternalURL: url},
 		Bootstrap: config.Bootstrap{Username: people[0].username, Password: gxconfig.NewSecret(demoPassword)},
 		Features:  config.AllFeatures(),
-	}, app.Options{Info: buildinfo.Info{Version: "demo"}, Log: log, Listener: l})
+	}, opts)
 	if err != nil {
 		return err
 	}
@@ -96,7 +106,7 @@ func serve(ctx context.Context, l net.Listener, log *slog.Logger, ready func(url
 		ended <- a.Run(running)
 		stop() // whoever still fills in data must not wait for a dead server
 	}()
-	if err := fill(running, "http://"+addr, url, "http://"+hooks.Addr); err != nil && ctx.Err() == nil {
+	if err := fill(running, w, "http://"+addr, url, "http://"+hooks.Addr); err != nil && ctx.Err() == nil {
 		stop()
 		return errors.Join(fmt.Errorf("fill in the demo data: %w", err), <-ended)
 	}

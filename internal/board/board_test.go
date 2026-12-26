@@ -513,7 +513,7 @@ func TestList(t *testing.T) {
 			t.Errorf("%s lists %d", sort, len(seen))
 		}
 	}
-	for q, want := range map[string]int{"q=ORB-3": 1, "q=numb": 5, "q=%22+NOT+%2A": 0, "state=done": 0, "state=proposed&state=done&priority=low": 2, "mine=true": 5} {
+	for q, want := range map[string]int{"q=ORB-3": 1, "q=numb": 5, "q=%22+NOT+%2A": 0, "state=done": 0, "state=done&state=proposed&priority=low": 2, "mine=true": 5} {
 		var p struct{ Items []board.Task }
 		w.admin.Want(200, "GET", "/api/v1/tasks?"+q, nil, &p)
 		if len(p.Items) != want {

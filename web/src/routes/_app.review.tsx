@@ -45,7 +45,7 @@ function ReviewQueue() {
       listWidth={380}
       saveAs="review"
       list={
-        <div className="grid content-start gap-3 p-4">
+        <div className="grid grid-cols-1 content-start gap-3 p-4">
           <Page.Header
             title="Review queue"
             description={q.data ? `${list.length}${q.data.next_cursor ? '+' : ''} waiting` : undefined}
@@ -67,14 +67,14 @@ function ReviewQueue() {
           )}
           {q.isPending && <Skeleton className="h-48" />}
           {q.data && !list.length && <EmptyState icon={ClipboardCheck} title="Nothing to review" description="New proposals appear here." />}
-          <ul className="-mx-2 grid gap-0.5">
+          <ul className="-mx-2 grid grid-cols-1 gap-0.5">
             {list.map((t) => (
               <li key={t.id}>
                 <Link
                   to="/review"
                   search={(old) => ({ ...old, task: t.key })}
                   aria-current={t.key === key ? 'true' : undefined}
-                  className="block rounded-md px-2 py-2 hover:bg-surface-hover aria-[current=true]:bg-nav-active"
+                  className="block rounded-md px-2 py-2 text-primary hover:bg-surface-hover aria-[current=true]:bg-nav-active"
                 >
                   <span className="flex items-center gap-2 text-meta text-secondary">
                     <PriorityLabel priority={t.priority} iconOnly />
@@ -102,7 +102,7 @@ function ReviewQueue() {
       }
       detail={
         key && (
-          <div className="grid content-start gap-5 p-4 lg:p-6">
+          <div className="grid grid-cols-1 content-start gap-5 p-4 lg:p-6">
             {current.isError && (
               <Notice tone="danger" icon title="The proposal could not be loaded">
                 {errorMessage(current.error)}

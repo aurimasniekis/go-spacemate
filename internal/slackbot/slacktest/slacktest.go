@@ -47,7 +47,6 @@ type Post struct {
 // Server is the stand-in.
 type Server struct {
 	srv  *httptest.Server
-	tb   testing.TB
 	mu   sync.Mutex
 	conn *websocket.Conn
 	acks map[string]chan bool
@@ -66,21 +65,26 @@ type Server struct {
 	limit map[string]int
 }
 
-// New starts it.
+// New starts it for a test.
 func New(tb testing.TB) *Server {
 	tb.Helper()
-	s := &Server{tb: tb, acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, calls: map[string]int{}, PageSize: 200,
+	s := Start()
+	tb.Cleanup(s.Close)
+	return s
+}
+
+// Start starts it for whoever closes it, such as the demo.
+func Start() *Server {
+	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, calls: map[string]int{}, PageSize: 200,
 		fail: map[string]string{}, limit: map[string]int{}}
 	s.srv = httptest.NewServer(s)
-	tb.Cleanup(func() {
-		s.mu.Lock()
-		if s.conn != nil {
-			_ = s.conn.Close()
-		}
-		s.mu.Unlock()
-		s.srv.Close()
-	})
 	return s
+}
+
+// Close ends it.
+func (s *Server) Close() {
+	s.Drop()
+	s.srv.Close()
 }
 
 // URL is the address of the API.
@@ -157,7 +161,7 @@ func (s *Server) Drop() {
 }
 
 // Event sends an event of the Events API and returns whether it was
-// acknowledged.
+// acknowledged; it is not when the bot is not connected.
 func (s *Server) Event(event map[string]any) bool {
 	return s.push("events_api", map[string]any{"type": "event_callback", "team_id": Team, "api_app_id": "A1", "event_id": "Ev1", "event_time": 1, "event": event})
 }
@@ -190,19 +194,18 @@ func (s *Server) Shortcut(channel, user string, m Msg) bool {
 }
 
 func (s *Server) push(kind string, payload any) bool {
-	s.tb.Helper()
 	s.mu.Lock()
 	s.n++
 	id, ack := fmt.Sprint("env", s.n), make(chan bool, 1)
 	s.acks[id] = ack
 	if s.conn == nil {
 		s.mu.Unlock()
-		s.tb.Fatal("the bot is not connected")
+		return false
 	}
 	err := s.conn.WriteJSON(map[string]any{"type": kind, "envelope_id": id, "accepts_response_payload": false, "payload": payload})
 	s.mu.Unlock()
 	if err != nil {
-		s.tb.Fatal(err)
+		return false
 	}
 	select {
 	case <-ack:

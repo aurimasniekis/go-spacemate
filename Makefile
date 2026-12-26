@@ -72,6 +72,7 @@ web-types: web/node_modules
 # before: cd web && pnpm exec playwright install chromium
 .PHONY: e2e
 e2e: web/node_modules
+	$(GO) build -trimpath -o bin/spacemate-demo ./cmd/demo
 	$(WEB) run e2e
 
 web-check: web/node_modules
@@ -100,7 +101,7 @@ dev-frontend: web/node_modules
 .PHONY: demo
 DEMO_LISTEN ?= 127.0.0.1:8098
 demo: web
-	$(GO) run ./cmd/demo -listen $(DEMO_LISTEN)
+	$(GO) run ./cmd/demo -listen $(DEMO_LISTEN) $(DEMO_FLAGS)
 
 # ---- The documentation site (needs Node and pnpm) ----
 

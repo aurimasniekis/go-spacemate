@@ -1,4 +1,4 @@
-import { Button, IconButton, Popover, RelativeTime, Text } from '@aurimasniekis/ts-x-ui'
+import { Button, Popover, RelativeTime, Text } from '@aurimasniekis/ts-x-ui'
 import { useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { NavLink } from '@aurimasniekis/ts-x-ui/navigation'
 import { useQuery } from '@tanstack/react-query'
@@ -15,10 +15,10 @@ export function Notifications() {
   return (
     <Popover>
       <Popover.Trigger asChild>
-        <span className="relative inline-flex">
-          <IconButton label={unread ? `Notifications, ${unread} unread` : 'Notifications'} icon={<Bell />} />
-          {unread > 0 && <span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 size-2 rounded-full bg-accent-solid" />}
-        </span>
+        <Button variant="ghost" size="icon" className="relative" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}>
+          <Bell aria-hidden="true" />
+          {unread > 0 && <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-2 rounded-full bg-accent-solid" />}
+        </Button>
       </Popover.Trigger>
       <Popover.Content align="end" className="w-80 max-w-[90vw] p-0">
         <div className="flex items-center justify-between border-b border-subtle px-3 py-2">
@@ -35,7 +35,7 @@ export function Notifications() {
           <ul className="max-h-96 overflow-y-auto">
             {list.slice(0, 30).map((n) => (
               <li key={n.id} className="border-b border-subtle last:border-0">
-                <NavLink to={taskPath(n)} className="block px-3 py-2 hover:bg-surface-hover">
+                <NavLink to={taskPath(n)} className="block px-3 py-2 text-primary hover:bg-surface-hover">
                   <span className={n.read ? 'text-secondary' : 'font-medium'}>{n.text}</span>
                   <Text size="meta" tone="muted" as="div">
                     <RelativeTime value={n.created_at} />

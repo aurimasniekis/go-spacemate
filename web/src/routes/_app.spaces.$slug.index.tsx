@@ -104,7 +104,7 @@ function SpacePage() {
 function Filter<V extends string>({ label, value, options, onChange }: { label: string; value: V | undefined; options: { value: V; label: string }[]; onChange: (v: V | undefined) => void }) {
   return (
     <Select
-      size="sm"
+      className="w-36"
       aria-label={label}
       value={value ?? 'all'}
       onValueChange={(v) => onChange(v === 'all' ? undefined : (v as V))}
@@ -173,7 +173,7 @@ function TaskCard({ task: t, onOpen }: { task: Task; onOpen: () => void }) {
       </div>
       <NavLink
         to={taskPath(t)}
-        className="line-clamp-3 font-medium hover:underline"
+        className="line-clamp-3 font-medium text-primary hover:underline"
         onClick={(e: React.MouseEvent) => {
           // A plain click opens the drawer; with a modifier the browser opens the page.
           if (e.metaKey || e.ctrlKey || e.shiftKey) return

@@ -55,14 +55,37 @@ export async function startServer(name: string, { env = {}, keep = false, admin 
     },
   })
   closeSync(fd)
+  return started(child, url, log, () => fetch(`${url}/readyz`).then((r) => r.ok, () => false))
+}
+
+/** The password of everybody in the demo. */
+export const DEMO_PASSWORD = 'demo-password'
+
+/**
+ * startDemo runs the demo: the real server with data in it, beside a pretended
+ * SpaceMan, Slack and Claude. Nothing in it says how the real ones behave.
+ */
+export async function startDemo(name: string): Promise<Server> {
+  const dir = path.resolve('.e2e', name)
+  mkdirSync(dir, { recursive: true })
+  const port = await freePort()
+  const file = path.join(dir, 'demo.log')
+  const fd = openSync(file, 'w')
+  const child = spawn(path.resolve('../bin/spacemate-demo'), ['-listen', `127.0.0.1:${port}`], { cwd: dir, stdio: ['ignore', fd, fd] })
+  closeSync(fd)
+  const log = () => readFileSync(file, 'utf8')
+  // It says where it is once the data is in.
+  return started(child, `http://localhost:${port}`, log, () => Promise.resolve(log().includes('with demo data')))
+}
+
+async function started(child: ChildProcess, url: string, log: () => string, ready: () => Promise<boolean>): Promise<Server> {
   running.add(child)
   child.on('exit', () => running.delete(child))
   const deadline = Date.now() + 15_000
   for (;;) {
     if (child.exitCode !== null) throw new Error(`the server ended with ${child.exitCode}:\n${log().slice(-3000)}`)
     if (Date.now() > deadline) throw new Error(`the server is not ready:\n${log().slice(-3000)}`)
-    const ok = await fetch(`${url}/readyz`).then((r) => r.ok, () => false)
-    if (ok) break
+    if (await ready()) break
     await new Promise((r) => setTimeout(r, 50))
   }
   return {

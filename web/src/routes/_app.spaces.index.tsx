@@ -30,7 +30,7 @@ function Spaces() {
               const c = counts(s.id)
               return (
                 <li key={s.id}>
-                  <NavLink to={`/spaces/${s.slug}`} className="block h-full">
+                  <NavLink to={`/spaces/${s.slug}`} className="block h-full text-primary">
                     <Card className="h-full p-4 hover:bg-surface-hover">
                       <div className="flex items-center gap-2">
                         <SpaceMark name={s.name} color={s.color} />

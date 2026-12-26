@@ -15,7 +15,12 @@ export const Route = createFileRoute('/_app/settings/spaces/')({ component: Spac
 
 function SpacesSettings() {
   const connected = useQuery(spacesQuery)
-  const found = useQuery({ queryKey: ['spaces', 'discovered'], queryFn: ({ signal }) => api.get('/spaceman/spaces', { signal }), retry: false })
+  // Without a connection there is nothing to ask.
+  const status = useQuery({ queryKey: ['settings', 'spaceman-status'], queryFn: ({ signal }) => api.get('/spaceman/status', { signal }) })
+  const configured = status.data?.configured
+  const found = useQuery({
+    enabled: !!configured,
+     queryKey: ['spaces', 'discovered'], queryFn: ({ signal }) => api.get('/spaceman/spaces', { signal }), retry: false })
   const [adding, setAdding] = React.useState<Schemas['SpacesDiscovered']>()
   return (
     <SettingsPage title="Spaces" description="Nobody sees a space of SpaceMan until you connect it here.">
@@ -47,7 +52,17 @@ function SpacesSettings() {
         </QueryBoundary>
       </SettingsSection>
       <SettingsSection title="More in SpaceMan" bare>
-        {found.isError ? (
+        {configured === false ? (
+          <EmptyState
+            icon={Orbit}
+            title="SpaceMan is not connected"
+            action={
+              <Button asChild>
+                <NavLink to="/settings/spaceman">Connect SpaceMan</NavLink>
+              </Button>
+            }
+          />
+        ) : found.isError ? (
           <Notice
             tone="warning"
             icon

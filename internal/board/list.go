@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"regexp"
 	"strconv"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/aurimasniekis/go-x/apperr"
 	"github.com/aurimasniekis/go-x/humakit"
@@ -154,13 +156,40 @@ func (s *Service) Similar(ctx context.Context, sc spaces.Scope, text, exceptID s
 	if err != nil || !acc.Read {
 		return []Task{}, err
 	}
-	match := terms(text, " OR ")
-	if match == "" {
+	words := telling(text)
+	if len(words) == 0 {
 		return []Task{}, nil
 	}
+	match := terms(strings.Join(words, " "), " OR ")
 	rows, err := s.st.Read().QueryContext(ctx, `SELECT `+columns+` JOIN (SELECT rowid AS r, bm25(task_search, 0, 5, 1, 0.5) AS score FROM task_search WHERE task_search MATCH ?) m ON m.r = t.seq
-		WHERE t.space_id = ? AND t.id <> ? AND t.state <> 'withdrawn' ORDER BY m.score, t.id LIMIT ?`, match, sc.SpaceID, exceptID, limit)
-	return store.Collect(rows, err, func(r *sql.Rows) (Task, error) { return scan(r.Scan) })
+		WHERE t.space_id = ? AND t.id <> ? AND t.state <> 'withdrawn' ORDER BY m.score, t.id LIMIT 50`, match, sc.SpaceID, exceptID)
+	list, err := store.Collect(rows, err, func(r *sql.Rows) (Task, error) { return scan(r.Scan) })
+	// One word in common says little when there are many.
+	need := min(2, (len(words)+2)/3)
+	list = slices.DeleteFunc(list, func(t Task) bool {
+		said, n := strings.ToLower(t.Title+" "+t.Description), 0
+		for _, w := range words {
+			if strings.Contains(said, w) {
+				n++
+			}
+		}
+		return n < need
+	})
+	return list[:min(len(list), limit)], err
+}
+
+// filler are frequent words that say nothing about what a task wants.
+const filler = " about after also because before could does from have into like more only should some somebody something that their them then there these they this want when where which while will with would your "
+
+// telling returns the words of a text that say what it is about.
+func telling(text string) []string {
+	out := []string{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if utf8.RuneCountInString(w) >= 3 && !strings.Contains(filler, " "+w+" ") && !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	return out[:min(len(out), 24)]
 }
 
 // Counts are how many tasks a space has in each state.

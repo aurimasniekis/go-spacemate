@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -18,7 +19,7 @@ func TestDemo(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	filled := false
-	err = serve(ctx, l, slog.New(slog.DiscardHandler), func(url string) {
+	err = serve(ctx, l, slog.New(slog.DiscardHandler), false, func(url string) {
 		defer stop()
 		filled = true
 		for _, p := range people {
@@ -29,6 +30,7 @@ func TestDemo(t *testing.T) {
 		admin := site{"http://" + l.Addr().String(), url}.signIn(ctx, "admin")
 		for path, atLeast := range map[string]int{
 			"/users": len(people), "/webhooks": 2, "/webhook-deliveries": 1, "/auth/tokens": 2, "/auth/sessions": 1, "/mcp-activity": 3, "/audit-events": 10,
+			"/spaces": 2, "/tasks": 10, "/conversations": 1, "/channels": 2, "/activity": 10,
 		} {
 			var body json.RawMessage
 			admin.send(http.MethodGet, path, "", nil, &body)
@@ -45,8 +47,14 @@ func TestDemo(t *testing.T) {
 				t.Errorf("%s has %d, want at least %d", path, len(items), atLeast)
 			}
 		}
-		if admin.err != nil {
-			t.Error(admin.err)
+		mara := site{"http://" + l.Addr().String(), url}.signIn(ctx, "mara")
+		var told struct{ Items []any }
+		mara.get("/notifications", &told)
+		if len(told.Items) == 0 {
+			t.Error("the reviewer was told nothing")
+		}
+		if err := errors.Join(admin.err, mara.err); err != nil {
+			t.Error(err)
 		}
 	})
 	if err != nil || !filled {

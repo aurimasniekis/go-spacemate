@@ -3,11 +3,12 @@ import { Button, EmptyState, IconButton, Input, NativeSelect, Notice, Skeleton, 
 import { errorMessage, QueryBoundary, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { useConfirm } from '@aurimasniekis/ts-x-ui/notifications'
 import { useCan } from '@aurimasniekis/ts-x-ui/permissions'
-import { SectionForm, SettingsField, SettingsFields, SettingsList, SettingsPage, SettingsRow, SettingsSection, SettingsSelectField, SettingsSwitchField, SettingsTextArea, SettingsTextField, type SettingsResource } from '@aurimasniekis/ts-x-ui/settings'
+import { SectionForm, SettingsField, SettingsFields, SettingsList, SettingsPage, SettingsRow, SettingsSelectField, SettingsSwitchField, SettingsTextArea, SettingsTextField, type SettingsResource } from '@aurimasniekis/ts-x-ui/settings'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { Plus, Trash2, Users } from 'lucide-react'
 import { api, type Schemas } from '@/api'
+import { FormSection } from '@/form-section'
 import { accessLevels, memberRoles, type SpaceInput } from '@/spaces/meta'
 
 export const Route = createFileRoute('/_app/settings/spaces/$id')({ component: SpaceSettings })
@@ -47,7 +48,7 @@ function SpaceSettings() {
   return (
     <SettingsPage title={s?.name ?? 'Space'} description="Who takes part, and what they may learn." back={{ to: '/settings/spaces', label: 'Spaces' }}>
       <SectionForm settings={settings} noun="The space" invalidate={[['spaces'], ['overview']]}>
-        <SettingsSection title="Space">
+        <FormSection title="Space">
           <SettingsSwitchField name="enabled" label="On" hint="Off: tasks can be read, and nothing new is accepted." />
           <SettingsFields>
             <SettingsTextField name="name" label="Name" maxLength={100} />
@@ -56,8 +57,8 @@ function SpaceSettings() {
             <SettingsTextField name="color" label="Color" mono placeholder="#3b82f6" />
           </SettingsFields>
           <SettingsTextArea name="description" label="Description" minRows={2} />
-        </SettingsSection>
-        <SettingsSection title="Taking part">
+        </FormSection>
+        <FormSection title="Taking part">
           <SettingsSelectField
             name="participation"
             label="Who takes part"
@@ -67,15 +68,15 @@ function SpaceSettings() {
             ]}
           />
           <SettingsSwitchField name="allow_proposals" label="Accept proposals" />
-        </SettingsSection>
-        <SettingsSection title="Assistant">
+        </FormSection>
+        <FormSection title="Assistant">
           <SettingsSelectField name="inquiry_access" label="The most it may tell" hint="A channel or a token can narrow this, never widen it." options={accessLevels} />
           <SettingsTextArea name="instructions" label="Instructions for this space" minRows={3} placeholder="Call the product Orbit, not the app." />
           <SettingsField<Schemas['SpacesSource'][] | null> name="knowledge" label="Documents" hint="Files of the memory of a SpaceMan role. The assistant reads nothing that is not listed.">
             {({ value, set, locked }) => <Knowledge space={id} value={value ?? []} set={set} locked={locked} />}
           </SettingsField>
-        </SettingsSection>
-        <SettingsSection title="Messages">
+        </FormSection>
+        <FormSection title="Messages">
           <SettingsField<Schemas['SpacesNotify']> name="notifications" label="Who hears about what">
             {({ value, set, locked }) => (
               <div className="grid gap-2">
@@ -87,10 +88,10 @@ function SpaceSettings() {
               </div>
             )}
           </SettingsField>
-        </SettingsSection>
+        </FormSection>
       </SectionForm>
       <Members space={id} />
-      <SettingsSection title="Disconnect">
+      <FormSection title="Disconnect">
         <Text tone="secondary">A space with tasks cannot be removed; switch it off instead. SpaceMan keeps everything either way.</Text>
         <Button
           variant="danger"
@@ -100,7 +101,7 @@ function SpaceSettings() {
         >
           Disconnect the space
         </Button>
-      </SettingsSection>
+      </FormSection>
     </SettingsPage>
   )
 }
@@ -150,7 +151,7 @@ function Members({ space }: { space: string }) {
   const remove = useAppMutation({ mutationFn: (id: string) => api.delete('/spaces/{id}/members/{user_id}', { path: { ...path, user_id: id } }), success: 'The member was removed.', invalidate: [['spaces']] })
   const others = users.data?.items?.filter((u) => !q.data?.items?.some((m) => m.user_id === u.id)) ?? []
   return (
-    <SettingsSection title="Members" description="Whoever manages spaces sees all of them without being a member.">
+    <FormSection title="Members" description="Whoever manages spaces sees all of them without being a member.">
       <QueryBoundary query={q} title="The members could not be loaded" loading={<Skeleton className="h-16" />} isEmpty={(d) => !d.items?.length} empty={<EmptyState icon={Users} title="No members yet" />}>
         {(d) => (
           <SettingsList label="Members">
@@ -191,6 +192,6 @@ function Members({ space }: { space: string }) {
           </Button>
         </div>
       )}
-    </SettingsSection>
+    </FormSection>
   )
 }

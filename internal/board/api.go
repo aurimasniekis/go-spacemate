@@ -106,7 +106,7 @@ type listInput struct {
 	humakit.PageParams
 	Space     string   `query:"space" doc:"ID or slug; leave out for all your spaces"`
 	Q         string   `query:"q" maxLength:"200" doc:"Words of the key, title, description or comments"`
-	State     []string `query:"state" enum:"proposed,needs_information,ready,accepted,in_spaceman,done,rejected,duplicate,withdrawn,archived"`
+	State     []string `query:"state,explode" enum:"proposed,needs_information,ready,accepted,in_spaceman,done,rejected,duplicate,withdrawn,archived"`
 	Type      string   `query:"type" enum:"feature,bug,improvement,investigation,documentation,maintenance,other"`
 	Priority  string   `query:"priority" enum:"low,normal,high,urgent"`
 	Label     string   `query:"label"`
@@ -162,7 +162,7 @@ type SpaceOverview struct {
 // Overview is the home page.
 type Overview struct {
 	Spaces     []SpaceOverview `json:"spaces"`
-	ToReview   int             `json:"to_review" doc:"Proposals in the spaces I review"`
+	ToReview   int             `json:"to_review" doc:"Proposals that wait for a decision in the spaces I review"`
 	Needs      []Task          `json:"needs" doc:"My tasks that wait for my answer"`
 	Mine       []Task          `json:"mine" doc:"My latest tasks"`
 	Deliveries []Task          `json:"deliveries" doc:"Approved tasks I review that did not reach SpaceMan yet"`
@@ -189,7 +189,7 @@ func (s *Service) overview(ctx context.Context) (o Overview, err error) {
 		o.Spaces, all = append(o.Spaces, SpaceOverview{sp.ID, sp.Slug, sp.Name, sp.Color, sp.Icon, n}), append(all, sc)
 		if sp.Access.Review {
 			review = append(review, sc)
-			o.ToReview += n[Proposed] + n[NeedsInformation] + n[Ready]
+			o.ToReview += n[Proposed] + n[Ready]
 		}
 	}
 	page := func(in []spaces.Scope, q Query, n int) []Task {

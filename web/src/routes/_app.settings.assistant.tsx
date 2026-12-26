@@ -5,6 +5,7 @@ import { SectionForm, SettingsFields, SettingsNumberField, SettingsPage, Setting
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { api, type Schemas } from '@/api'
+import { FormSection } from '@/form-section'
 import { assistantQuery } from '@/chat/queries'
 import { State } from '@/chat/state'
 
@@ -42,7 +43,7 @@ function Assistant() {
         )}
       </SettingsSection>
       <SectionForm settings={settings} noun="The assistant" secrets={['credential']} invalidate={[['settings', 'assistant-status']]}>
-        <SettingsSection title="Claude Code">
+        <FormSection title="Claude Code">
           <SettingsSwitchField name="enabled" label="Answer with Claude Code" hint="Boards, reviews and delivery work without it." />
           <SettingsSelectField
             name="auth"
@@ -59,11 +60,11 @@ function Assistant() {
             <SettingsTextField name="model" label="Model" placeholder="Claude Code's default" mono />
             <SettingsTextField name="binary" label="Program" placeholder="claude, from PATH" mono />
           </SettingsFields>
-        </SettingsSection>
-        <SettingsSection title="Instructions" description="Added to the rules that are built in. Each space can add its own.">
+        </FormSection>
+        <FormSection title="Instructions" description="Added to the rules that are built in. Each space can add its own.">
           <SettingsTextArea name="system_prompt" label="For all spaces" minRows={5} placeholder="Answer in the language of the question." />
-        </SettingsSection>
-        <SettingsSection title="Limits">
+        </FormSection>
+        <FormSection title="Limits">
           <SettingsFields>
             <SettingsNumberField name="timeout_seconds" label="Time for an answer" unit="s" integer />
             <SettingsNumberField name="max_turns" label="Steps for an answer" integer />
@@ -75,7 +76,7 @@ function Assistant() {
             <SettingsNumberField name="max_answer_chars" label="Length of an answer" unit="characters" integer />
           </SettingsFields>
           <SettingsSwitchField name="summarize_long_talks" label="Summarize long discussions" hint="Off: the oldest part is left out, and the assistant is told so." />
-        </SettingsSection>
+        </FormSection>
       </SectionForm>
     </SettingsPage>
   )

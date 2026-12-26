@@ -18,7 +18,7 @@ function TaskPage() {
   if (t.key !== key || t.space_slug !== slug) return <Navigate to={taskPath(t)} replace />
   return (
     <DetailLayout
-      header={<Page.Header title={`${t.key} ${t.title}`} heading={t.title} back={{ to: `/spaces/${slug}`, label: t.space_name }} breadcrumbs={[{ label: t.space_name, to: `/spaces/${slug}` }, { label: t.key }]} actions={<TaskActions task={t} />} />}
+      header={<Page.Header title={`${t.key} ${t.title}`} heading={<span className="whitespace-normal">{t.title}</span>} back={{ to: `/spaces/${slug}`, label: t.space_name }} breadcrumbs={[{ label: t.space_name, to: `/spaces/${slug}` }, { label: t.key }]} actions={<TaskActions task={t} />} />}
       aside={
         <div className="grid gap-4">
           <Card title="Details" level={2}>

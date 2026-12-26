@@ -2400,7 +2400,7 @@ export interface components {
             spaces: components["schemas"]["BoardSpaceOverview"][] | null;
             /**
              * Format: int64
-             * @description Proposals in the spaces I review
+             * @description Proposals that wait for a decision in the spaces I review
              */
             to_review: number;
         };

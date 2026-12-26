@@ -19,7 +19,7 @@ export const look = createPreferences<{ preset?: string; accent?: string }>({ ke
 export function useLook() {
   const preset = usePreferences(look, (s) => s.preset)
   const accent = usePreferences(look, (s) => s.accent)
-  return { theme: themeOf(preset, accent), defaultMode: 'system' as const }
+  return { theme: themeOf(preset, accent), defaultMode: 'dark' as const }
 }
 
 let last: { key: string; theme: typeof own } | undefined

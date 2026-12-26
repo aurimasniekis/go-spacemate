@@ -1,19 +1,20 @@
 import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { test as base, expect, type Page } from '@playwright/test'
-import { ADMIN, startServer, type Server } from './server'
+import { ADMIN, DEMO_PASSWORD, startDemo, startServer, type Server } from './server'
 
-export { ADMIN, expect, startServer }
+export { ADMIN, expect, startServer, type Server }
 
 /**
  * test gives every file a server of its own, and fails on any error in the
  * console. That includes what the Content-Security-Policy refuses.
  */
-export const test = base.extend<{ noErrors: void }, { server: Server; serverName: string }>({
+export const test = base.extend<{ noErrors: void }, { server: Server; serverName: string; demo: boolean }>({
   serverName: ['', { option: true, scope: 'worker' }],
+  demo: [false, { option: true, scope: 'worker' }],
   server: [
-    async ({ serverName }, use, info) => {
-      const s = await startServer(`${info.project.name}-${serverName || 'default'}-${info.workerIndex}`)
+    async ({ serverName, demo }, use, info) => {
+      const s = await (demo ? startDemo : startServer)(`${info.project.name}-${serverName || 'default'}-${info.workerIndex}`)
       await use(s)
       await s.stop()
     },
@@ -32,6 +33,9 @@ export const test = base.extend<{ noErrors: void }, { server: Server; serverName
     { auto: true },
   ],
 })
+
+/** Somebody of the demo. */
+export const demo = (username: 'admin' | 'mara' | 'tomas') => ({ username, password: DEMO_PASSWORD })
 
 export async function signIn(page: Page, who = ADMIN) {
   await page.goto('/sign-in')

@@ -64,11 +64,11 @@ func (s *Service) payload(t Task, sp spaces.Space) Payload {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("---\n\nType: " + t.Type + "\n")
+	b.WriteString("---\n\n- Type: " + t.Type + "\n")
 	if len(t.Labels) > 0 {
-		b.WriteString("Labels: " + strings.Join(t.Labels, ", ") + "\n")
+		b.WriteString("- Labels: " + strings.Join(t.Labels, ", ") + "\n")
 	}
-	b.WriteString("SpaceMate: [" + t.Key + "](" + s.Link(t) + "), revision " + strconv.FormatInt(t.Revision, 10) + "\n")
+	b.WriteString("- SpaceMate: [" + t.Key + "](" + s.Link(t) + "), revision " + strconv.FormatInt(t.Revision, 10) + "\n")
 	return Payload{SpaceName: sp.Name, UpstreamSpace: sp.UpstreamID, Title: t.Title, Body: b.String(), Urgency: t.Priority}
 }
 

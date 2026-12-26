@@ -77,7 +77,7 @@ test('a viewer sees only what a viewer may', async ({ page, browser, server }) =
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Username').fill('vera')
   await dialog.getByLabel('Password', { exact: true }).fill('a-viewer-password')
-  await dialog.getByRole('radio', { name: /Viewer/ }).click()
+  await dialog.getByRole('radio', { name: /Member/ }).click()
   await goodPage(page)
   await picture(page, 'user-dialog')
   await dialog.getByRole('button', { name: /^(Create|Add)/ }).click()

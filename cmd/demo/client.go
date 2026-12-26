@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"strings"
@@ -48,7 +49,15 @@ type object = map[string]any
 
 func (p *person) post(path string, body, out any) { p.send(http.MethodPost, path, "", body, out) }
 
-func (p *person) delete(path string) { p.send(http.MethodDelete, path, "", nil, nil) }
+func (p *person) get(path string, out any) { p.send(http.MethodGet, path, "", nil, out) }
+
+// patch changes some values of what is at path and keeps the others.
+func (p *person) patch(path string, change object) {
+	all := object{}
+	etag := p.send(http.MethodGet, path, "", nil, &all)
+	maps.Copy(all, change)
+	p.send(http.MethodPut, path, etag, all, nil)
+}
 
 // put replaces what is at path.
 func (p *person) put(path string, body any) {
@@ -147,4 +156,19 @@ func (s site) assistant(ctx context.Context, token string, calls ...toolCall) er
 		}
 	}
 	return nil
+}
+
+// eventually waits for something the server does on its own.
+func eventually(ctx context.Context, what string, ok func() bool) error {
+	for end := time.Now().Add(requestTimeout); time.Now().Before(end); {
+		if ok() {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("%s did not happen", what)
 }

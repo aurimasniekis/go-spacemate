@@ -7,6 +7,6 @@ export default defineConfig(
     outDir: '../internal/webui/dist',
     api: process.env.SPACEMATE_API ?? 'http://127.0.0.1:8097',
     proxy: ['/api', '/mcp', '/terralink'],
-    defaultMode: 'system',
+    defaultMode: 'dark',
   }),
 )

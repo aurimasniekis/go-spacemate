@@ -103,7 +103,7 @@ export const Labels = ({ labels }: { labels: string[] | null }) => (
 
 /** The mark of a space in its own colour. */
 export const SpaceMark = ({ name, color }: { name: string; color?: string }) => (
-  <span aria-hidden="true" className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm bg-elevated text-micro font-semibold text-primary" style={color ? { boxShadow: `inset 3px 0 0 ${color}` } : undefined}>
+  <span aria-hidden="true" className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm border border-default text-micro font-semibold text-primary" style={color ? { background: `color-mix(in srgb, ${color} 25%, transparent)`, borderColor: color } : undefined}>
     {name.slice(0, 1).toUpperCase()}
   </span>
 )

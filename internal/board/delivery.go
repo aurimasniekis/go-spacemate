@@ -224,9 +224,9 @@ func (s *Service) settle(ctx context.Context, d delivery, o outcome) error {
 			if err != nil {
 				return err
 			}
-			said := "SpaceMan refused this; a reviewer must look at it"
+			said := "reports that SpaceMan refused this; a reviewer must look at it"
 			if o.admin {
-				said = "It is not certain that SpaceMan got this; a reviewer must look at it"
+				said = "is not certain that SpaceMan got this; a reviewer must look at it"
 			}
 			return s.record(ctx, tx, "delivery_failed", t, "SpaceMate", said, map[string]any{"error": reason(o.err)})
 		}
@@ -247,7 +247,11 @@ func (s *Service) delivered(ctx context.Context, tx *sqlitedb.Tx, id string, ite
 	if err != nil {
 		return err
 	}
-	return s.record(ctx, tx, "delivered", t, by, "SpaceMan has this in its inbox", map[string]any{"inbox_item_id": item.ID})
+	said := "has this in its inbox"
+	if by != "SpaceMan" {
+		said = "confirmed that SpaceMan has this"
+	}
+	return s.record(ctx, tx, "delivered", t, by, said, map[string]any{"inbox_item_id": item.ID})
 }
 
 func reference(ctx context.Context, tx *sqlitedb.Tx, delivery, kind, id, title, status string) error {
@@ -434,8 +438,8 @@ func (s *Service) followed(ctx context.Context, id, taskID string, item spaceman
 		if err != nil {
 			return err
 		}
-		said := map[string]string{"planned": "SpaceMan planned this", "in_progress": "SpaceMan is working on this", "completed": "SpaceMan completed this",
-			"cancelled": "SpaceMan declined or cancelled this", "failed": "SpaceMan's task failed", "acknowledged": "SpaceMan looked at this", "unknown": "SpaceMan no longer shows this"}[state]
+		said := map[string]string{"planned": "planned this", "in_progress": "is working on this", "completed": "completed this",
+			"cancelled": "declined or cancelled this", "failed": "failed at this", "acknowledged": "looked at this", "unknown": "does not say any more what it does with this"}[state]
 		if why = strings.TrimSpace(why); why != "" && said != "" {
 			said += ": " + why
 		}

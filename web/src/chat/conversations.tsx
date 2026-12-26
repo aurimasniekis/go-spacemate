@@ -27,7 +27,7 @@ export function Conversations({ id, space, draft }: { id?: string; space?: strin
       listWidth={320}
       saveAs="conversations"
       list={
-        <div className="grid content-start gap-3 p-4">
+        <div className="grid grid-cols-1 content-start gap-3 p-4">
           <Page.Header
             title="Conversations"
             actions={
@@ -45,10 +45,10 @@ export function Conversations({ id, space, draft }: { id?: string; space?: strin
           )}
           {q.isPending && <Skeleton className="h-48" />}
           {q.data && !list.length && <EmptyState icon={MessagesSquare} title="No conversations yet" description="Ask the first question." />}
-          <ul className="-mx-2 grid gap-0.5">
+          <ul className="-mx-2 grid grid-cols-1 gap-0.5">
             {list.map((c) => (
               <li key={c.id}>
-                <Link to="/conversations/$id" params={{ id: c.id }} aria-current={c.id === id ? 'true' : undefined} className="block rounded-md px-2 py-2 hover:bg-surface-hover aria-[current=true]:bg-nav-active">
+                <Link to="/conversations/$id" params={{ id: c.id }} aria-current={c.id === id ? 'true' : undefined} className="block rounded-md px-2 py-2 text-primary hover:bg-surface-hover aria-[current=true]:bg-nav-active">
                   <span className="flex items-center gap-1.5 font-medium">
                     <span className="min-w-0 flex-1 truncate">{c.title || 'Conversation'}</span>
                     {c.private && <Lock className="size-3 shrink-0 text-muted" role="img" aria-label="Private" />}

@@ -66,7 +66,9 @@ function Shown({ thread: t, back, inspecting }: { thread: Thread; back?: React.R
   const draft = useAnswer(t.id, t.working && !inspecting, refresh)
   const end = React.useRef<HTMLDivElement>(null)
   const count = (t.messages?.length ?? 0) + draft.text.length
-  React.useEffect(() => end.current?.scrollIntoView({ block: 'nearest' }), [count])
+  React.useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' })
+  }, [count])
   const cancel = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/cancel', { path: { id: t.id } }), invalidate: [['conversations']] })
   const remove = useAppMutation({ mutationFn: () => api.delete('/conversations/{id}', { path: { id: t.id } }), success: 'The conversation was deleted.', invalidate: [['conversations']] })
   const confirm = useConfirm()
@@ -98,7 +100,7 @@ function Shown({ thread: t, back, inspecting }: { thread: Thread; back?: React.R
         )}
       </header>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- what scrolls must be reachable with the keyboard */}
-      <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="log" aria-label="Messages">
+      <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="log" aria-label="Discussion">
         <ol className="mx-auto grid max-w-3xl gap-4 p-4">
           {t.messages?.map((m) => <Message key={m.id} m={m} external={t.platform !== 'web'} request={t.requests?.find((r) => r.message_id === m.id)} />)}
           {(t.working || draft.text) && (
@@ -143,7 +145,7 @@ function Shown({ thread: t, back, inspecting }: { thread: Thread; back?: React.R
 }
 
 const BotMark = () => (
-  <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-fg">
+  <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-fg">
     <Bot className="size-3.5" />
   </span>
 )

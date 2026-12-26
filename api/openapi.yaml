@@ -571,7 +571,7 @@ components:
             - array
             - "null"
         to_review:
-          description: Proposals in the spaces I review
+          description: Proposals that wait for a decision in the spaces I review
           format: int64
           type: integer
       required:
@@ -6930,7 +6930,7 @@ paths:
             description: Words of the key, title, description or comments
             maxLength: 200
             type: string
-        - explode: false
+        - explode: true
           in: query
           name: state
           schema:
