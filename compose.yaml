@@ -3,7 +3,11 @@
 # page asks for the one-time token from "docker compose logs spacemate".
 services:
   spacemate:
-    build: .
+    build:
+      context: .
+      # With Claude Code for the assistant. Without this line the image has only
+      # SpaceMate, which is enough for boards and approvals.
+      target: claude
     ports:
       - "127.0.0.1:8090:8090"
     environment:

@@ -28,12 +28,33 @@ ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/spacemate ./cmd/spacemate \
  && mkdir /out/data
 
+# The same with Claude Code, which the assistant needs:
+#   docker build --target claude -t spacemate:claude .
+FROM node:24-bookworm-slim AS claude
+ARG CLAUDE_CODE_VERSION=2.1.358
+RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force
+COPY --from=build /out/spacemate /usr/local/bin/spacemate
+COPY --from=build --chown=65532:65532 /out/data /data
+COPY LICENSE NOTICE /usr/share/doc/spacemate/
+# Claude Code works in temporary directories only, so the rest can be read-only.
+ENV SPACEMATE_HTTP_LISTEN=0.0.0.0:8090 \
+    SPACEMATE_DATA_DIR=/data \
+    HOME=/tmp \
+    DISABLE_AUTOUPDATER=1
+VOLUME /data
+EXPOSE 8090
+USER 65532:65532
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["/usr/local/bin/spacemate", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/spacemate"]
+CMD ["serve"]
+
+# The default: without Claude Code, and with nothing else in it.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/spacemate /usr/local/bin/spacemate
 # An empty /data owned by the nonroot user: a new named volume copies this
 # ownership, so the server can write its database there.
 COPY --from=build --chown=65532:65532 /out/data /data
-COPY LICENSE /usr/share/doc/spacemate/
+COPY LICENSE NOTICE /usr/share/doc/spacemate/
 ENV SPACEMATE_HTTP_LISTEN=0.0.0.0:8090 \
     SPACEMATE_DATA_DIR=/data
 VOLUME /data

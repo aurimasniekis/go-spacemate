@@ -1,0 +1,45 @@
+# The Slack app of SpaceMate. Create it at https://api.slack.com/apps, "From a
+# manifest". docs/slack.md says what each permission is for.
+display_information:
+  name: SpaceMate
+  description: Answers questions about projects and proposes tasks
+features:
+  app_home:
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: SpaceMate
+    always_online: true
+  shortcuts:
+    - name: Create a task
+      type: message
+      callback_id: create_task
+      description: Proposes a task from this message
+  slash_commands:
+    - command: /spacemate
+      description: Status, tasks and linking your account
+      usage_hint: help | status ORB-42 | mine | link CODE
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - channels:history
+      - channels:read
+      - chat:write
+      - commands
+      - groups:history
+      - groups:read
+      - im:history
+      - reactions:write
+      - users:read
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_mention
+      - message.im
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true
+  org_deploy_enabled: false
+  token_rotation_enabled: false

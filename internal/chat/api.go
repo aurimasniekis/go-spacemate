@@ -166,7 +166,12 @@ func (s *Service) list(ctx context.Context, space string) ([]Conversation, error
 
 func (s *Service) thread(ctx context.Context, c Conversation, admin bool) (t Thread, err error) {
 	t.Conversation = c
-	q := s.st.Read()
+	// One snapshot: a request must not look finished without its answer.
+	q, err := s.st.Read().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return t, err
+	}
+	defer func() { _ = q.Rollback() }()
 	rows, err := q.QueryContext(ctx, `SELECT external_id, author_id, author_name, author_kind, kind, content, reply_to, sent_at FROM (SELECT * FROM conversation_messages WHERE conversation_id = ?
 		ORDER BY sent_at DESC, seq DESC LIMIT 500) ORDER BY sent_at, seq`, c.ID)
 	if t.Messages, err = store.Collect(rows, err, func(r *sql.Rows) (m Shown, err error) {

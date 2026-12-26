@@ -150,7 +150,7 @@ func TestMetricsAndManagement(t *testing.T) {
 	res := admin.Do(t.Context(), "GET", "/metrics", nil, nil)
 	b, _ := io.ReadAll(res.Body)
 	_ = res.Body.Close()
-	for _, want := range []string{`_job_runs_total{job="housekeeping",result="`, `_pulse_outbox_pending 0`, `version="test"`, `_http_request`} {
+	for _, want := range []string{`_job_runs_total{job="housekeeping",result="`, `_pulse_outbox_pending 0`, `_task_deliveries_undecided 0`, `version="test"`, `_http_request`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("no %q in /metrics", want)
 		}
