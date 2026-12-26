@@ -1,0 +1,53 @@
+# Troubleshooting
+
+Settings, Health shows the database, SpaceMan, Slack and Telegram. Each
+settings page also says what is wrong with its own connection.
+
+## SpaceMan
+
+| What you see | What to do |
+| ------------ | ---------- |
+| A token is refused | Make a new one with the [role and permissions](spaceman-integration.md) shown on the page. Tokens expire. |
+| A space is missing in the list | The reading token has no access to it. |
+| A task says "Trying again" | Look at its last error. It goes on by itself when SpaceMan answers. |
+| A task needs a decision | Search the inbox in SpaceMan for the correlation shown on the task, then confirm it or send it again. |
+
+## The assistant
+
+| What you see | What to do |
+| ------------ | ---------- |
+| "is not installed on the server" | Use the image `-claude`, or install Claude Code and enter its path. |
+| It cannot answer right now | Press **Try it** under Settings, Assistant; it shows the reason. |
+| It says it has no access to that | Raise the level of the space and of the channel, and choose [documents](inquiry-role.md). |
+| It does not know a document | Look at the pattern: `docs/*.md` does not match `docs/api/x.md`. |
+
+## Slack
+
+| What you see | What to do |
+| ------------ | ---------- |
+| No reaction to a mention | Is it connected under Settings, Slack? Is the bot in the channel? Did you edit an old message? Only new ones count. |
+| "not connected to a space yet" | Settings, Channels. |
+| It cannot read the thread | The page names the missing permission. Install the app again after adding it. |
+
+## Telegram
+
+| What you see | What to do |
+| ------------ | ---------- |
+| The bot has a webhook | It belongs to another program. Make another bot. |
+| Another program uses the bot | Two servers must not share a token. |
+| A group stopped working | It became a supergroup. Connect the new one. |
+
+## Logs and metrics
+
+The log is JSON, one line for each event, without tokens or message texts.
+`SPACEMATE_LOG_LEVEL=debug` says more. An error in the interface shows a request
+ID that is also in the log.
+
+`/metrics` has, among others:
+
+| Metric | |
+| ------ | --- |
+| `spacemate_task_deliveries` | approved tasks by delivery state |
+| `spacemate_task_deliveries_undecided` | a person must decide: alert on this |
+| `spacemate_assistant_answer_seconds` | by platform and outcome |
+| `spacemate_assistant_cost_usd_total` | by platform |

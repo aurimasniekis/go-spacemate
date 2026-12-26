@@ -1,44 +1,32 @@
-# Getting started
+# Try it
 
-## Try it
-
-With Go, Node and pnpm installed:
+With Go 1.27, Node 24 and pnpm 11 installed:
 
 ```sh
 make demo
 ```
 
-This starts the server with made-up accounts and data on
-<http://localhost:8098> and prints how to sign in. Change what you like: it is
-all gone when you stop it.
+Open <http://localhost:8098>. Sign in with one of these accounts, all with the
+password `demo-password`:
 
-## Run it
+| Account | What to try |
+| ------- | ----------- |
+| `mara` | a reviewer: open the review queue and approve something |
+| `tomas` | a member: propose a task, ask a question |
+| `admin` | an administrator: look at the settings |
+| `oskar` | disabled: cannot sign in |
 
-```sh
-make web build
-./bin/spacemate serve
-```
+![The home page](/screenshots/home.png)
 
-Open <http://127.0.0.1:8090>. While there is no account, the server logs a
-one-time token for the setup page, where you create the first administrator.
+SpaceMan and Slack are pretended, and so are the answers of the assistant. All
+of it lives in `cmd/demo`, a program of its own that is not part of a release.
+Everything is gone when you stop it.
 
-With Docker, run `make docker` and start from `compose.yaml`.
-
-## Configure it
-
-Use the file `spacemate.yaml` or environment variables. `./bin/spacemate config`
-prints an example file, and all variables are in the
-[reference](reference/environment.md).
-
-Set `SPACEMATE_HTTP_EXTERNAL_URL` to the address people open when the server is
-behind a reverse proxy.
-
-## Back it up
+To see real answers, use the Claude Code you are signed in to. This costs what
+the questions cost:
 
 ```sh
-make backup
+make demo DEMO_FLAGS=-claude
 ```
 
-This copies the database, also while the server runs. Keep the master key
-(`master.key` in the data directory, unless you configured another) in a safe
-place too: without it, stored secrets cannot be read.
+Next: [Installation](installation.md).

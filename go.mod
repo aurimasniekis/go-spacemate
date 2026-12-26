@@ -16,6 +16,7 @@ require (
 	github.com/aurimasniekis/go-x/auth/webapi v0.3.0
 	github.com/aurimasniekis/go-x/buildinfo v0.1.0
 	github.com/aurimasniekis/go-x/changefeed v0.2.0
+	github.com/aurimasniekis/go-x/claude/headless v0.5.1
 	github.com/aurimasniekis/go-x/cli v0.2.0
 	github.com/aurimasniekis/go-x/config v0.2.0
 	github.com/aurimasniekis/go-x/health v0.2.0
@@ -25,6 +26,7 @@ require (
 	github.com/aurimasniekis/go-x/jobs v0.2.0
 	github.com/aurimasniekis/go-x/keyring v0.2.0
 	github.com/aurimasniekis/go-x/logger v0.2.0
+	github.com/aurimasniekis/go-x/mcpbridge v0.1.1
 	github.com/aurimasniekis/go-x/mcpserver v0.2.0
 	github.com/aurimasniekis/go-x/metrics v0.2.0
 	github.com/aurimasniekis/go-x/netpolicy v0.2.0
@@ -36,15 +38,19 @@ require (
 	github.com/aurimasniekis/go-x/sqlkeystore v0.2.0
 	github.com/aurimasniekis/go-x/sqlmigrate v0.3.0
 	github.com/aurimasniekis/go-x/sse v0.1.0
+	github.com/aurimasniekis/go-x/telegram/bot v0.1.1
+	github.com/aurimasniekis/go-x/telegram/markdown v0.1.1
 	github.com/aurimasniekis/go-x/ulid v0.3.0
 	github.com/aurimasniekis/terraform-provider-terralink/sdk v0.2.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
+	github.com/gorilla/websocket v1.5.3
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nats-io/jwt/v2 v2.9.1
 	github.com/nats-io/nats-server/v2 v2.15.3
 	github.com/nats-io/nats.go v1.55.0
 	github.com/nats-io/nkeys v0.5.1
 	github.com/prometheus/client_golang v1.25.0
+	github.com/slack-go/slack v0.36.0
 	modernc.org/sqlite v1.64.0
 )
 
@@ -52,15 +58,11 @@ require (
 	github.com/antithesishq/antithesis-sdk-go v0.9.0-default-no-op // indirect
 	github.com/aurimasniekis/go-x/auth/otp v0.2.0 // indirect
 	github.com/aurimasniekis/go-x/backoff v0.2.0 // indirect
-	github.com/aurimasniekis/go-x/claude/headless v0.5.1 // indirect
 	github.com/aurimasniekis/go-x/claude/hooks v0.3.0 // indirect
 	github.com/aurimasniekis/go-x/claude/settings v0.4.0 // indirect
 	github.com/aurimasniekis/go-x/clock v0.1.1 // indirect
 	github.com/aurimasniekis/go-x/hostexec v0.3.0 // indirect
-	github.com/aurimasniekis/go-x/mcpbridge v0.1.1 // indirect
 	github.com/aurimasniekis/go-x/redact v0.1.0 // indirect
-	github.com/aurimasniekis/go-x/telegram/bot v0.1.1 // indirect
-	github.com/aurimasniekis/go-x/telegram/markdown v0.1.1 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.6.1 // indirect
 	github.com/casbin/casbin/v2 v2.135.0 // indirect
@@ -71,7 +73,6 @@ require (
 	github.com/google/go-tpm v0.9.8 // indirect
 	github.com/google/jsonschema-go v0.4.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/minio/highwayhash v1.0.4 // indirect
@@ -85,7 +86,6 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
-	github.com/slack-go/slack v0.36.0 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yuin/goldmark v1.8.8 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect

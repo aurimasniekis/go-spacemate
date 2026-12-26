@@ -1,0 +1,62 @@
+import path from 'node:path'
+import type { Page } from '@playwright/test'
+import { demo, expect, signIn, test } from './fixtures'
+
+// The pictures of the README and the documentation: "make screenshots".
+test.skip(!process.env.SCREENSHOTS, 'only with "make screenshots"')
+test.use({ serverName: 'screenshots', demo: true, viewport: { width: 1360, height: 850 }, deviceScaleFactor: 1.5 })
+test.describe.configure({ mode: 'default' })
+
+async function shot(page: Page, name: string) {
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => (a.effect?.getTiming().iterations === Infinity ? undefined : a.finished))))
+  await page.screenshot({ path: path.join('../docs/public/screenshots', `${name}.png`) })
+}
+
+test('as a reviewer', async ({ page }) => {
+  await signIn(page, demo('mara'))
+  await shot(page, 'home')
+  await page.goto('/spaces/orbit')
+  await expect(page.getByRole('link', { name: 'Export items as CSV' }).first()).toBeVisible()
+  await shot(page, 'board')
+  await page.goto('/spaces/orbit?task=ORB-2')
+  await expect(page.getByText('Offline changes survive an update').first()).toBeVisible()
+  await shot(page, 'task')
+  await page.goto('/review?task=ORB-10')
+  await expect(page.getByText('Which separator').first()).toBeVisible()
+  await shot(page, 'review')
+  await page.getByRole('button', { name: 'Approve and send' }).click()
+  await expect(page.getByRole('dialog').getByLabel('What SpaceMan gets')).toContainText('Which separator')
+  await shot(page, 'approve')
+  await page.goto('/conversations')
+  await page.getByRole('link', { name: /#orbit-dev/ }).first().click()
+  await expect(page.getByText('Careful with the separator')).toBeVisible()
+  await shot(page, 'slack-thread')
+})
+
+test('as a member', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  await page.goto('/conversations')
+  await page.getByRole('link', { name: /Can I export/ }).click()
+  await expect(page.getByText(/CSV is not supported/).first()).toBeVisible()
+  await page.getByText('How it was answered').click()
+  await shot(page, 'chat')
+})
+
+test('as an administrator', async ({ page }) => {
+  await signIn(page, demo('admin'))
+  await page.goto('/settings/spaces')
+  await expect(page.getByText('Atlas').first()).toBeVisible()
+  await shot(page, 'settings-spaces')
+  await page.goto('/settings/assistant')
+  await expect(page.getByText(/requests/).first()).toBeVisible()
+  await shot(page, 'settings-assistant')
+})
+
+test('on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  await signIn(page, demo('mara'))
+  await page.goto('/review?task=ORB-8')
+  await expect(page.getByText('A read-only link would do.').first()).toBeVisible()
+  await shot(page, 'phone')
+})

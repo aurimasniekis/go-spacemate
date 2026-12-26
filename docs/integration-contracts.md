@@ -27,7 +27,7 @@ what is stable and why. Everything is below `/api/v1`.
 | `GET /access` | core | signed in. `{roles: [{id,label,description,permissions}], permissions: [{id,label}]}`, weakest role first |
 | `GET/PUT /preferences` | core | the caller's own interface preferences: `{value: object}`, at most 64 KiB |
 | `GET /version`, `GET /health` | core | go-x `buildinfo`, `health` |
-| `GET/PUT /settings/{section}` | core | versioned; sections `general`, `retention`, and `mcp`, `pulse`, `webhooks` while their module is on |
+| `GET/PUT /settings/{section}` | core | versioned; sections `general`, `retention`, `spaceman`, `assistant`, `slack`, `telegram`, and `mcp`, `pulse`, `webhooks` while their module is on |
 | `/users`, `/users/{id}`, `/users/{id}/reset-two-factor` | users | versioned |
 | `GET /audit-events`, `POST /audit-events/verify` | audit | filters `action, actor_id, target_kind, target_id, outcome, since, until` |
 | `GET /jobs`, `POST /jobs/{name}/run` | jobs | `{name, description, interval_seconds, running, last_run_at, last_duration_ms, last_error, next_run_at, runs, failures}`; run answers 202 at once, 409 while the job is running |
@@ -36,6 +36,8 @@ what is stable and why. Everything is below `/api/v1`.
 | `GET /pulse/status`, `POST /pulse/test` | pulse | |
 | `/webhooks`, `/webhooks/{id}`, `/webhooks/{id}/test`, `/webhooks/{id}/rotate-secret`, `/webhook-deliveries`, `/webhook-deliveries/{id}/retry`, `/event-types` | webhooks | versioned; create and rotate-secret answer with `secret`, which is shown only then |
 | `GET /terralink` | terralink | what the Link serves, its resource types and their attributes |
-| `/resources`, `/resources/{id}` | example | the removable example: server-side `q`, `tag`, `enabled`, `sort`, `limit`, `cursor` |
+| `/spaces`, `/spaces/{id}`, `/spaces/{id}/members`, `/spaceman/*`, `/channels`, `/chat-accounts`, `/me/chat-accounts`, `/clients/{id}/policy` | spaces | versioned; `{id}` is an ID or a slug |
+| `/tasks`, `/tasks/{id}`, `/tasks/{id}/*`, `/spaces/{id}/tasks`, `/activity`, `/overview` | board | `{id}` is an ID or a key such as `ORB-42`. Decisions take the `revision` and `version` somebody looked at and answer 409 or 412 when it changed; they refuse API tokens |
+| `/conversations`, `/conversations/{id}/*`, `/spaces/{id}/ask`, `/assistant`, `/notifications` | chat | `GET /conversations/{id}/stream` streams an answer while it is written |
 
 A disabled module's endpoints are not registered and answer 404 as a problem.

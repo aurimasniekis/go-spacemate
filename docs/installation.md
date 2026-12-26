@@ -1,0 +1,58 @@
+# Installation
+
+You need a SpaceMan server, and a Claude credential if you want the assistant.
+Boards and approvals work without it.
+
+## With Docker
+
+```sh
+docker compose up --build
+```
+
+`compose.yaml` keeps the data in a volume, listens on this machine only and
+runs with a read-only file system and without privileges.
+
+There are two images:
+
+| Image | Contains |
+| ----- | -------- |
+| the default target, `spacemate:<version>` | SpaceMate and nothing else |
+| target `claude`, `spacemate:<version>-claude` | also Claude Code, for the assistant |
+
+## From source
+
+```sh
+make web build
+./bin/spacemate serve
+```
+
+Open <http://127.0.0.1:8090>. For the assistant, install
+[Claude Code](claude-headless.md) on the same machine.
+
+## The first administrator
+
+While there is no account, the log has a one-time token for the setup page. Or
+set `SPACEMATE_BOOTSTRAP_PASSWORD` before the first start, or run
+`spacemate create-admin`.
+
+## Behind a proxy
+
+Set `SPACEMATE_HTTP_EXTERNAL_URL` to the address people open, such as
+`https://spacemate.example.com`. Links in Slack and in SpaceMan's inbox use it.
+Put the proxy's address into `SPACEMATE_HTTP_TRUSTED_PROXIES`. The proxy must
+not buffer `text/event-stream`.
+
+Slack and Telegram need no public address: SpaceMate opens those connections.
+
+## Then
+
+1. [Connect SpaceMan](spaceman-integration.md) under Settings, SpaceMan.
+2. [Connect a space](spaces.md) under Settings, Spaces, and add its members.
+3. Add the [assistant](claude-headless.md), [Slack](slack.md) or
+   [Telegram](telegram.md) when you want them.
+
+## Upgrade
+
+Replace the binary or the image and start it. The database is brought up to
+date at the start, after a snapshot into the data directory. Read the
+[changelog](changelog.md) first.

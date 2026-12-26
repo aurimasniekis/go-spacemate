@@ -6,7 +6,12 @@ browser ── HTTPS ──▶ one Go process ──▶ one SQLite file (WAL)
                      ├─ /api/v1      JSON API, described by api/openapi.yaml
                      ├─ /mcp         the same operations as tools (optional)
                      ├─ /terralink   the same resources for Terraform (optional)
-                     └─ workers      jobs, webhooks, Pulse
+                     └─ workers      jobs, deliveries, conversations, webhooks, Pulse
+
+deliveries    ──▶ SpaceMan, with the inbox token
+knowledge     ──▶ SpaceMan, with the reading token
+conversations ──▶ Claude Code, one process for each request
+Slack, Telegram ◀── connections that SpaceMate opens
 ```
 
 ## Who owns what
@@ -16,12 +21,37 @@ browser ── HTTPS ──▶ one Go process ──▶ one SQLite file (WAL)
 | Generic server code | go-x | sessions, audit chain, migrations, SSE |
 | Generic interface code | ts-x-ui | shell, tables, forms, settings pages |
 | Composition | this repository | which modules exist, names, permissions |
-| The product | `internal/<domain>`, `web/src/<domain>` | the example module |
+| The product | `internal/<domain>`, `web/src/<domain>` | spaces, board, chat |
 
 Something generic that is missing goes to its library, not into this
 repository.
 
+## The product
+
+| Package | What it decides |
+| ------- | --------------- |
+| `internal/spaces` | which spaces exist, who may do what in them and through which channel |
+| `internal/board` | tasks, reviews, and the delivery to SpaceMan |
+| `internal/chat` | conversations: whose turn it is, what the assistant reads, its tools |
+| `internal/claude` | runs Claude Code for one request |
+| `internal/slackbot`, `internal/telegrambot` | when a message is a request, and how an answer looks there |
+| `internal/spaceman` | the client of SpaceMan's API |
+
+`chat` knows no platform, and the platforms know no tasks. A `Scope` carries who
+asks and through what; every tool and every operation asks it again, inside the
+transaction, what is allowed.
+
 ## Decisions
+
+- **Approval is not a permission of a token.** The rule is in `spaces.Access`:
+  no token, channel or tool can hold it.
+- **Approval and delivery are one transaction.** A delivery is a stored row, so
+  a crash cannot lose one. Before anything is sent a second time, the first is
+  looked for by its correlation.
+- **Requests are stored before they are acknowledged**, and answers before they
+  are sent. An answer may be sent twice after a crash; a task cannot be made
+  twice.
+- **The assistant's limits are its tools**, not its instructions.
 
 - **A module is a value.** `modules.Module` holds the permissions, operations,
   events, settings, jobs and storage of one part. What is off is not in the

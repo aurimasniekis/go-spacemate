@@ -7,16 +7,32 @@ data is in `.data/dev`; delete it to start again. Restart after changes in Go.
 `make demo` builds the interface and runs the server with demo data on
 <http://localhost:8098>, in a temporary directory: it starts the same every
 time. `DEMO_LISTEN=127.0.0.1:9000` picks another address. Whoever reaches the
-address can sign in, so keep it on your machine.
+address can sign in, so keep it on your machine. `DEMO_FLAGS=-claude` uses the
+real Claude Code.
 
 The data is in `cmd/demo/data.go` and goes in through the API. Add your own
 module's there when you add the module; a test checks that it still fits.
+
+## Against a real SpaceMan
+
+The contract test runs when it knows one. Use a throwaway server: it creates
+inbox items.
+
+```sh
+export SPACEMATE_TEST_SPACEMAN_URL=http://127.0.0.1:8080
+export SPACEMATE_TEST_SPACEMAN_READ_TOKEN=… SPACEMATE_TEST_SPACEMAN_INBOX_TOKEN=…
+export SPACEMATE_TEST_SPACEMAN_SPACE=spc_…
+go test ./internal/spaceman
+```
 
 ## Documentation site
 
 `docs/` is a [VitePress](https://vitepress.dev) site. `make docs-dev` shows it
 while you write, `make docs` builds it and fails on links that lead nowhere. A
 new page also goes into the sidebar in `docs/.vitepress/config.ts`.
+
+`make screenshots` takes the pictures in `docs/public/screenshots` from the
+demo. Run it when the interface changed.
 
 `.github/workflows/docs.yml` publishes it to GitHub Pages from `main`. Turn that
 on once: in the repository's Settings, Pages, choose "GitHub Actions" as the

@@ -75,6 +75,13 @@ e2e: web/node_modules
 	$(GO) build -trimpath -o bin/spacemate-demo ./cmd/demo
 	$(WEB) run e2e
 
+# The pictures of the README and the documentation, from the demo.
+.PHONY: screenshots
+screenshots: web/node_modules
+	$(GO) build -trimpath -o bin/spacemate-demo ./cmd/demo
+	mkdir -p docs/public/screenshots
+	cd web && SCREENSHOTS=1 pnpm exec playwright test --project=desktop e2e/screenshots.spec.ts
+
 web-check: web/node_modules
 	$(WEB) run typecheck
 	$(WEB) run lint
