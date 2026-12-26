@@ -1,0 +1,271 @@
+import * as React from 'react'
+import { Avatar, Button, Drawer, EmptyState, Notice, RelativeTime, SearchInput, Segmented, Select, Skeleton } from '@aurimasniekis/ts-x-ui'
+import { errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { Board } from '@aurimasniekis/ts-x-ui/board'
+import { useDebounced, useShortcut } from '@aurimasniekis/ts-x-ui/hooks'
+import { ListLayout, Page } from '@aurimasniekis/ts-x-ui/layouts'
+import { NavLink } from '@aurimasniekis/ts-x-ui/navigation'
+import { asBoolean, asOneOf, asText, searchParams } from '@aurimasniekis/ts-x-ui/router'
+import { DataTable, type Column } from '@aurimasniekis/ts-x-ui/tables'
+import { useQuery } from '@tanstack/react-query'
+import { createFileRoute } from '@tanstack/react-router'
+import { ClipboardList, Columns3, Eye, List, MessageSquare, Plus } from 'lucide-react'
+import { api } from '@/api'
+import { DecisionDialog, type Decision } from '@/tasks/decide'
+import { columns, DeliveryBadge, Labels, options, priorities, PriorityLabel, SpaceMark, StateBadge, states, TypeLabel, types, undecided } from '@/tasks/meta'
+import { changed, spacesQuery, taskPath, taskQuery, tasksQuery, type Task, type TaskState } from '@/tasks/queries'
+import { TaskDialog } from '@/tasks/task-form'
+import { describe, TaskActions, TaskBody, TaskFacts } from '@/tasks/task-view'
+
+const stateNames = Object.keys(states) as TaskState[]
+
+export const Route = createFileRoute('/_app/spaces/$slug/')({
+  // Everything the page shows is in the address, so a view can be shared.
+  validateSearch: searchParams({ view: asOneOf(['board', 'list']), q: asText, type: asOneOf(Object.keys(types) as Task['type'][]), priority: asOneOf(Object.keys(priorities) as Task['priority'][]), state: asOneOf(stateNames), mine: asBoolean, cursor: asText, task: asText }),
+  component: SpacePage,
+})
+
+function SpacePage() {
+  const { slug } = Route.useParams()
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const spaces = useQuery(spacesQuery)
+  const space = spaces.data?.items?.find((s) => s.slug === slug)
+  const [creating, setCreating] = React.useState(false)
+  const [text, setText] = React.useState(search.q ?? '')
+  const words = useDebounced(text, 250)
+  const ask = (patch: Partial<typeof search>) => void navigate({ search: (old) => ({ ...old, cursor: undefined, ...patch }), replace: true })
+  React.useEffect(() => {
+    if ((search.q ?? '') !== words) ask({ q: words || undefined })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only typing asks
+  }, [words])
+  const mayPropose = !!space?.access.propose && space.enabled
+  useShortcut('c', () => setCreating(true), { description: 'New task', scope: 'Board' }, mayPropose)
+  if (!space) return spaces.isPending ? <Skeleton className="m-6 h-64" /> : <EmptyState icon={ClipboardList} title="There is no such space" description="It does not exist, or you are not a member." />
+  const view = search.view ?? 'board'
+  const filter = { space: slug, q: search.q, type: search.type, priority: search.priority, mine: search.mine }
+  const show = (t: Task) => void navigate({ search: (old) => ({ ...old, task: t.key }) })
+  return (
+    <ListLayout
+      header={
+        <Page.Header
+          title={space.name}
+          heading={
+            <span className="flex items-center gap-2">
+              <SpaceMark name={space.name} color={space.color} /> {space.name}
+            </span>
+          }
+          description={space.description}
+          back={{ to: '/spaces', label: 'Spaces' }}
+          actions={
+            mayPropose && (
+              <Button variant="primary" onClick={() => setCreating(true)}>
+                <Plus aria-hidden="true" /> New task
+              </Button>
+            )
+          }
+        />
+      }
+      toolbar={
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchInput aria-label="Search tasks" placeholder="Search tasks" className="w-full sm:w-56" value={text} onValueChange={setText} />
+          <Filter label="Type" value={search.type} options={options(types)} onChange={(type) => ask({ type })} />
+          <Filter label="Priority" value={search.priority} options={options(priorities)} onChange={(priority) => ask({ priority })} />
+          {view === 'list' && <Filter label="State" value={search.state} options={options(states)} onChange={(state) => ask({ state })} />}
+          <Button size="sm" variant={search.mine ? 'secondary' : 'ghost'} aria-pressed={!!search.mine} onClick={() => ask({ mine: search.mine ? undefined : true })}>
+            Mine
+          </Button>
+          <Segmented
+            className="ml-auto"
+            label="Layout"
+            size="sm"
+            value={view}
+            onValueChange={(v) => ask({ view: v === 'board' ? undefined : v })}
+            options={[
+              { value: 'board', label: 'Board', icon: <Columns3 aria-hidden="true" />, iconOnly: true },
+              { value: 'list', label: 'List', icon: <List aria-hidden="true" />, iconOnly: true },
+            ]}
+          />
+        </div>
+      }
+    >
+      {!space.enabled && (
+        <Notice tone="warning" icon title="This space is off">
+          Its tasks can be read. Nothing new is accepted.
+        </Notice>
+      )}
+      {view === 'board' ? <SpaceBoard filter={filter} review={space.access.review} onOpen={show} /> : <SpaceList filter={{ ...filter, state: search.state ? [search.state] : undefined, cursor: search.cursor }} onOpen={show} />}
+      {creating && <TaskDialog spaces={[space]} space={slug} onClose={() => setCreating(false)} onSaved={show} />}
+      {search.task && <TaskDrawer id={search.task} onClose={() => void navigate({ search: (old) => ({ ...old, task: undefined }) })} />}
+    </ListLayout>
+  )
+}
+
+function Filter<V extends string>({ label, value, options, onChange }: { label: string; value: V | undefined; options: { value: V; label: string }[]; onChange: (v: V | undefined) => void }) {
+  return (
+    <Select
+      size="sm"
+      aria-label={label}
+      value={value ?? 'all'}
+      onValueChange={(v) => onChange(v === 'all' ? undefined : (v as V))}
+      options={[{ value: 'all', label: `Any ${label.toLowerCase()}` }, ...options]}
+    />
+  )
+}
+
+type Filters = Parameters<typeof tasksQuery>[0]
+
+const boardLimit = 200
+
+function SpaceBoard({ filter, review, onOpen }: { filter: Filters; review: boolean; onOpen: (t: Task) => void }) {
+  const q = useQuery(tasksQuery({ ...filter, state: columns, limit: boardLimit, sort: '-updated_at' }))
+  const [decision, setDecision] = React.useState<{ task: Task; decision: Decision }>()
+  // A move that opens a dialog is only settled there: until then the promise of the card is open, and a refusal puts it back.
+  const settle = React.useRef<(ok: boolean) => void>(undefined)
+  const ready = useAppMutation({ mutationFn: (t: Task) => api.post('/tasks/{id}/ready', { path: { id: t.id }, body: { revision: t.revision, version: t.version } }), success: 'It is ready for review.', invalidate: changed })
+  if (q.isError) return <Notice tone="danger" icon title="The board could not be loaded">{errorMessage(q.error)}</Notice>
+  if (!q.data) return <Skeleton className="h-96" />
+  const tasks = q.data.items ?? []
+  const move = ({ card, to }: { card: Task; to: string }) => {
+    if (to === card.state) return undefined
+    if (!undecided.includes(card.state)) return Promise.reject(new Error('SpaceMan decides how this task goes on'))
+    if (to === 'ready') return ready.mutateAsync(card)
+    const next: Decision = to === 'needs_information' ? 'question' : 'approve'
+    return new Promise<void>((resolve, reject) => {
+      settle.current = (ok) => (ok ? resolve() : reject(new Error('cancelled')))
+      setDecision({ task: card, decision: next })
+    })
+  }
+  return (
+    <>
+      {q.data.next_cursor && (
+        <Notice tone="info" className="mb-3">
+          The board shows the {boardLimit} tasks that changed last. Use the list or a filter to find older ones.
+        </Notice>
+      )}
+      <Board
+        label="Tasks"
+        columns={columns.map((id) => ({ id, title: states[id].label, cards: tasks.filter((t) => t.state === id), locked: !['needs_information', 'ready', 'accepted'].includes(id) }))}
+        cardId={(t) => t.id}
+        cardLabel={describe}
+        renderCard={(t) => <TaskCard task={t} onOpen={() => onOpen(t)} />}
+        onMove={review ? move : undefined}
+      />
+      {decision && (
+        <DecisionDialog
+          {...decision}
+          onClose={(done) => {
+            settle.current?.(done)
+            setDecision(undefined)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function TaskCard({ task: t, onOpen }: { task: Task; onOpen: () => void }) {
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-center gap-2 text-meta text-muted">
+        <span className="font-mono">{t.key}</span>
+        <PriorityLabel priority={t.priority} iconOnly />
+      </div>
+      <NavLink
+        to={taskPath(t)}
+        className="line-clamp-3 font-medium hover:underline"
+        onClick={(e: React.MouseEvent) => {
+          // A plain click opens the drawer; with a modifier the browser opens the page.
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return
+          e.preventDefault()
+          onOpen()
+        }}
+      >
+        {t.title}
+      </NavLink>
+      {!!t.labels?.length && (
+        <div className="flex flex-wrap gap-1">
+          <Labels labels={t.labels} />
+        </div>
+      )}
+      <div className="flex items-center gap-2 text-meta">
+        <TypeLabel type={t.type} />
+        {t.comments > 0 && (
+          <span className="inline-flex items-center gap-1 text-muted">
+            <MessageSquare className="size-3.5" aria-hidden="true" /> {t.comments} <span className="sr-only">comments</span>
+          </span>
+        )}
+        <span className="ml-auto inline-flex items-center gap-2">
+          {t.approved_revision > 0 && t.delivery !== 'delivered' && <DeliveryBadge task={t} />}
+          <Avatar name={t.requester_name} size="sm" />
+        </span>
+      </div>
+    </div>
+  )
+}
+
+const listColumns: Column<Task>[] = [
+  { id: 'key', header: 'Key', cell: (t) => <span className="font-mono text-meta whitespace-nowrap">{t.key}</span> },
+  { id: 'title', header: 'Title', rowHeader: true, cell: (t) => <span className="line-clamp-2">{t.title}</span> },
+  { id: 'state', header: 'State', cell: (t) => <StateBadge state={t.state} /> },
+  { id: 'type', header: 'Type', from: 'lg', cell: (t) => <TypeLabel type={t.type} /> },
+  { id: 'priority', header: 'Priority', from: 'md', cell: (t) => <PriorityLabel priority={t.priority} /> },
+  { id: 'requester', header: 'Requested by', from: 'lg', cell: (t) => t.requester_name },
+  { id: 'updated_at', header: 'Changed', from: 'sm', align: 'right', cell: (t) => <RelativeTime value={t.updated_at} /> },
+]
+
+function SpaceList({ filter, onOpen }: { filter: Filters; onOpen: (t: Task) => void }) {
+  const navigate = Route.useNavigate()
+  const q = useQuery(tasksQuery({ ...filter, limit: 50 }))
+  return (
+    <DataTable
+      label="Tasks"
+      mode="server"
+      columns={listColumns}
+      rows={q.data?.items ?? undefined}
+      rowId={(t) => t.id}
+      rowLabel={(t) => `${t.key} ${t.title}`}
+      busy={q.isFetching}
+      error={q.error}
+      onRetry={() => void q.refetch()}
+      onRowClick={onOpen}
+      rowActions={(t) => [{ label: 'Open the page', icon: <Eye />, onSelect: () => void navigate({ to: taskPath(t) }) }]}
+      cursor={{ hasPrevious: !!filter?.cursor, hasNext: !!q.data?.next_cursor, onPrevious: () => window.history.back(), onNext: () => void navigate({ search: (old) => ({ ...old, cursor: q.data?.next_cursor }) }) }}
+      empty={<EmptyState icon={ClipboardList} title="No tasks found" description="Try other words or remove a filter." />}
+    />
+  )
+}
+
+function TaskDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+  const q = useQuery(taskQuery(id))
+  const t = q.data
+  return (
+    <Drawer open onOpenChange={(open) => !open && onClose()}>
+      <Drawer.Content
+        width={640}
+        title={t ? `${t.key} ${t.title}` : id}
+        actions={
+          t && (
+            <Button asChild size="sm" variant="ghost">
+              <NavLink to={taskPath(t)}>Open the page</NavLink>
+            </Button>
+          )
+        }
+      >
+        {q.isError ? (
+          <Notice tone="danger" icon title="The task could not be loaded">
+            {errorMessage(q.error)}
+          </Notice>
+        ) : t ? (
+          <div className="grid gap-5">
+            <TaskActions task={t} />
+            <TaskFacts task={t} />
+            <TaskBody task={t} similar />
+          </div>
+        ) : (
+          <Skeleton className="h-64" />
+        )}
+      </Drawer.Content>
+    </Drawer>
+  )
+}

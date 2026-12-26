@@ -94,21 +94,21 @@ func (c *Connection) Run(ctx context.Context, connect func(context.Context) erro
 	wait := time.Second
 	for ctx.Err() == nil {
 		one, cancel := context.WithCancel(ctx)
-		done := make(chan error, 1)
-		began := time.Now()
-		go func() { done <- connect(one) }()
+		done := make(chan struct{})
 		var err error
+		began := time.Now()
+		go func() { defer close(done); err = connect(one) }()
 		changed := false
 		select {
-		case err = <-done:
+		case <-done:
 			cancel()
 		case <-c.restart:
 			changed = true
 			cancel()
-			_ = <-done
+			<-done
 		case <-ctx.Done():
 			cancel()
-			_ = <-done
+			<-done
 		}
 		switch {
 		case ctx.Err() != nil:

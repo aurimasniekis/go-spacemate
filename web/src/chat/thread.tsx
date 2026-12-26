@@ -1,0 +1,226 @@
+import * as React from 'react'
+import { Avatar, Badge, Button, Collapsible, ExternalLink, IconButton, Input, Notice, RelativeTime, Spinner, Text, Textarea } from '@aurimasniekis/ts-x-ui'
+import { errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { Markdown } from '@aurimasniekis/ts-x-ui/markdown'
+import { NavLink } from '@aurimasniekis/ts-x-ui/navigation'
+import { useConfirm } from '@aurimasniekis/ts-x-ui/notifications'
+import { useCan } from '@aurimasniekis/ts-x-ui/permissions'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Bot, Lock, SendHorizontal, Square, Trash2 } from 'lucide-react'
+import { api } from '@/api'
+import { sources } from '@/tasks/meta'
+import { conversationQuery, type Thread } from './queries'
+import { useAnswer } from './stream'
+
+/** What the assistant looks at, in the words of people. */
+const toolNames: Record<string, string> = {
+  list_tasks: 'the board', search_tasks: 'the board', find_similar_tasks: 'similar tasks', get_task: 'a task', get_task_status: 'a task', get_task_discussion: 'a task', get_current_thread: 'the discussion', get_thread_message: 'the discussion',
+  get_thread_participants: 'the discussion', get_referenced_task: 'a task', get_space_info: 'the space', get_project_status: 'the project status', get_recent_changes: 'recent changes', search_space_knowledge: 'the documents', read_space_document: 'a document',
+  create_task_proposal: 'the new proposal', update_task_proposal: 'the proposal', add_task_comment: 'the comment', withdraw_task_proposal: 'the proposal',
+}
+
+/** A conversation with everything that was said, and a box to go on when it is mine. */
+export function ThreadView({ id, back }: { id: string; back?: React.ReactNode }) {
+  const [inspected, setInspected] = React.useState<Thread>()
+  const q = useQuery({ ...conversationQuery(id), enabled: !inspected })
+  if (inspected) return <Shown thread={inspected} back={back} inspecting />
+  if (q.isError) return <Closed id={id} back={back} message={errorMessage(q.error)} onOpen={setInspected} />
+  return q.data ? <Shown thread={q.data} back={back} /> : <Spinner className="m-6" />
+}
+
+/** A private conversation of somebody else. Administrators may open it with a reason, which the audit log keeps. */
+function Closed({ id, back, message, onOpen }: { id: string; back?: React.ReactNode; message: string; onOpen: (t: Thread) => void }) {
+  const may = useCan('conversations:inspect')
+  const [reason, setReason] = React.useState('')
+  const open = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/inspect', { path: { id }, body: { reason } }) })
+  return (
+    <div className="grid content-start gap-4 p-6">
+      {back}
+      <Notice tone="warning" icon title="You cannot see this conversation">
+        {message}
+      </Notice>
+      {may && (
+        <form
+          className="grid max-w-lg gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            open.mutate(undefined, { onSuccess: onOpen })
+          }}
+        >
+          <Text tone="secondary">You may open it to look into a problem. The audit log records who opened it and why.</Text>
+          <div className="flex gap-2">
+            <Input aria-label="Reason" placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Button type="submit" disabled={reason.trim().length < 3} loading={open.isPending}>
+              Open
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  )
+}
+
+function Shown({ thread: t, back, inspecting }: { thread: Thread; back?: React.ReactNode; inspecting?: boolean }) {
+  const client = useQueryClient()
+  const refresh = () => void client.invalidateQueries({ queryKey: ['conversations'] })
+  const draft = useAnswer(t.id, t.working && !inspecting, refresh)
+  const end = React.useRef<HTMLDivElement>(null)
+  const count = (t.messages?.length ?? 0) + draft.text.length
+  React.useEffect(() => end.current?.scrollIntoView({ block: 'nearest' }), [count])
+  const cancel = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/cancel', { path: { id: t.id } }), invalidate: [['conversations']] })
+  const remove = useAppMutation({ mutationFn: () => api.delete('/conversations/{id}', { path: { id: t.id } }), success: 'The conversation was deleted.', invalidate: [['conversations']] })
+  const confirm = useConfirm()
+  const people = new Set(t.messages?.filter((m) => m.kind === 'human').map((m) => m.author_id))
+  const failed = t.requests?.at(-1)?.state === 'failed' ? t.requests.at(-1) : undefined
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex flex-wrap items-center gap-2 border-b border-subtle px-4 py-3">
+        {back}
+        <Text size="item" asChild className="min-w-0 flex-1 truncate">
+          <h2>{t.title || 'Conversation'}</h2>
+        </Text>
+        {t.private && (
+          <Badge>
+            <Lock className="size-3" aria-hidden="true" /> Private
+          </Badge>
+        )}
+        <Text as="span" size="meta" tone="secondary">
+          {t.space_name || 'No space'}
+          {t.platform !== 'web' && `, ${sources[t.platform]}${t.channel ? ` ${t.channel}` : ''}, ${people.size} ${people.size === 1 ? 'person' : 'people'}`}
+        </Text>
+        {t.url && t.platform !== 'web' && <ExternalLink href={t.url}>Open in {sources[t.platform]}</ExternalLink>}
+        {t.mine && t.platform === 'web' && (
+          <IconButton
+            label="Delete the conversation"
+            icon={<Trash2 />}
+            onClick={async () => (await confirm({ title: 'Delete this conversation?', description: 'Its messages are gone for good. Tasks it proposed stay.', confirmLabel: 'Delete', tone: 'danger' })) && remove.mutate()}
+          />
+        )}
+      </header>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- what scrolls must be reachable with the keyboard */}
+      <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="log" aria-label="Messages">
+        <ol className="mx-auto grid max-w-3xl gap-4 p-4">
+          {t.messages?.map((m) => <Message key={m.id} m={m} external={t.platform !== 'web'} request={t.requests?.find((r) => r.message_id === m.id)} />)}
+          {(t.working || draft.text) && (
+            <li className="flex gap-3">
+              <BotMark />
+              <div className="min-w-0 flex-1">
+                {draft.text && <Markdown source={draft.text} />}
+                <Text size="meta" tone="secondary" className="flex items-center gap-2" role="status">
+                  <Spinner className="size-3.5" /> {draft.tool ? `Looking at ${toolNames[draft.tool] ?? draft.tool.replaceAll('_', ' ')}` : draft.text ? 'Writing' : 'Thinking'}
+                </Text>
+              </div>
+            </li>
+          )}
+        </ol>
+        <div className="mx-auto grid max-w-3xl gap-3 px-4 pb-4">
+          {failed && (
+            <Notice tone="danger" icon title="There is no answer">
+              {failed.error || 'The assistant could not answer. Try again, or tell an administrator.'}
+            </Notice>
+          )}
+          {!!t.tasks?.length && (
+            <Notice tone="success" icon title={t.tasks.length === 1 ? 'A task was proposed here' : 'Tasks were proposed here'}>
+              {t.tasks.map((k) => (
+                <NavLink key={k} to={`/spaces/${t.space_slug}/tasks/${k}`} className="mr-3 font-mono underline">
+                  {k}
+                </NavLink>
+              ))}
+            </Notice>
+          )}
+        </div>
+        <div ref={end} />
+      </div>
+      {t.mine && t.platform === 'web' ? (
+        <Composer conversation={t.id} working={t.working} onStop={() => cancel.mutate()} />
+      ) : (
+        <Text size="meta" tone="secondary" className="border-t border-subtle p-4 text-center">
+          {t.platform === 'web' ? 'This is a conversation of somebody else.' : `It goes on in ${sources[t.platform]}. SpaceMate answers there when it is mentioned.`}
+        </Text>
+      )}
+    </div>
+  )
+}
+
+const BotMark = () => (
+  <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-fg">
+    <Bot className="size-3.5" />
+  </span>
+)
+
+function Message({ m, external, request }: { m: NonNullable<Thread['messages']>[number]; external: boolean; request?: NonNullable<Thread['requests']>[number] }) {
+  if (m.role === 'notice')
+    return (
+      <li className="rounded-md border border-subtle px-3 py-2 text-secondary">
+        <Markdown source={m.text} />
+      </li>
+    )
+  const answer = m.role === 'answer'
+  const context = m.role === 'context'
+  return (
+    <li className="flex gap-3">
+      {answer ? <BotMark /> : <Avatar name={m.author} size="sm" />}
+      <div className="min-w-0 flex-1">
+        <div className="mb-0.5 flex flex-wrap items-center gap-2">
+          <span className="font-medium">{answer ? 'SpaceMate' : m.author}</span>
+          <Text as="span" size="meta" tone="muted">
+            <RelativeTime value={m.at} />
+          </Text>
+          {external && m.role === 'trigger' && <Badge tone="accent">Asked SpaceMate</Badge>}
+          {context && <Badge>Read along</Badge>}
+        </div>
+        <Markdown source={m.text} className={context ? 'text-secondary' : undefined} />
+        {request && (request.tools?.length || request.history_note) ? (
+          <Collapsible title={<Text as="span" size="meta" tone="secondary">How it was answered</Text>} className="mt-1">
+            <Text size="meta" tone="secondary">
+              {!!request.tools?.length && `Used ${request.tools.map((x) => x.replaceAll('_', ' ')).join(', ')}. `}
+              {request.duration_ms > 0 && `Took ${(request.duration_ms / 1000).toFixed(1)} s. `}
+              {request.history_note}
+            </Text>
+          </Collapsible>
+        ) : null}
+      </div>
+    </li>
+  )
+}
+
+function Composer({ conversation, working, onStop }: { conversation: string; working: boolean; onStop: () => void }) {
+  const [text, setText] = React.useState('')
+  const send = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/messages', { path: { id: conversation }, body: { text } }), invalidate: [['conversations']] })
+  return <MessageBox text={text} onText={setText} busy={send.isPending} working={working} onStop={onStop} onSend={() => send.mutate(undefined, { onSuccess: () => setText('') })} />
+}
+
+/** The box to write in: Enter sends, Shift and Enter starts a line. */
+export function MessageBox({ text, onText, busy, working, onSend, onStop }: { text: string; onText: (t: string) => void; busy?: boolean; working?: boolean; onSend: () => void; onStop?: () => void }) {
+  const go = () => text.trim() && !busy && onSend()
+  return (
+    <form
+      className="border-t border-subtle p-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        go()
+      }}
+    >
+      <div className="mx-auto flex max-w-3xl items-end gap-2">
+        <Textarea
+          aria-label="Message"
+          placeholder="Ask about the project, or describe what you need"
+          minRows={1}
+          maxRows={10}
+          value={text}
+          onChange={(e) => onText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              go()
+            }
+          }}
+        />
+        {working && onStop && <IconButton label="Stop" icon={<Square />} onClick={onStop} />}
+        <Button type="submit" variant="primary" size="icon" aria-label="Send" loading={busy} disabled={!text.trim()}>
+          <SendHorizontal aria-hidden="true" />
+        </Button>
+      </div>
+    </form>
+  )
+}

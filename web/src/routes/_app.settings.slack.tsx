@@ -1,0 +1,41 @@
+import { Code, ExternalLink, Text } from '@aurimasniekis/ts-x-ui'
+import { NavLink } from '@aurimasniekis/ts-x-ui/navigation'
+import { SectionForm, SettingsPage, SettingsSecretField, SettingsSection, SettingsSwitchField, useSettings } from '@aurimasniekis/ts-x-ui/settings'
+import { createFileRoute } from '@tanstack/react-router'
+import type { Schemas } from '@/api'
+import { ConnectionState } from '@/chat/state'
+
+export const Route = createFileRoute('/_app/settings/slack')({ component: SlackPage })
+
+function SlackPage() {
+  const settings = useSettings<Schemas['SettingsSlackValues']>('slack')
+  return (
+    <SettingsPage title="Slack" description="SpaceMate answers when it is mentioned, and in its own direct messages. It never answers anything else.">
+      <SettingsSection title="Status">
+        <ConnectionState platform="slack" />
+      </SettingsSection>
+      <SettingsSection title="Connection">
+        <SectionForm settings={settings} noun="The Slack connection" secrets={['app_token', 'bot_token']} invalidate={[['connections']]}>
+          <SettingsSwitchField name="enabled" label="Connect to Slack" hint="Over a connection this server opens, so Slack needs no way in." />
+          <SettingsSecretField name="app_token" label="App-level token" placeholder="xapp-…" hint={<>With the scope <Code>connections:write</Code>.</>} />
+          <SettingsSecretField name="bot_token" label="Bot token" placeholder="xoxb-…" />
+        </SectionForm>
+      </SettingsSection>
+      <SettingsSection title="Set up the app">
+        <ol className="list-decimal space-y-1 pl-5 text-secondary">
+          <li>
+            Create an app at <ExternalLink href="https://api.slack.com/apps">api.slack.com/apps</ExternalLink> from the manifest <Code>deploy/slack-app-manifest.yaml</Code>.
+          </li>
+          <li>Under Basic Information, make an app-level token.</li>
+          <li>Install the app to your workspace and copy the bot token.</li>
+          <li>Invite the bot to a channel and mention it. The channel then appears under Channels.</li>
+        </ol>
+        <Text className="mt-3">
+          <NavLink to="/settings/channels" className="text-accent-fg underline">
+            Choose the space of each channel
+          </NavLink>
+        </Text>
+      </SettingsSection>
+    </SettingsPage>
+  )
+}

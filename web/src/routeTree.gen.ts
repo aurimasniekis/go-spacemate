@@ -13,11 +13,19 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppIndexRouteImport } from './routes/_app.index'
+import { Route as AppActivityRouteImport } from './routes/_app.activity'
+import { Route as AppReviewRouteImport } from './routes/_app.review'
 import { Route as AppSettingsRouteImport } from './routes/_app.settings'
+import { Route as AppConversationsIndexRouteImport } from './routes/_app.conversations.index'
+import { Route as AppConversationsIdRouteImport } from './routes/_app.conversations.$id'
 import { Route as AppSettingsAboutRouteImport } from './routes/_app.settings.about'
 import { Route as AppSettingsAccountRouteImport } from './routes/_app.settings.account'
 import { Route as AppSettingsAppearanceRouteImport } from './routes/_app.settings.appearance'
+import { Route as AppSettingsAssistantRouteImport } from './routes/_app.settings.assistant'
 import { Route as AppSettingsAuditRouteImport } from './routes/_app.settings.audit'
+import { Route as AppSettingsChannelsRouteImport } from './routes/_app.settings.channels'
+import { Route as AppSettingsChatAccountsRouteImport } from './routes/_app.settings.chat-accounts'
+import { Route as AppSettingsClientsRouteImport } from './routes/_app.settings.clients'
 import { Route as AppSettingsGeneralRouteImport } from './routes/_app.settings.general'
 import { Route as AppSettingsHealthRouteImport } from './routes/_app.settings.health'
 import { Route as AppSettingsJobsRouteImport } from './routes/_app.settings.jobs'
@@ -26,11 +34,19 @@ import { Route as AppSettingsPulseRouteImport } from './routes/_app.settings.pul
 import { Route as AppSettingsRetentionRouteImport } from './routes/_app.settings.retention'
 import { Route as AppSettingsRolesRouteImport } from './routes/_app.settings.roles'
 import { Route as AppSettingsSecurityRouteImport } from './routes/_app.settings.security'
+import { Route as AppSettingsSlackRouteImport } from './routes/_app.settings.slack'
+import { Route as AppSettingsSpacemanRouteImport } from './routes/_app.settings.spaceman'
 import { Route as AppSettingsStorageRouteImport } from './routes/_app.settings.storage'
+import { Route as AppSettingsTelegramRouteImport } from './routes/_app.settings.telegram'
 import { Route as AppSettingsTerraformRouteImport } from './routes/_app.settings.terraform'
 import { Route as AppSettingsTokensRouteImport } from './routes/_app.settings.tokens'
 import { Route as AppSettingsUsersRouteImport } from './routes/_app.settings.users'
 import { Route as AppSettingsWebhooksRouteImport } from './routes/_app.settings.webhooks'
+import { Route as AppSpacesIndexRouteImport } from './routes/_app.spaces.index'
+import { Route as AppSettingsSpacesIndexRouteImport } from './routes/_app.settings.spaces.index'
+import { Route as AppSettingsSpacesIdRouteImport } from './routes/_app.settings.spaces.$id'
+import { Route as AppSpacesSlugIndexRouteImport } from './routes/_app.spaces.$slug.index'
+import { Route as AppSpacesSlugTasksKeyRouteImport } from './routes/_app.spaces.$slug.tasks.$key'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -51,9 +67,29 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppActivityRoute = AppActivityRouteImport.update({
+  id: '/activity',
+  path: '/activity',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppReviewRoute = AppReviewRouteImport.update({
+  id: '/review',
+  path: '/review',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppConversationsIndexRoute = AppConversationsIndexRouteImport.update({
+  id: '/conversations/',
+  path: '/conversations/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppConversationsIdRoute = AppConversationsIdRouteImport.update({
+  id: '/conversations/$id',
+  path: '/conversations/$id',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsAboutRoute = AppSettingsAboutRouteImport.update({
@@ -71,9 +107,29 @@ const AppSettingsAppearanceRoute = AppSettingsAppearanceRouteImport.update({
   path: '/appearance',
   getParentRoute: () => AppSettingsRoute,
 } as any)
+const AppSettingsAssistantRoute = AppSettingsAssistantRouteImport.update({
+  id: '/assistant',
+  path: '/assistant',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
 const AppSettingsAuditRoute = AppSettingsAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsChannelsRoute = AppSettingsChannelsRouteImport.update({
+  id: '/channels',
+  path: '/channels',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsChatAccountsRoute = AppSettingsChatAccountsRouteImport.update({
+  id: '/chat-accounts',
+  path: '/chat-accounts',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsClientsRoute = AppSettingsClientsRouteImport.update({
+  id: '/clients',
+  path: '/clients',
   getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsGeneralRoute = AppSettingsGeneralRouteImport.update({
@@ -116,9 +172,24 @@ const AppSettingsSecurityRoute = AppSettingsSecurityRouteImport.update({
   path: '/security',
   getParentRoute: () => AppSettingsRoute,
 } as any)
+const AppSettingsSlackRoute = AppSettingsSlackRouteImport.update({
+  id: '/slack',
+  path: '/slack',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsSpacemanRoute = AppSettingsSpacemanRouteImport.update({
+  id: '/spaceman',
+  path: '/spaceman',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
 const AppSettingsStorageRoute = AppSettingsStorageRouteImport.update({
   id: '/storage',
   path: '/storage',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsTelegramRoute = AppSettingsTelegramRouteImport.update({
+  id: '/telegram',
+  path: '/telegram',
   getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsTerraformRoute = AppSettingsTerraformRouteImport.update({
@@ -141,16 +212,48 @@ const AppSettingsWebhooksRoute = AppSettingsWebhooksRouteImport.update({
   path: '/webhooks',
   getParentRoute: () => AppSettingsRoute,
 } as any)
+const AppSpacesIndexRoute = AppSpacesIndexRouteImport.update({
+  id: '/spaces/',
+  path: '/spaces/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsSpacesIndexRoute = AppSettingsSpacesIndexRouteImport.update({
+  id: '/spaces/',
+  path: '/spaces/',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsSpacesIdRoute = AppSettingsSpacesIdRouteImport.update({
+  id: '/spaces/$id',
+  path: '/spaces/$id',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSpacesSlugIndexRoute = AppSpacesSlugIndexRouteImport.update({
+  id: '/spaces/$slug/',
+  path: '/spaces/$slug/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSpacesSlugTasksKeyRoute = AppSpacesSlugTasksKeyRouteImport.update({
+  id: '/spaces/$slug/tasks/$key',
+  path: '/spaces/$slug/tasks/$key',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/activity': typeof AppActivityRoute
+  '/review': typeof AppReviewRoute
   '/settings': typeof AppSettingsRouteWithChildren
+  '/conversations/$id': typeof AppConversationsIdRoute
   '/settings/about': typeof AppSettingsAboutRoute
   '/settings/account': typeof AppSettingsAccountRoute
   '/settings/appearance': typeof AppSettingsAppearanceRoute
+  '/settings/assistant': typeof AppSettingsAssistantRoute
   '/settings/audit': typeof AppSettingsAuditRoute
+  '/settings/channels': typeof AppSettingsChannelsRoute
+  '/settings/chat-accounts': typeof AppSettingsChatAccountsRoute
+  '/settings/clients': typeof AppSettingsClientsRoute
   '/settings/general': typeof AppSettingsGeneralRoute
   '/settings/health': typeof AppSettingsHealthRoute
   '/settings/jobs': typeof AppSettingsJobsRoute
@@ -159,21 +262,37 @@ export interface FileRoutesByFullPath {
   '/settings/retention': typeof AppSettingsRetentionRoute
   '/settings/roles': typeof AppSettingsRolesRoute
   '/settings/security': typeof AppSettingsSecurityRoute
+  '/settings/slack': typeof AppSettingsSlackRoute
+  '/settings/spaceman': typeof AppSettingsSpacemanRoute
   '/settings/storage': typeof AppSettingsStorageRoute
+  '/settings/telegram': typeof AppSettingsTelegramRoute
   '/settings/terraform': typeof AppSettingsTerraformRoute
   '/settings/tokens': typeof AppSettingsTokensRoute
   '/settings/users': typeof AppSettingsUsersRoute
   '/settings/webhooks': typeof AppSettingsWebhooksRoute
+  '/conversations/': typeof AppConversationsIndexRoute
+  '/spaces/': typeof AppSpacesIndexRoute
+  '/settings/spaces/$id': typeof AppSettingsSpacesIdRoute
+  '/settings/spaces/': typeof AppSettingsSpacesIndexRoute
+  '/spaces/$slug/': typeof AppSpacesSlugIndexRoute
+  '/spaces/$slug/tasks/$key': typeof AppSpacesSlugTasksKeyRoute
 }
 export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/activity': typeof AppActivityRoute
+  '/review': typeof AppReviewRoute
   '/settings': typeof AppSettingsRouteWithChildren
   '/': typeof AppIndexRoute
+  '/conversations/$id': typeof AppConversationsIdRoute
   '/settings/about': typeof AppSettingsAboutRoute
   '/settings/account': typeof AppSettingsAccountRoute
   '/settings/appearance': typeof AppSettingsAppearanceRoute
+  '/settings/assistant': typeof AppSettingsAssistantRoute
   '/settings/audit': typeof AppSettingsAuditRoute
+  '/settings/channels': typeof AppSettingsChannelsRoute
+  '/settings/chat-accounts': typeof AppSettingsChatAccountsRoute
+  '/settings/clients': typeof AppSettingsClientsRoute
   '/settings/general': typeof AppSettingsGeneralRoute
   '/settings/health': typeof AppSettingsHealthRoute
   '/settings/jobs': typeof AppSettingsJobsRoute
@@ -182,23 +301,39 @@ export interface FileRoutesByTo {
   '/settings/retention': typeof AppSettingsRetentionRoute
   '/settings/roles': typeof AppSettingsRolesRoute
   '/settings/security': typeof AppSettingsSecurityRoute
+  '/settings/slack': typeof AppSettingsSlackRoute
+  '/settings/spaceman': typeof AppSettingsSpacemanRoute
   '/settings/storage': typeof AppSettingsStorageRoute
+  '/settings/telegram': typeof AppSettingsTelegramRoute
   '/settings/terraform': typeof AppSettingsTerraformRoute
   '/settings/tokens': typeof AppSettingsTokensRoute
   '/settings/users': typeof AppSettingsUsersRoute
   '/settings/webhooks': typeof AppSettingsWebhooksRoute
+  '/conversations': typeof AppConversationsIndexRoute
+  '/spaces': typeof AppSpacesIndexRoute
+  '/settings/spaces/$id': typeof AppSettingsSpacesIdRoute
+  '/settings/spaces': typeof AppSettingsSpacesIndexRoute
+  '/spaces/$slug': typeof AppSpacesSlugIndexRoute
+  '/spaces/$slug/tasks/$key': typeof AppSpacesSlugTasksKeyRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
+  '/_app/activity': typeof AppActivityRoute
+  '/_app/review': typeof AppReviewRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/': typeof AppIndexRoute
+  '/_app/conversations/$id': typeof AppConversationsIdRoute
   '/_app/settings/about': typeof AppSettingsAboutRoute
   '/_app/settings/account': typeof AppSettingsAccountRoute
   '/_app/settings/appearance': typeof AppSettingsAppearanceRoute
+  '/_app/settings/assistant': typeof AppSettingsAssistantRoute
   '/_app/settings/audit': typeof AppSettingsAuditRoute
+  '/_app/settings/channels': typeof AppSettingsChannelsRoute
+  '/_app/settings/chat-accounts': typeof AppSettingsChatAccountsRoute
+  '/_app/settings/clients': typeof AppSettingsClientsRoute
   '/_app/settings/general': typeof AppSettingsGeneralRoute
   '/_app/settings/health': typeof AppSettingsHealthRoute
   '/_app/settings/jobs': typeof AppSettingsJobsRoute
@@ -207,11 +342,20 @@ export interface FileRoutesById {
   '/_app/settings/retention': typeof AppSettingsRetentionRoute
   '/_app/settings/roles': typeof AppSettingsRolesRoute
   '/_app/settings/security': typeof AppSettingsSecurityRoute
+  '/_app/settings/slack': typeof AppSettingsSlackRoute
+  '/_app/settings/spaceman': typeof AppSettingsSpacemanRoute
   '/_app/settings/storage': typeof AppSettingsStorageRoute
+  '/_app/settings/telegram': typeof AppSettingsTelegramRoute
   '/_app/settings/terraform': typeof AppSettingsTerraformRoute
   '/_app/settings/tokens': typeof AppSettingsTokensRoute
   '/_app/settings/users': typeof AppSettingsUsersRoute
   '/_app/settings/webhooks': typeof AppSettingsWebhooksRoute
+  '/_app/conversations/': typeof AppConversationsIndexRoute
+  '/_app/spaces/': typeof AppSpacesIndexRoute
+  '/_app/settings/spaces/$id': typeof AppSettingsSpacesIdRoute
+  '/_app/settings/spaces/': typeof AppSettingsSpacesIndexRoute
+  '/_app/spaces/$slug/': typeof AppSpacesSlugIndexRoute
+  '/_app/spaces/$slug/tasks/$key': typeof AppSpacesSlugTasksKeyRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -219,11 +363,18 @@ export interface FileRouteTypes {
     | '/'
     | '/setup'
     | '/sign-in'
+    | '/activity'
+    | '/review'
     | '/settings'
+    | '/conversations/$id'
     | '/settings/about'
     | '/settings/account'
     | '/settings/appearance'
+    | '/settings/assistant'
     | '/settings/audit'
+    | '/settings/channels'
+    | '/settings/chat-accounts'
+    | '/settings/clients'
     | '/settings/general'
     | '/settings/health'
     | '/settings/jobs'
@@ -232,21 +383,37 @@ export interface FileRouteTypes {
     | '/settings/retention'
     | '/settings/roles'
     | '/settings/security'
+    | '/settings/slack'
+    | '/settings/spaceman'
     | '/settings/storage'
+    | '/settings/telegram'
     | '/settings/terraform'
     | '/settings/tokens'
     | '/settings/users'
     | '/settings/webhooks'
+    | '/conversations/'
+    | '/spaces/'
+    | '/settings/spaces/$id'
+    | '/settings/spaces/'
+    | '/spaces/$slug/'
+    | '/spaces/$slug/tasks/$key'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/setup'
     | '/sign-in'
+    | '/activity'
+    | '/review'
     | '/settings'
     | '/'
+    | '/conversations/$id'
     | '/settings/about'
     | '/settings/account'
     | '/settings/appearance'
+    | '/settings/assistant'
     | '/settings/audit'
+    | '/settings/channels'
+    | '/settings/chat-accounts'
+    | '/settings/clients'
     | '/settings/general'
     | '/settings/health'
     | '/settings/jobs'
@@ -255,22 +422,38 @@ export interface FileRouteTypes {
     | '/settings/retention'
     | '/settings/roles'
     | '/settings/security'
+    | '/settings/slack'
+    | '/settings/spaceman'
     | '/settings/storage'
+    | '/settings/telegram'
     | '/settings/terraform'
     | '/settings/tokens'
     | '/settings/users'
     | '/settings/webhooks'
+    | '/conversations'
+    | '/spaces'
+    | '/settings/spaces/$id'
+    | '/settings/spaces'
+    | '/spaces/$slug'
+    | '/spaces/$slug/tasks/$key'
   id:
     | '__root__'
     | '/_app'
     | '/setup'
     | '/sign-in'
+    | '/_app/activity'
+    | '/_app/review'
     | '/_app/settings'
     | '/_app/'
+    | '/_app/conversations/$id'
     | '/_app/settings/about'
     | '/_app/settings/account'
     | '/_app/settings/appearance'
+    | '/_app/settings/assistant'
     | '/_app/settings/audit'
+    | '/_app/settings/channels'
+    | '/_app/settings/chat-accounts'
+    | '/_app/settings/clients'
     | '/_app/settings/general'
     | '/_app/settings/health'
     | '/_app/settings/jobs'
@@ -279,11 +462,20 @@ export interface FileRouteTypes {
     | '/_app/settings/retention'
     | '/_app/settings/roles'
     | '/_app/settings/security'
+    | '/_app/settings/slack'
+    | '/_app/settings/spaceman'
     | '/_app/settings/storage'
+    | '/_app/settings/telegram'
     | '/_app/settings/terraform'
     | '/_app/settings/tokens'
     | '/_app/settings/users'
     | '/_app/settings/webhooks'
+    | '/_app/conversations/'
+    | '/_app/spaces/'
+    | '/_app/settings/spaces/$id'
+    | '/_app/settings/spaces/'
+    | '/_app/spaces/$slug/'
+    | '/_app/spaces/$slug/tasks/$key'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -322,11 +514,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/activity': {
+      id: '/_app/activity'
+      path: '/activity'
+      fullPath: '/activity'
+      preLoaderRoute: typeof AppActivityRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/review': {
+      id: '/_app/review'
+      path: '/review'
+      fullPath: '/review'
+      preLoaderRoute: typeof AppReviewRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings': {
       id: '/_app/settings'
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/conversations/': {
+      id: '/_app/conversations/'
+      path: '/conversations'
+      fullPath: '/conversations/'
+      preLoaderRoute: typeof AppConversationsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/conversations/$id': {
+      id: '/_app/conversations/$id'
+      path: '/conversations/$id'
+      fullPath: '/conversations/$id'
+      preLoaderRoute: typeof AppConversationsIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings/about': {
@@ -350,11 +570,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsAppearanceRouteImport
       parentRoute: typeof AppSettingsRoute
     }
+    '/_app/settings/assistant': {
+      id: '/_app/settings/assistant'
+      path: '/assistant'
+      fullPath: '/settings/assistant'
+      preLoaderRoute: typeof AppSettingsAssistantRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
     '/_app/settings/audit': {
       id: '/_app/settings/audit'
       path: '/audit'
       fullPath: '/settings/audit'
       preLoaderRoute: typeof AppSettingsAuditRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/channels': {
+      id: '/_app/settings/channels'
+      path: '/channels'
+      fullPath: '/settings/channels'
+      preLoaderRoute: typeof AppSettingsChannelsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/chat-accounts': {
+      id: '/_app/settings/chat-accounts'
+      path: '/chat-accounts'
+      fullPath: '/settings/chat-accounts'
+      preLoaderRoute: typeof AppSettingsChatAccountsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/clients': {
+      id: '/_app/settings/clients'
+      path: '/clients'
+      fullPath: '/settings/clients'
+      preLoaderRoute: typeof AppSettingsClientsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/general': {
@@ -413,11 +661,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsSecurityRouteImport
       parentRoute: typeof AppSettingsRoute
     }
+    '/_app/settings/slack': {
+      id: '/_app/settings/slack'
+      path: '/slack'
+      fullPath: '/settings/slack'
+      preLoaderRoute: typeof AppSettingsSlackRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/spaceman': {
+      id: '/_app/settings/spaceman'
+      path: '/spaceman'
+      fullPath: '/settings/spaceman'
+      preLoaderRoute: typeof AppSettingsSpacemanRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
     '/_app/settings/storage': {
       id: '/_app/settings/storage'
       path: '/storage'
       fullPath: '/settings/storage'
       preLoaderRoute: typeof AppSettingsStorageRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/telegram': {
+      id: '/_app/settings/telegram'
+      path: '/telegram'
+      fullPath: '/settings/telegram'
+      preLoaderRoute: typeof AppSettingsTelegramRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/terraform': {
@@ -448,6 +717,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsWebhooksRouteImport
       parentRoute: typeof AppSettingsRoute
     }
+    '/_app/spaces/': {
+      id: '/_app/spaces/'
+      path: '/spaces'
+      fullPath: '/spaces/'
+      preLoaderRoute: typeof AppSpacesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings/spaces/': {
+      id: '/_app/settings/spaces/'
+      path: '/spaces'
+      fullPath: '/settings/spaces/'
+      preLoaderRoute: typeof AppSettingsSpacesIndexRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/spaces/$id': {
+      id: '/_app/settings/spaces/$id'
+      path: '/spaces/$id'
+      fullPath: '/settings/spaces/$id'
+      preLoaderRoute: typeof AppSettingsSpacesIdRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/spaces/$slug/': {
+      id: '/_app/spaces/$slug/'
+      path: '/spaces/$slug'
+      fullPath: '/spaces/$slug/'
+      preLoaderRoute: typeof AppSpacesSlugIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/spaces/$slug/tasks/$key': {
+      id: '/_app/spaces/$slug/tasks/$key'
+      path: '/spaces/$slug/tasks/$key'
+      fullPath: '/spaces/$slug/tasks/$key'
+      preLoaderRoute: typeof AppSpacesSlugTasksKeyRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -455,7 +759,11 @@ interface AppSettingsRouteChildren {
   AppSettingsAboutRoute: typeof AppSettingsAboutRoute
   AppSettingsAccountRoute: typeof AppSettingsAccountRoute
   AppSettingsAppearanceRoute: typeof AppSettingsAppearanceRoute
+  AppSettingsAssistantRoute: typeof AppSettingsAssistantRoute
   AppSettingsAuditRoute: typeof AppSettingsAuditRoute
+  AppSettingsChannelsRoute: typeof AppSettingsChannelsRoute
+  AppSettingsChatAccountsRoute: typeof AppSettingsChatAccountsRoute
+  AppSettingsClientsRoute: typeof AppSettingsClientsRoute
   AppSettingsGeneralRoute: typeof AppSettingsGeneralRoute
   AppSettingsHealthRoute: typeof AppSettingsHealthRoute
   AppSettingsJobsRoute: typeof AppSettingsJobsRoute
@@ -464,18 +772,27 @@ interface AppSettingsRouteChildren {
   AppSettingsRetentionRoute: typeof AppSettingsRetentionRoute
   AppSettingsRolesRoute: typeof AppSettingsRolesRoute
   AppSettingsSecurityRoute: typeof AppSettingsSecurityRoute
+  AppSettingsSlackRoute: typeof AppSettingsSlackRoute
+  AppSettingsSpacemanRoute: typeof AppSettingsSpacemanRoute
   AppSettingsStorageRoute: typeof AppSettingsStorageRoute
+  AppSettingsTelegramRoute: typeof AppSettingsTelegramRoute
   AppSettingsTerraformRoute: typeof AppSettingsTerraformRoute
   AppSettingsTokensRoute: typeof AppSettingsTokensRoute
   AppSettingsUsersRoute: typeof AppSettingsUsersRoute
   AppSettingsWebhooksRoute: typeof AppSettingsWebhooksRoute
+  AppSettingsSpacesIdRoute: typeof AppSettingsSpacesIdRoute
+  AppSettingsSpacesIndexRoute: typeof AppSettingsSpacesIndexRoute
 }
 
 const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsAboutRoute: AppSettingsAboutRoute,
   AppSettingsAccountRoute: AppSettingsAccountRoute,
   AppSettingsAppearanceRoute: AppSettingsAppearanceRoute,
+  AppSettingsAssistantRoute: AppSettingsAssistantRoute,
   AppSettingsAuditRoute: AppSettingsAuditRoute,
+  AppSettingsChannelsRoute: AppSettingsChannelsRoute,
+  AppSettingsChatAccountsRoute: AppSettingsChatAccountsRoute,
+  AppSettingsClientsRoute: AppSettingsClientsRoute,
   AppSettingsGeneralRoute: AppSettingsGeneralRoute,
   AppSettingsHealthRoute: AppSettingsHealthRoute,
   AppSettingsJobsRoute: AppSettingsJobsRoute,
@@ -484,11 +801,16 @@ const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsRetentionRoute: AppSettingsRetentionRoute,
   AppSettingsRolesRoute: AppSettingsRolesRoute,
   AppSettingsSecurityRoute: AppSettingsSecurityRoute,
+  AppSettingsSlackRoute: AppSettingsSlackRoute,
+  AppSettingsSpacemanRoute: AppSettingsSpacemanRoute,
   AppSettingsStorageRoute: AppSettingsStorageRoute,
+  AppSettingsTelegramRoute: AppSettingsTelegramRoute,
   AppSettingsTerraformRoute: AppSettingsTerraformRoute,
   AppSettingsTokensRoute: AppSettingsTokensRoute,
   AppSettingsUsersRoute: AppSettingsUsersRoute,
   AppSettingsWebhooksRoute: AppSettingsWebhooksRoute,
+  AppSettingsSpacesIdRoute: AppSettingsSpacesIdRoute,
+  AppSettingsSpacesIndexRoute: AppSettingsSpacesIndexRoute,
 }
 
 const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
@@ -496,13 +818,27 @@ const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
 )
 
 interface AppRouteChildren {
+  AppActivityRoute: typeof AppActivityRoute
+  AppReviewRoute: typeof AppReviewRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppIndexRoute: typeof AppIndexRoute
+  AppConversationsIdRoute: typeof AppConversationsIdRoute
+  AppConversationsIndexRoute: typeof AppConversationsIndexRoute
+  AppSpacesIndexRoute: typeof AppSpacesIndexRoute
+  AppSpacesSlugIndexRoute: typeof AppSpacesSlugIndexRoute
+  AppSpacesSlugTasksKeyRoute: typeof AppSpacesSlugTasksKeyRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppActivityRoute: AppActivityRoute,
+  AppReviewRoute: AppReviewRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppIndexRoute: AppIndexRoute,
+  AppConversationsIdRoute: AppConversationsIdRoute,
+  AppConversationsIndexRoute: AppConversationsIndexRoute,
+  AppSpacesIndexRoute: AppSpacesIndexRoute,
+  AppSpacesSlugIndexRoute: AppSpacesSlugIndexRoute,
+  AppSpacesSlugTasksKeyRoute: AppSpacesSlugTasksKeyRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
