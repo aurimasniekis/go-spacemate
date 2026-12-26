@@ -14,10 +14,10 @@ import (
 	"github.com/aurimasniekis/go-x/auditchain"
 	"github.com/aurimasniekis/go-x/humakit"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/publish"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/scheduler"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/storage"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/publish"
+	"github.com/aurimasniekis/go-spacemate/internal/scheduler"
+	"github.com/aurimasniekis/go-spacemate/internal/storage"
 )
 
 // AuditEvent is an entry of the audit log.

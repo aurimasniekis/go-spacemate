@@ -14,7 +14,7 @@ import (
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
 )
 
 // backupName matches the files Backup writes, and only those, so pruning

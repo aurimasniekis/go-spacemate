@@ -78,6 +78,906 @@ components:
         - ok
         - events
       type: object
+    BoardActivityEntry:
+      additionalProperties: false
+      properties:
+        author:
+          type: string
+        body:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        kind:
+          enum:
+            - comment
+            - question
+            - activity
+          type: string
+        space_slug:
+          type: string
+        task_key:
+          type: string
+        task_title:
+          type: string
+      required:
+        - task_key
+        - task_title
+        - space_slug
+        - id
+        - kind
+        - author
+        - body
+        - created_at
+      type: object
+    BoardApproval:
+      additionalProperties: false
+      properties:
+        changes:
+          $ref: "#/components/schemas/BoardInput"
+          description: Replaces what was proposed and approves that
+        comment:
+          maxLength: 5000
+          type: string
+        priority:
+          description: The priority SpaceMan gets
+          enum:
+            - low
+            - normal
+            - high
+            - urgent
+          type: string
+        revision:
+          description: The revision you reviewed
+          format: int64
+          minimum: 1
+          type: integer
+        version:
+          description: The version you reviewed
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - priority
+        - revision
+        - version
+      type: object
+    BoardCommentInput:
+      additionalProperties: false
+      properties:
+        body:
+          description: Markdown
+          maxLength: 10000
+          minLength: 1
+          type: string
+      required:
+        - body
+      type: object
+    BoardDecision:
+      additionalProperties: false
+      properties:
+        comment:
+          maxLength: 5000
+          type: string
+        revision:
+          description: The revision you reviewed
+          format: int64
+          minimum: 1
+          type: integer
+        version:
+          description: The version you reviewed
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - revision
+        - version
+      type: object
+    BoardDeliveryInfo:
+      additionalProperties: false
+      properties:
+        attempts:
+          format: int64
+          type: integer
+        checked_at:
+          description: When SpaceMan was last asked
+          format: date-time
+          type: string
+        correlation_id:
+          type: string
+        delivered_at:
+          format: date-time
+          type: string
+        last_error:
+          description: For reviewers
+          type: string
+        needs_admin:
+          type: boolean
+        next_attempt_at:
+          format: date-time
+          type: string
+        references:
+          items:
+            $ref: "#/components/schemas/BoardReference"
+          type:
+            - array
+            - "null"
+        state:
+          type: string
+        upstream_reason:
+          type: string
+        upstream_state:
+          type: string
+      required:
+        - state
+        - needs_admin
+        - correlation_id
+        - attempts
+        - last_error
+        - upstream_state
+        - upstream_reason
+        - references
+      type: object
+    BoardDetail:
+      additionalProperties: false
+      properties:
+        acceptance_criteria:
+          items:
+            type: string
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        access:
+          $ref: "#/components/schemas/SpacesAccess"
+        approved_revision:
+          description: "0: not approved"
+          format: int64
+          type: integer
+        comments:
+          format: int64
+          type: integer
+        created_at:
+          format: date-time
+          type: string
+        delivery:
+          enum:
+            - not_submitted
+            - pending
+            - delivering
+            - delivered
+            - retrying
+            - uncertain
+            - failed
+          type: string
+        description:
+          description: Markdown
+          maxLength: 50000
+          type: string
+        duplicate_of:
+          description: Key of the task this one repeats
+          type: string
+        etag:
+          description: "Entity tag of this version: send it as If-Match when updating"
+          type: string
+        history:
+          items:
+            $ref: "#/components/schemas/BoardEntry"
+          type:
+            - array
+            - "null"
+        id:
+          type: string
+        key:
+          type: string
+        labels:
+          description: Lower-case letters, digits and dashes
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        mine:
+          description: The caller requested it
+          type: boolean
+        needs_admin:
+          description: "Nobody knows whether SpaceMan got it: a reviewer must decide"
+          type: boolean
+        priority:
+          description: What the requester suggests; the reviewer decides
+          enum:
+            - low
+            - normal
+            - high
+            - urgent
+          type: string
+        requester_name:
+          type: string
+        reviewer_name:
+          type: string
+        reviews:
+          items:
+            $ref: "#/components/schemas/BoardReview"
+          type:
+            - array
+            - "null"
+        revision:
+          format: int64
+          type: integer
+        revisions:
+          items:
+            $ref: "#/components/schemas/BoardRevision"
+          type:
+            - array
+            - "null"
+        source:
+          type: string
+        source_url:
+          type: string
+        space_id:
+          type: string
+        space_name:
+          type: string
+        space_slug:
+          type: string
+        state:
+          enum:
+            - proposed
+            - needs_information
+            - ready
+            - accepted
+            - in_spaceman
+            - done
+            - rejected
+            - duplicate
+            - withdrawn
+            - archived
+          type: string
+        submitted:
+          $ref: "#/components/schemas/BoardDeliveryInfo"
+        suggested_priority:
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          type: string
+        type:
+          enum:
+            - feature
+            - bug
+            - improvement
+            - investigation
+            - documentation
+            - maintenance
+            - other
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        upstream_state:
+          description: What SpaceMan says about it
+          enum:
+            - unknown
+            - received
+            - acknowledged
+            - planned
+            - in_progress
+            - completed
+            - cancelled
+            - failed
+          type: string
+        version:
+          format: int64
+          type: integer
+      required:
+        - access
+        - history
+        - reviews
+        - revisions
+        - id
+        - key
+        - space_id
+        - space_slug
+        - space_name
+        - suggested_priority
+        - state
+        - revision
+        - approved_revision
+        - duplicate_of
+        - reviewer_name
+        - requester_name
+        - source
+        - source_url
+        - mine
+        - comments
+        - delivery
+        - needs_admin
+        - upstream_state
+        - created_at
+        - updated_at
+        - version
+        - title
+        - type
+        - priority
+      type: object
+    BoardDuplicateInput:
+      additionalProperties: false
+      properties:
+        comment:
+          maxLength: 5000
+          type: string
+        of:
+          description: Key of the original task
+          type: string
+        revision:
+          description: The revision you reviewed
+          format: int64
+          minimum: 1
+          type: integer
+        version:
+          description: The version you reviewed
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - of
+        - revision
+        - version
+      type: object
+    BoardEntry:
+      additionalProperties: false
+      properties:
+        author:
+          type: string
+        body:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        kind:
+          enum:
+            - comment
+            - question
+            - activity
+          type: string
+      required:
+        - id
+        - kind
+        - author
+        - body
+        - created_at
+      type: object
+    BoardInput:
+      additionalProperties: false
+      properties:
+        acceptance_criteria:
+          items:
+            type: string
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        description:
+          description: Markdown
+          maxLength: 50000
+          type: string
+        labels:
+          description: Lower-case letters, digits and dashes
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        priority:
+          description: What the requester suggests; the reviewer decides
+          enum:
+            - low
+            - normal
+            - high
+            - urgent
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          type: string
+        type:
+          enum:
+            - feature
+            - bug
+            - improvement
+            - investigation
+            - documentation
+            - maintenance
+            - other
+          type: string
+      required:
+        - title
+        - type
+        - priority
+      type: object
+    BoardMoveInput:
+      additionalProperties: false
+      properties:
+        comment:
+          maxLength: 5000
+          type: string
+        revision:
+          description: The revision you reviewed
+          format: int64
+          minimum: 1
+          type: integer
+        space_id:
+          type: string
+        version:
+          description: The version you reviewed
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - space_id
+        - revision
+        - version
+      type: object
+    BoardOverview:
+      additionalProperties: false
+      properties:
+        activity:
+          items:
+            $ref: "#/components/schemas/BoardActivityEntry"
+          type:
+            - array
+            - "null"
+        deliveries:
+          description: Approved tasks I review that did not reach SpaceMan yet
+          items:
+            $ref: "#/components/schemas/BoardTask"
+          type:
+            - array
+            - "null"
+        mine:
+          description: My latest tasks
+          items:
+            $ref: "#/components/schemas/BoardTask"
+          type:
+            - array
+            - "null"
+        needs:
+          description: My tasks that wait for my answer
+          items:
+            $ref: "#/components/schemas/BoardTask"
+          type:
+            - array
+            - "null"
+        spaces:
+          items:
+            $ref: "#/components/schemas/BoardSpaceOverview"
+          type:
+            - array
+            - "null"
+        to_review:
+          description: Proposals in the spaces I review
+          format: int64
+          type: integer
+      required:
+        - spaces
+        - to_review
+        - needs
+        - mine
+        - deliveries
+        - activity
+      type: object
+    BoardPayload:
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+        space_name:
+          type: string
+        title:
+          type: string
+        upstream_space:
+          type: string
+        urgency:
+          type: string
+      required:
+        - space_name
+        - upstream_space
+        - title
+        - body
+        - urgency
+      type: object
+    BoardProposalInput:
+      additionalProperties: false
+      properties:
+        acceptance_criteria:
+          items:
+            type: string
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        description:
+          description: Markdown
+          maxLength: 50000
+          type: string
+        idempotency_key:
+          description: Send the same key when you try again, and no second task is made
+          maxLength: 128
+          type: string
+        labels:
+          description: Lower-case letters, digits and dashes
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        priority:
+          description: What the requester suggests; the reviewer decides
+          enum:
+            - low
+            - normal
+            - high
+            - urgent
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          type: string
+        type:
+          enum:
+            - feature
+            - bug
+            - improvement
+            - investigation
+            - documentation
+            - maintenance
+            - other
+          type: string
+      required:
+        - title
+        - type
+        - priority
+      type: object
+    BoardReference:
+      additionalProperties: false
+      properties:
+        checked_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        kind:
+          description: Such as inbox_item or task
+          type: string
+        status:
+          description: SpaceMan's own word
+          type: string
+        title:
+          type: string
+      required:
+        - kind
+        - id
+        - title
+        - status
+        - checked_at
+      type: object
+    BoardResolution:
+      additionalProperties: false
+      properties:
+        action:
+          description: "retry: look again and send it if it is safe; confirm: it arrived; send_again: it did not arrive, send it"
+          enum:
+            - retry
+            - confirm
+            - send_again
+          type: string
+        inbox_item_id:
+          description: "With confirm: the inbox item in SpaceMan"
+          pattern: ^(inb_[0-9a-z]{26})?$
+          type: string
+      required:
+        - action
+      type: object
+    BoardReview:
+      additionalProperties: false
+      properties:
+        comment:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        decision:
+          type: string
+        priority:
+          type: string
+        reviewer_name:
+          type: string
+        revision:
+          format: int64
+          type: integer
+      required:
+        - decision
+        - revision
+        - reviewer_name
+        - priority
+        - comment
+        - created_at
+      type: object
+    BoardRevision:
+      additionalProperties: false
+      properties:
+        acceptance_criteria:
+          items:
+            type: string
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        author:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        description:
+          description: Markdown
+          maxLength: 50000
+          type: string
+        labels:
+          description: Lower-case letters, digits and dashes
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        priority:
+          description: What the requester suggests; the reviewer decides
+          enum:
+            - low
+            - normal
+            - high
+            - urgent
+          type: string
+        revision:
+          format: int64
+          type: integer
+        title:
+          maxLength: 200
+          minLength: 1
+          type: string
+        type:
+          enum:
+            - feature
+            - bug
+            - improvement
+            - investigation
+            - documentation
+            - maintenance
+            - other
+          type: string
+      required:
+        - revision
+        - author
+        - created_at
+        - title
+        - type
+        - priority
+      type: object
+    BoardSpaceOverview:
+      additionalProperties: false
+      properties:
+        color:
+          type: string
+        counts:
+          additionalProperties:
+            format: int64
+            type: integer
+          description: Tasks by state
+          type: object
+        icon:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        space_id:
+          type: string
+      required:
+        - space_id
+        - slug
+        - name
+        - color
+        - icon
+        - counts
+      type: object
+    BoardStatusAnswer:
+      additionalProperties: false
+      properties:
+        delivery:
+          type: string
+        key:
+          type: string
+        state:
+          type: string
+        title:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        upstream_state:
+          type: string
+      required:
+        - key
+        - title
+        - state
+        - delivery
+        - upstream_state
+        - updated_at
+      type: object
+    BoardTask:
+      additionalProperties: false
+      properties:
+        acceptance_criteria:
+          items:
+            type: string
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        approved_revision:
+          description: "0: not approved"
+          format: int64
+          type: integer
+        comments:
+          format: int64
+          type: integer
+        created_at:
+          format: date-time
+          type: string
+        delivery:
+          enum:
+            - not_submitted
+            - pending
+            - delivering
+            - delivered
+            - retrying
+            - uncertain
+            - failed
+          type: string
+        description:
+          description: Markdown
+          maxLength: 50000
+          type: string
+        duplicate_of:
+          description: Key of the task this one repeats
+          type: string
+        etag:
+          description: "Entity tag of this version: send it as If-Match when updating"
+          type: string
+        id:
+          type: string
+        key:
+          type: string
+        labels:
+          description: Lower-case letters, digits and dashes
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        mine:
+          description: The caller requested it
+          type: boolean
+        needs_admin:
+          description: "Nobody knows whether SpaceMan got it: a reviewer must decide"
+          type: boolean
+        priority:
+          description: What the requester suggests; the reviewer decides
+          enum:
+            - low
+            - normal
+            - high
+            - urgent
+          type: string
+        requester_name:
+          type: string
+        reviewer_name:
+          type: string
+        revision:
+          format: int64
+          type: integer
+        source:
+          type: string
+        source_url:
+          type: string
+        space_id:
+          type: string
+        space_name:
+          type: string
+        space_slug:
+          type: string
+        state:
+          enum:
+            - proposed
+            - needs_information
+            - ready
+            - accepted
+            - in_spaceman
+            - done
+            - rejected
+            - duplicate
+            - withdrawn
+            - archived
+          type: string
+        suggested_priority:
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          type: string
+        type:
+          enum:
+            - feature
+            - bug
+            - improvement
+            - investigation
+            - documentation
+            - maintenance
+            - other
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        upstream_state:
+          description: What SpaceMan says about it
+          enum:
+            - unknown
+            - received
+            - acknowledged
+            - planned
+            - in_progress
+            - completed
+            - cancelled
+            - failed
+          type: string
+        version:
+          format: int64
+          type: integer
+      required:
+        - id
+        - key
+        - space_id
+        - space_slug
+        - space_name
+        - suggested_priority
+        - state
+        - revision
+        - approved_revision
+        - duplicate_of
+        - reviewer_name
+        - requester_name
+        - source
+        - source_url
+        - mine
+        - comments
+        - delivery
+        - needs_admin
+        - upstream_state
+        - created_at
+        - updated_at
+        - version
+        - title
+        - type
+        - priority
+      type: object
     BuildinfoInfo:
       additionalProperties: false
       properties:
@@ -99,70 +999,6 @@ components:
         - version
         - go_version
         - platform
-      type: object
-    ExampleInput:
-      additionalProperties: false
-      properties:
-        description:
-          maxLength: 2000
-          type: string
-        enabled:
-          type: boolean
-        name:
-          description: Unique, whatever the case
-          maxLength: 100
-          minLength: 1
-          type: string
-        tags:
-          description: Lower-case letters, digits and dashes
-          items:
-            type: string
-          maxItems: 20
-          type:
-            - array
-            - "null"
-      required:
-        - name
-        - enabled
-      type: object
-    ExampleResource:
-      additionalProperties: false
-      properties:
-        created_at:
-          format: date-time
-          type: string
-        description:
-          type: string
-        enabled:
-          type: boolean
-        etag:
-          description: "Entity tag of this version: send it as If-Match when updating"
-          type: string
-        id:
-          type: string
-        name:
-          type: string
-        tags:
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-        updated_at:
-          format: date-time
-          type: string
-        version:
-          format: int64
-          type: integer
-      required:
-        - id
-        - name
-        - description
-        - tags
-        - enabled
-        - created_at
-        - updated_at
-        - version
       type: object
     HealthCheckResult:
       additionalProperties: false
@@ -770,12 +1606,84 @@ components:
         - created_at
         - updated_at
       type: object
+    ListActivityEntryBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/BoardActivityEntry"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
+    ListBindingBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/SpacesBinding"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
+    ListDiscoveredBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/SpacesDiscovered"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
+    ListEntryBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/BoardEntry"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
     ListEventTypeBody:
       additionalProperties: false
       properties:
         items:
           items:
             $ref: "#/components/schemas/PublishEventType"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
+    ListIdentityBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/SpacesIdentity"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
+    ListKnowledgeFileBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/SpacesKnowledgeFile"
           type:
             - array
             - "null"
@@ -794,6 +1702,18 @@ components:
       required:
         - items
       type: object
+    ListMemberBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/SpacesMember"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
     ListStatusBody:
       additionalProperties: false
       properties:
@@ -806,12 +1726,36 @@ components:
       required:
         - items
       type: object
+    ListTaskBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/BoardTask"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
     ListUserBody:
       additionalProperties: false
       properties:
         items:
           items:
             $ref: "#/components/schemas/IdentityUser"
+          type:
+            - array
+            - "null"
+      required:
+        - items
+      type: object
+    ListVisibleBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/SpacesVisible"
           type:
             - array
             - "null"
@@ -875,12 +1819,12 @@ components:
       required:
         - items
       type: object
-    PageResource:
+    PageTask:
       additionalProperties: false
       properties:
         items:
           items:
-            $ref: "#/components/schemas/ExampleResource"
+            $ref: "#/components/schemas/BoardTask"
           type:
             - array
             - "null"
@@ -1205,6 +2149,18 @@ components:
         - runs
         - failures
       type: object
+    Set-space-memberRequest:
+      additionalProperties: false
+      properties:
+        role:
+          enum:
+            - viewer
+            - contributor
+            - manager
+          type: string
+      required:
+        - role
+      type: object
     SettingsGeneralValues:
       additionalProperties: false
       properties:
@@ -1280,6 +2236,12 @@ components:
           maximum: 36500
           minimum: 0
           type: integer
+        conversation_days:
+          description: "Conversations nobody continued; 0: keep forever"
+          format: int64
+          maximum: 36500
+          minimum: 0
+          type: integer
         deliveries_days:
           description: "Finished webhook deliveries and published events; 0: keep forever"
           format: int64
@@ -1292,10 +2254,57 @@ components:
           maximum: 36500
           minimum: 0
           type: integer
+        notification_days:
+          description: "Notifications and messages that were sent; 0: keep forever"
+          format: int64
+          maximum: 36500
+          minimum: 0
+          type: integer
+        thread_context_days:
+          description: "Messages of others that were read as context, and summaries; 0: keep forever"
+          format: int64
+          maximum: 36500
+          minimum: 0
+          type: integer
       required:
         - audit_days
         - mcp_days
         - deliveries_days
+        - conversation_days
+        - thread_context_days
+        - notification_days
+      type: object
+    SettingsSpaceManValues:
+      additionalProperties: false
+      properties:
+        clear_inbox_token:
+          type: boolean
+          writeOnly: true
+        clear_read_token:
+          type: boolean
+          writeOnly: true
+        has_inbox_token:
+          readOnly: true
+          type: boolean
+        has_read_token:
+          readOnly: true
+          type: boolean
+        inbox_token:
+          description: "API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own and queue:read_own; leave out to keep the stored one"
+          maxLength: 500
+          type: string
+          writeOnly: true
+        read_token:
+          description: "API token for discovery and knowledge: a viewer grant narrowed to space:read and memory:read; leave out to keep the stored one"
+          maxLength: 500
+          type: string
+          writeOnly: true
+        url:
+          description: Where SpaceMan is, such as https://spaceman.example.com
+          maxLength: 2000
+          type: string
+      required:
+        - url
       type: object
     SettingsWebhooksValues:
       additionalProperties: false
@@ -1313,6 +2322,628 @@ components:
       required:
         - allow_http
         - allowed_networks
+      type: object
+    SpacesAccess:
+      additionalProperties: false
+      properties:
+        manage:
+          type: boolean
+        propose:
+          type: boolean
+        read:
+          type: boolean
+        review:
+          type: boolean
+      required:
+        - read
+        - propose
+        - review
+        - manage
+      type: object
+    SpacesBinding:
+      additionalProperties: false
+      properties:
+        allow_foreign:
+          description: "Slack Connect: answer people of other organizations too"
+          type: boolean
+        allow_proposals:
+          type: boolean
+        channel_id:
+          description: Slack channel ID (C…) or Telegram chat ID (-100…)
+          maxLength: 64
+          minLength: 1
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        enabled:
+          type: boolean
+        etag:
+          description: "Entity tag of this version: send it as If-Match when updating"
+          type: string
+        id:
+          type: string
+        inquiry_access:
+          description: What everybody in the channel may read
+          enum:
+            - disabled
+            - board_only
+            - project_summary
+            - documentation
+            - technical_read_only
+          type: string
+        installation:
+          description: Slack workspace ID (T…) or Telegram bot ID
+          maxLength: 64
+          minLength: 1
+          type: string
+        name:
+          maxLength: 200
+          type: string
+        notify:
+          description: Tell the channel about its tasks
+          type: boolean
+        platform:
+          enum:
+            - slack
+            - telegram
+          type: string
+        reply_triggers:
+          description: "Telegram: a reply to the bot also counts as addressing it. Slack never does this."
+          type: boolean
+        space_id:
+          description: "Empty: known, but not connected"
+          type: string
+        topic_id:
+          description: "Telegram forum topic; empty: the whole group"
+          maxLength: 32
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        version:
+          format: int64
+          type: integer
+      required:
+        - id
+        - created_at
+        - updated_at
+        - version
+        - platform
+        - installation
+        - channel_id
+        - enabled
+        - reply_triggers
+        - allow_proposals
+        - allow_foreign
+        - inquiry_access
+        - notify
+      type: object
+    SpacesBindingInput:
+      additionalProperties: false
+      properties:
+        allow_foreign:
+          description: "Slack Connect: answer people of other organizations too"
+          type: boolean
+        allow_proposals:
+          type: boolean
+        channel_id:
+          description: Slack channel ID (C…) or Telegram chat ID (-100…)
+          maxLength: 64
+          minLength: 1
+          type: string
+        enabled:
+          type: boolean
+        inquiry_access:
+          description: What everybody in the channel may read
+          enum:
+            - disabled
+            - board_only
+            - project_summary
+            - documentation
+            - technical_read_only
+          type: string
+        installation:
+          description: Slack workspace ID (T…) or Telegram bot ID
+          maxLength: 64
+          minLength: 1
+          type: string
+        name:
+          maxLength: 200
+          type: string
+        notify:
+          description: Tell the channel about its tasks
+          type: boolean
+        platform:
+          enum:
+            - slack
+            - telegram
+          type: string
+        reply_triggers:
+          description: "Telegram: a reply to the bot also counts as addressing it. Slack never does this."
+          type: boolean
+        space_id:
+          description: "Empty: known, but not connected"
+          type: string
+        topic_id:
+          description: "Telegram forum topic; empty: the whole group"
+          maxLength: 32
+          type: string
+      required:
+        - platform
+        - installation
+        - channel_id
+        - enabled
+        - reply_triggers
+        - allow_proposals
+        - allow_foreign
+        - inquiry_access
+        - notify
+      type: object
+    SpacesClientPolicy:
+      additionalProperties: false
+      properties:
+        inquiry_access:
+          enum:
+            - disabled
+            - board_only
+            - project_summary
+            - documentation
+            - technical_read_only
+          type: string
+        requests_per_hour:
+          description: "Questions to the assistant and proposals; 0: no limit"
+          format: int64
+          maximum: 100000
+          minimum: 0
+          type: integer
+        space_ids:
+          description: "Spaces the token may use; none: all its owner may"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        token_id:
+          readOnly: true
+          type: string
+      required:
+        - space_ids
+        - inquiry_access
+        - requests_per_hour
+      type: object
+    SpacesConnectionStatus:
+      additionalProperties: false
+      properties:
+        configured:
+          type: boolean
+        inbox_error:
+          description: "Empty: SpaceMan accepts the token for approved tasks"
+          type: string
+        read_error:
+          description: "Empty: discovery and knowledge work"
+          type: string
+      required:
+        - configured
+        - read_error
+        - inbox_error
+      type: object
+    SpacesDiscovered:
+      additionalProperties: false
+      properties:
+        connected_as:
+          description: "ID of the space here; empty: not connected"
+          type: string
+        description:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+        state:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - connected_as
+        - id
+        - slug
+        - name
+        - description
+        - state
+        - updated_at
+      type: object
+    SpacesIdentity:
+      additionalProperties: false
+      properties:
+        active_space:
+          type: string
+        display_name:
+          type: string
+        external_id:
+          type: string
+        id:
+          type: string
+        installation:
+          type: string
+        is_bot:
+          type: boolean
+        is_foreign:
+          type: boolean
+        platform:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        user_id:
+          type: string
+        user_name:
+          type: string
+      required:
+        - id
+        - user_id
+        - user_name
+        - active_space
+        - updated_at
+        - platform
+        - installation
+        - external_id
+        - display_name
+        - is_bot
+        - is_foreign
+      type: object
+    SpacesInput:
+      additionalProperties: false
+      properties:
+        allow_proposals:
+          type: boolean
+        color:
+          description: "A color such as #3b82f6"
+          maxLength: 20
+          type: string
+        description:
+          maxLength: 2000
+          type: string
+        enabled:
+          type: boolean
+        icon:
+          description: Name of an icon
+          maxLength: 40
+          type: string
+        inquiry_access:
+          description: The most the assistant may tell anybody about the project
+          enum:
+            - disabled
+            - board_only
+            - project_summary
+            - documentation
+            - technical_read_only
+          type: string
+        instructions:
+          description: Added to the assistant's instructions for this space
+          maxLength: 10000
+          type: string
+        knowledge:
+          items:
+            $ref: "#/components/schemas/SpacesSource"
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        name:
+          maxLength: 100
+          minLength: 1
+          type: string
+        notifications:
+          $ref: "#/components/schemas/SpacesNotify"
+        participation:
+          description: "channel_participants: whoever is in a connected channel takes part without an account"
+          enum:
+            - members_only
+            - channel_participants
+          type: string
+        slug:
+          pattern: ^[a-z0-9][a-z0-9-]{0,47}$
+          type: string
+        task_prefix:
+          description: Start of task keys, such as ORB. It cannot change after the first task.
+          pattern: ^[A-Z][A-Z0-9]{1,9}$
+          type: string
+        upstream_id:
+          description: ID of the SpaceMan space
+          pattern: ^spc_[0-9a-z]{26}$
+          type: string
+      required:
+        - upstream_id
+        - slug
+        - name
+        - task_prefix
+        - enabled
+        - participation
+        - allow_proposals
+        - inquiry_access
+        - notifications
+      type: object
+    SpacesKnowledgeFile:
+      additionalProperties: false
+      properties:
+        path:
+          type: string
+        role:
+          type: string
+      required:
+        - role
+        - path
+      type: object
+    SpacesLinkCodeAnswer:
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+      required:
+        - code
+        - expires_at
+      type: object
+    SpacesMember:
+      additionalProperties: false
+      properties:
+        name:
+          readOnly: true
+          type: string
+        role:
+          description: viewer reads and asks, contributor also proposes, manager also reviews (with the role Reviewer)
+          enum:
+            - viewer
+            - contributor
+            - manager
+          type: string
+        user_id:
+          type: string
+      required:
+        - user_id
+        - role
+      type: object
+    SpacesNotify:
+      additionalProperties: false
+      properties:
+        approved:
+          type: boolean
+        completed:
+          type: boolean
+        created:
+          type: boolean
+        delivered:
+          type: boolean
+        question:
+          description: The reviewer asked for information
+          type: boolean
+        rejected:
+          type: boolean
+      required:
+        - created
+        - question
+        - approved
+        - rejected
+        - delivered
+        - completed
+      type: object
+    SpacesSource:
+      additionalProperties: false
+      properties:
+        level:
+          description: The least inquiry access that may read it
+          enum:
+            - project_summary
+            - documentation
+            - technical_read_only
+          type: string
+        pattern:
+          description: File name or pattern such as docs/*.md
+          maxLength: 200
+          type: string
+        role:
+          description: Role whose memory holds the files
+          maxLength: 48
+          type: string
+      required:
+        - role
+        - pattern
+        - level
+      type: object
+    SpacesSpace:
+      additionalProperties: false
+      properties:
+        allow_proposals:
+          type: boolean
+        color:
+          description: "A color such as #3b82f6"
+          maxLength: 20
+          type: string
+        connection:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        description:
+          maxLength: 2000
+          type: string
+        enabled:
+          type: boolean
+        etag:
+          description: "Entity tag of this version: send it as If-Match when updating"
+          type: string
+        icon:
+          description: Name of an icon
+          maxLength: 40
+          type: string
+        id:
+          type: string
+        inquiry_access:
+          description: The most the assistant may tell anybody about the project
+          enum:
+            - disabled
+            - board_only
+            - project_summary
+            - documentation
+            - technical_read_only
+          type: string
+        instructions:
+          description: Added to the assistant's instructions for this space
+          maxLength: 10000
+          type: string
+        knowledge:
+          items:
+            $ref: "#/components/schemas/SpacesSource"
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        name:
+          maxLength: 100
+          minLength: 1
+          type: string
+        notifications:
+          $ref: "#/components/schemas/SpacesNotify"
+        participation:
+          description: "channel_participants: whoever is in a connected channel takes part without an account"
+          enum:
+            - members_only
+            - channel_participants
+          type: string
+        slug:
+          pattern: ^[a-z0-9][a-z0-9-]{0,47}$
+          type: string
+        task_prefix:
+          description: Start of task keys, such as ORB. It cannot change after the first task.
+          pattern: ^[A-Z][A-Z0-9]{1,9}$
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        upstream_id:
+          description: ID of the SpaceMan space
+          pattern: ^spc_[0-9a-z]{26}$
+          type: string
+        version:
+          format: int64
+          type: integer
+      required:
+        - id
+        - connection
+        - created_at
+        - updated_at
+        - version
+        - upstream_id
+        - slug
+        - name
+        - task_prefix
+        - enabled
+        - participation
+        - allow_proposals
+        - inquiry_access
+        - notifications
+      type: object
+    SpacesVisible:
+      additionalProperties: false
+      properties:
+        access:
+          $ref: "#/components/schemas/SpacesAccess"
+        allow_proposals:
+          type: boolean
+        color:
+          description: "A color such as #3b82f6"
+          maxLength: 20
+          type: string
+        connection:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        description:
+          maxLength: 2000
+          type: string
+        enabled:
+          type: boolean
+        etag:
+          description: "Entity tag of this version: send it as If-Match when updating"
+          type: string
+        icon:
+          description: Name of an icon
+          maxLength: 40
+          type: string
+        id:
+          type: string
+        inquiry_access:
+          description: The most the assistant may tell anybody about the project
+          enum:
+            - disabled
+            - board_only
+            - project_summary
+            - documentation
+            - technical_read_only
+          type: string
+        instructions:
+          description: Added to the assistant's instructions for this space
+          maxLength: 10000
+          type: string
+        knowledge:
+          items:
+            $ref: "#/components/schemas/SpacesSource"
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        name:
+          maxLength: 100
+          minLength: 1
+          type: string
+        notifications:
+          $ref: "#/components/schemas/SpacesNotify"
+        participation:
+          description: "channel_participants: whoever is in a connected channel takes part without an account"
+          enum:
+            - members_only
+            - channel_participants
+          type: string
+        slug:
+          pattern: ^[a-z0-9][a-z0-9-]{0,47}$
+          type: string
+        task_prefix:
+          description: Start of task keys, such as ORB. It cannot change after the first task.
+          pattern: ^[A-Z][A-Z0-9]{1,9}$
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        upstream_id:
+          description: ID of the SpaceMan space
+          pattern: ^spc_[0-9a-z]{26}$
+          type: string
+        version:
+          format: int64
+          type: integer
+      required:
+        - access
+        - id
+        - connection
+        - created_at
+        - updated_at
+        - version
+        - upstream_id
+        - slug
+        - name
+        - task_prefix
+        - enabled
+        - participation
+        - allow_proposals
+        - inquiry_access
+        - notifications
       type: object
     StorageCategoryUsage:
       additionalProperties: false
@@ -1619,15 +3250,15 @@ components:
     session:
       description: Browser session; unsafe requests also need X-CSRF-Token.
       in: cookie
-      name: starter_session
+      name: spacemate_session
       type: apiKey
     token:
       description: API token.
       scheme: bearer
       type: http
 info:
-  description: A small self-hosted application.
-  title: Starter
+  description: The human-facing companion to SpaceMan.
+  title: SpaceMate
   version: dev
 openapi: 3.1.0
 paths:
@@ -1654,6 +3285,56 @@ paths:
       tags:
         - System
       x-mcp-class: read
+  /activity:
+    get:
+      description: Requires `tasks:read`.
+      operationId: list-activity
+      parameters:
+        - description: ID or slug; leave out for all your spaces
+          explode: false
+          in: query
+          name: space
+          schema:
+            description: ID or slug; leave out for all your spaces
+            type: string
+        - description: Only what is older
+          explode: false
+          in: query
+          name: before
+          schema:
+            description: Only what is older
+            format: date-time
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            format: int64
+            maximum: 200
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListActivityEntryBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: What happened lately
+      tags:
+        - Tasks
+      x-mcp-class: read
+      x-mcp-permission: tasks:read
   /audit-events:
     get:
       description: Requires `audit:read`.
@@ -2316,6 +3997,294 @@ paths:
       tags:
         - Sign-in
       x-mcp-class: excluded
+  /channels:
+    get:
+      description: |-
+        Slack channels and Telegram groups and topics; those without a space first.
+
+        Requires `spaces:manage`.
+      operationId: list-channels
+      parameters:
+        - description: Only those of this space
+          explode: false
+          in: query
+          name: space
+          schema:
+            description: Only those of this space
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListBindingBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: List channels
+      tags:
+        - Channels
+      x-mcp-class: read
+      x-mcp-permission: spaces:manage
+    post:
+      description: Requires `spaces:manage`.
+      operationId: create-channel
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpacesBindingInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpacesBinding"
+          description: Created
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Add a channel
+      tags:
+        - Channels
+      x-mcp-class: write
+      x-mcp-permission: spaces:manage
+  /channels/{id}:
+    delete:
+      description: Requires `spaces:manage`.
+      operationId: delete-channel
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Forget a channel
+      tags:
+        - Channels
+      x-mcp-class: destructive
+      x-mcp-permission: spaces:manage
+    get:
+      description: Requires `spaces:manage`.
+      operationId: get-channel
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpacesBinding"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Get a channel
+      tags:
+        - Channels
+      x-mcp-class: read
+      x-mcp-permission: spaces:manage
+    put:
+      description: Requires `spaces:manage`.
+      operationId: update-channel
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Entity tag of the resource version this update is based on
+          in: header
+          name: If-Match
+          schema:
+            description: Entity tag of the resource version this update is based on
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpacesBindingInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpacesBinding"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Change a channel
+      tags:
+        - Channels
+      x-mcp-class: write
+      x-mcp-permission: spaces:manage
+  /chat-accounts:
+    get:
+      description: Requires `spaces:manage`.
+      operationId: list-chat-accounts
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListIdentityBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: List the people of the chat platforms
+      tags:
+        - Chat accounts
+      x-mcp-class: read
+      x-mcp-permission: spaces:manage
+  /chat-accounts/{id}/link:
+    delete:
+      description: Requires `spaces:manage`.
+      operationId: unlink-chat-account
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Separate a chat account from its user
+      tags:
+        - Chat accounts
+      x-mcp-class: destructive
+      x-mcp-permission: spaces:manage
+  /clients/{id}/policy:
+    get:
+      operationId: get-client-policy
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpacesClientPolicy"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: What one of my API tokens may do here
+      tags:
+        - Clients
+      x-mcp-class: excluded
+    put:
+      operationId: set-client-policy
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpacesClientPolicy"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Narrow what one of my API tokens may do here
+      tags:
+        - Clients
+      x-mcp-class: excluded
   /event-types:
     get:
       description: Requires `webhooks:read`.
@@ -2538,6 +4507,103 @@ paths:
         - MCP
       x-mcp-class: excluded
       x-mcp-permission: mcp:read
+  /me/chat-accounts:
+    get:
+      operationId: list-my-chat-accounts
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListIdentityBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: List my linked chat accounts
+      tags:
+        - Chat accounts
+      x-mcp-class: excluded
+  /me/chat-accounts/codes:
+    post:
+      description: Send it to the bot in a direct message. It works once, for ten minutes.
+      operationId: create-link-code
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpacesLinkCodeAnswer"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Make a code that links a chat account to me
+      tags:
+        - Chat accounts
+      x-mcp-class: excluded
+  /me/chat-accounts/{id}:
+    delete:
+      operationId: unlink-my-chat-account
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Separate a chat account from me
+      tags:
+        - Chat accounts
+      x-mcp-class: excluded
+  /overview:
+    get:
+      description: Requires `tasks:read`.
+      operationId: get-overview
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardOverview"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: The home page
+      tags:
+        - Tasks
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:read
   /preferences:
     get:
       operationId: get-preferences
@@ -2642,229 +4708,6 @@ paths:
         - Pulse
       x-mcp-class: write
       x-mcp-permission: settings:manage
-  /resources:
-    get:
-      description: Requires `resources:read`.
-      operationId: list-resources
-      parameters:
-        - description: Opaque cursor from the next_cursor of a previous page
-          explode: false
-          in: query
-          name: cursor
-          schema:
-            description: Opaque cursor from the next_cursor of a previous page
-            type: string
-        - description: Maximum number of items
-          explode: false
-          in: query
-          name: limit
-          schema:
-            default: 50
-            description: Maximum number of items
-            format: int64
-            maximum: 200
-            minimum: 1
-            type: integer
-        - description: Text the name or description contains
-          explode: false
-          in: query
-          name: q
-          schema:
-            description: Text the name or description contains
-            maxLength: 200
-            type: string
-        - explode: false
-          in: query
-          name: tag
-          schema:
-            type: string
-        - description: Leave out for both
-          explode: false
-          in: query
-          name: enabled
-          schema:
-            description: Leave out for both
-            enum:
-              - "true"
-              - "false"
-            type: string
-        - description: A dash sorts descending
-          explode: false
-          in: query
-          name: sort
-          schema:
-            default: name
-            description: A dash sorts descending
-            enum:
-              - name
-              - -name
-              - created_at
-              - -created_at
-              - updated_at
-              - -updated_at
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PageResource"
-          description: OK
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemError"
-          description: Error
-      security:
-        - session: []
-        - token: []
-      summary: List resources
-      tags:
-        - Resources
-      x-mcp-class: read
-      x-mcp-permission: resources:read
-    post:
-      description: Requires `resources:write`.
-      operationId: create-resource
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ExampleInput"
-        required: true
-      responses:
-        "201":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ExampleResource"
-          description: Created
-          headers:
-            ETag:
-              schema:
-                type: string
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemError"
-          description: Error
-      security:
-        - session: []
-        - token: []
-      summary: Create a resource
-      tags:
-        - Resources
-      x-mcp-class: write
-      x-mcp-permission: resources:write
-  /resources/{id}:
-    delete:
-      description: Requires `resources:write`.
-      operationId: delete-resource
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema:
-            type: string
-      responses:
-        "204":
-          description: No Content
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemError"
-          description: Error
-      security:
-        - session: []
-        - token: []
-      summary: Delete a resource
-      tags:
-        - Resources
-      x-mcp-class: destructive
-      x-mcp-permission: resources:write
-    get:
-      description: Requires `resources:read`.
-      operationId: get-resource
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema:
-            type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ExampleResource"
-          description: OK
-          headers:
-            ETag:
-              schema:
-                type: string
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemError"
-          description: Error
-      security:
-        - session: []
-        - token: []
-      summary: Get a resource
-      tags:
-        - Resources
-      x-mcp-class: read
-      x-mcp-permission: resources:read
-    put:
-      description: Requires `resources:write`.
-      operationId: update-resource
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema:
-            type: string
-        - description: Entity tag of the resource version this update is based on
-          in: header
-          name: If-Match
-          schema:
-            description: Entity tag of the resource version this update is based on
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ExampleInput"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ExampleResource"
-          description: OK
-          headers:
-            ETag:
-              schema:
-                type: string
-        default:
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/ProblemError"
-          description: Error
-      security:
-        - session: []
-        - token: []
-      summary: Replace a resource
-      tags:
-        - Resources
-      x-mcp-class: write
-      x-mcp-permission: resources:write
   /settings/general:
     get:
       description: Requires `settings:read`.
@@ -3151,6 +4994,82 @@ paths:
         - Settings
       x-mcp-class: write
       x-mcp-permission: settings:manage
+  /settings/spaceman:
+    get:
+      description: |-
+        Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:read`.
+      operationId: get-settings-spaceman
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsSpaceManValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: SpaceMan settings
+      tags:
+        - Settings
+      x-mcp-class: read
+      x-mcp-permission: settings:read
+    put:
+      description: |-
+        Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:manage`.
+      operationId: update-settings-spaceman
+      parameters:
+        - description: Entity tag of the resource version this update is based on
+          in: header
+          name: If-Match
+          schema:
+            description: Entity tag of the resource version this update is based on
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsSpaceManValues"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsSpaceManValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Change the spaceMan settings
+      tags:
+        - Settings
+      x-mcp-class: write
+      x-mcp-permission: settings:manage
   /settings/webhooks:
     get:
       description: Requires `settings:read`.
@@ -3267,6 +5186,455 @@ paths:
       tags:
         - Setup
       x-mcp-class: excluded
+  /spaceman/spaces:
+    get:
+      description: Requires `spaces:manage`.
+      operationId: discover-spaces
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListDiscoveredBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: List the spaces of SpaceMan
+      tags:
+        - Spaces
+      x-mcp-class: read
+      x-mcp-permission: spaces:manage
+  /spaceman/status:
+    get:
+      description: Requires `spaces:manage`.
+      operationId: get-spaceman-status
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpacesConnectionStatus"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Check the connection to SpaceMan
+      tags:
+        - Spaces
+      x-mcp-class: read
+      x-mcp-permission: spaces:manage
+  /spaces:
+    get:
+      description: |-
+        The spaces you take part in, and what you may do in each.
+
+        Requires `spaces:read`.
+      operationId: list-spaces
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListVisibleBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: List spaces
+      tags:
+        - Spaces
+      x-mcp-class: read
+      x-mcp-permission: spaces:read
+    post:
+      description: Requires `spaces:manage`.
+      operationId: create-space
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpacesInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpacesSpace"
+          description: Created
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Connect a space
+      tags:
+        - Spaces
+      x-mcp-class: write
+      x-mcp-permission: spaces:manage
+  /spaces/{id}:
+    delete:
+      description: |-
+        Only one without tasks; disable any other. Nothing changes in SpaceMan.
+
+        Requires `spaces:manage`.
+      operationId: delete-space
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Remove a space
+      tags:
+        - Spaces
+      x-mcp-class: destructive
+      x-mcp-permission: spaces:manage
+    get:
+      description: |-
+        By ID or slug.
+
+        Requires `spaces:read`.
+      operationId: get-space
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpacesVisible"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Get a space
+      tags:
+        - Spaces
+      x-mcp-class: read
+      x-mcp-permission: spaces:read
+    put:
+      description: Requires `spaces:manage`.
+      operationId: update-space
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Entity tag of the resource version this update is based on
+          in: header
+          name: If-Match
+          schema:
+            description: Entity tag of the resource version this update is based on
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpacesInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpacesSpace"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Change a space
+      tags:
+        - Spaces
+      x-mcp-class: write
+      x-mcp-permission: spaces:manage
+  /spaces/{id}/knowledge-files:
+    get:
+      description: Requires `spaces:manage`.
+      operationId: list-knowledge-files
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListKnowledgeFileBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: List what the assistant could be allowed to read
+      tags:
+        - Spaces
+      x-mcp-class: excluded
+      x-mcp-permission: spaces:manage
+  /spaces/{id}/members:
+    get:
+      description: Requires `spaces:manage`.
+      operationId: list-space-members
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListMemberBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: List the members of a space
+      tags:
+        - Spaces
+      x-mcp-class: read
+      x-mcp-permission: spaces:manage
+  /spaces/{id}/members/{user_id}:
+    delete:
+      description: Requires `spaces:manage`.
+      operationId: remove-space-member
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: user_id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Remove a member
+      tags:
+        - Spaces
+      x-mcp-class: destructive
+      x-mcp-permission: spaces:manage
+    put:
+      description: Requires `spaces:manage`.
+      operationId: set-space-member
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: user_id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Set-space-memberRequest"
+        required: true
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Add a member or change their role
+      tags:
+        - Spaces
+      x-mcp-class: write
+      x-mcp-permission: spaces:manage
+  /spaces/{id}/similar-tasks:
+    get:
+      description: |-
+        Compares words only. A person decides whether one is a duplicate.
+
+        Requires `tasks:read`.
+      operationId: list-similar-tasks
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: text
+          required: true
+          schema:
+            maxLength: 500
+            minLength: 1
+            type: string
+        - description: ID of a task to leave out
+          explode: false
+          in: query
+          name: except
+          schema:
+            description: ID of a task to leave out
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListTaskBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Tasks that may ask for the same
+      tags:
+        - Tasks
+      x-mcp-class: read
+      x-mcp-permission: tasks:read
+  /spaces/{id}/tasks:
+    post:
+      description: |-
+        A reviewer decides about it in the web application before anything reaches SpaceMan.
+
+        Requires `tasks:propose`.
+      operationId: create-task-proposal
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardProposalInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: Created
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Propose a task
+      tags:
+        - Tasks
+      x-mcp-class: write
+      x-mcp-permission: tasks:propose
   /storage:
     get:
       description: Requires `storage:read`.
@@ -3332,6 +5700,819 @@ paths:
         - Storage
       x-mcp-class: destructive
       x-mcp-permission: storage:manage
+  /tasks:
+    get:
+      description: Requires `tasks:read`.
+      operationId: list-tasks
+      parameters:
+        - description: Opaque cursor from the next_cursor of a previous page
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: Opaque cursor from the next_cursor of a previous page
+            type: string
+        - description: Maximum number of items
+          explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            description: Maximum number of items
+            format: int64
+            maximum: 200
+            minimum: 1
+            type: integer
+        - description: ID or slug; leave out for all your spaces
+          explode: false
+          in: query
+          name: space
+          schema:
+            description: ID or slug; leave out for all your spaces
+            type: string
+        - description: Words of the key, title, description or comments
+          explode: false
+          in: query
+          name: q
+          schema:
+            description: Words of the key, title, description or comments
+            maxLength: 200
+            type: string
+        - explode: false
+          in: query
+          name: state
+          schema:
+            items:
+              enum:
+                - proposed
+                - needs_information
+                - ready
+                - accepted
+                - in_spaceman
+                - done
+                - rejected
+                - duplicate
+                - withdrawn
+                - archived
+              type: string
+            type:
+              - array
+              - "null"
+        - explode: false
+          in: query
+          name: type
+          schema:
+            enum:
+              - feature
+              - bug
+              - improvement
+              - investigation
+              - documentation
+              - maintenance
+              - other
+            type: string
+        - explode: false
+          in: query
+          name: priority
+          schema:
+            enum:
+              - low
+              - normal
+              - high
+              - urgent
+            type: string
+        - explode: false
+          in: query
+          name: label
+          schema:
+            type: string
+        - description: Name of the requester
+          explode: false
+          in: query
+          name: requester
+          schema:
+            description: Name of the requester
+            type: string
+        - description: Only what I requested
+          explode: false
+          in: query
+          name: mine
+          schema:
+            description: Only what I requested
+            type: boolean
+        - description: Only of spaces I review
+          explode: false
+          in: query
+          name: review
+          schema:
+            description: Only of spaces I review
+            type: boolean
+        - description: A dash sorts descending
+          explode: false
+          in: query
+          name: sort
+          schema:
+            default: -updated_at
+            description: A dash sorts descending
+            enum:
+              - updated_at
+              - -updated_at
+              - created_at
+              - -created_at
+              - priority
+              - -priority
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageTask"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: List tasks
+      tags:
+        - Tasks
+      x-mcp-class: read
+      x-mcp-permission: tasks:read
+  /tasks/search:
+    get:
+      description: Requires `tasks:read`.
+      operationId: search-tasks
+      parameters:
+        - explode: false
+          in: query
+          name: q
+          required: true
+          schema:
+            maxLength: 200
+            minLength: 1
+            type: string
+        - description: ID or slug; leave out for all your spaces
+          explode: false
+          in: query
+          name: space
+          schema:
+            description: ID or slug; leave out for all your spaces
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListTaskBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Find tasks by words or key
+      tags:
+        - Tasks
+      x-mcp-class: read
+      x-mcp-permission: tasks:read
+  /tasks/{id}:
+    get:
+      description: |-
+        By ID or key, such as ORB-42.
+
+        Requires `tasks:read`.
+      operationId: get-task
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardDetail"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Get a task with its history
+      tags:
+        - Tasks
+      x-mcp-class: read
+      x-mcp-permission: tasks:read
+    put:
+      description: |-
+        Makes a new revision. Only while nobody has decided.
+
+        Requires `tasks:propose`.
+      operationId: update-task-proposal
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - description: Entity tag of the resource version this update is based on
+          in: header
+          name: If-Match
+          schema:
+            description: Entity tag of the resource version this update is based on
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Reword a proposal
+      tags:
+        - Tasks
+      x-mcp-class: write
+      x-mcp-permission: tasks:propose
+  /tasks/{id}/approval:
+    get:
+      description: Requires `tasks:review`.
+      operationId: preview-approval
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardPayload"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: What approving would send to SpaceMan
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+    post:
+      description: |-
+        Only a signed-in reviewer can. The revision and version must be the ones they looked at.
+
+        Requires `tasks:review`.
+      operationId: approve-task
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardApproval"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Approve a revision and send it to SpaceMan
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/archive:
+    post:
+      description: Requires `tasks:review`.
+      operationId: archive-task
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardDecision"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Put a closed task away
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/comments:
+    get:
+      description: Requires `tasks:read`.
+      operationId: get-task-comments
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListEntryBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: The discussion of a task
+      tags:
+        - Tasks
+      x-mcp-class: read
+      x-mcp-permission: tasks:read
+    post:
+      description: Requires `tasks:propose`.
+      operationId: add-task-comment
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardCommentInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Comment on a task
+      tags:
+        - Tasks
+      x-mcp-class: write
+      x-mcp-permission: tasks:propose
+  /tasks/{id}/delivery:
+    post:
+      description: Requires `tasks:review`.
+      operationId: resolve-delivery
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardResolution"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Decide about a delivery that stopped
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/duplicate:
+    post:
+      description: Requires `tasks:review`.
+      operationId: mark-task-duplicate
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardDuplicateInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Close a proposal in favor of another task
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/move:
+    post:
+      description: |-
+        It gets a new key there and is reviewed again. The discussion and its source stay behind.
+
+        Requires `tasks:review`.
+      operationId: move-task
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardMoveInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Give a proposal to another space
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/question:
+    post:
+      description: Requires `tasks:review`.
+      operationId: request-task-information
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardDecision"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Ask the requester a question
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/ready:
+    post:
+      description: Requires `tasks:review`.
+      operationId: mark-task-ready
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardDecision"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Mark a proposal ready for review
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/reject:
+    post:
+      description: Requires `tasks:review`.
+      operationId: reject-task
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardDecision"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Decline a proposal
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/reopen:
+    post:
+      description: Requires `tasks:review`.
+      operationId: reopen-task
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardDecision"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Bring a closed proposal back
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/status:
+    get:
+      description: Requires `tasks:read`.
+      operationId: get-task-status
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardStatusAnswer"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: How far a task is
+      tags:
+        - Tasks
+      x-mcp-class: read
+      x-mcp-permission: tasks:read
+  /tasks/{id}/withdraw:
+    post:
+      description: Requires `tasks:propose`.
+      operationId: withdraw-task-proposal
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Take my proposal back
+      tags:
+        - Tasks
+      x-mcp-class: write
+      x-mcp-permission: tasks:propose
   /terralink:
     get:
       operationId: get-terralink

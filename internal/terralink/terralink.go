@@ -21,9 +21,9 @@ import (
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/protocol"
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/schema"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/httpapi"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
 )
 
 // Prefix is where the gateway is served.

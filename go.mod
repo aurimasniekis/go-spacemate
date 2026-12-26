@@ -1,4 +1,4 @@
-module github.com/aurimasniekis/go-x-small-spa-template
+module github.com/aurimasniekis/go-spacemate
 
 go 1.27.5
 

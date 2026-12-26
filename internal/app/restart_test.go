@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/apptest"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
 // Sessions and data survive a restart, and a backup restored in place of the

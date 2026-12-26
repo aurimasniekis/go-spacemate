@@ -22,7 +22,7 @@ import (
 	"github.com/aurimasniekis/go-x/sqlkeystore"
 	"github.com/aurimasniekis/go-x/sqlmigrate"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/migrations"
+	"github.com/aurimasniekis/go-spacemate/migrations"
 )
 
 // snapshotsKept is how many copies from before a migration are kept, for each

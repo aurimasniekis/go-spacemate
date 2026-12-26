@@ -10,8 +10,8 @@ import (
 
 	"github.com/aurimasniekis/go-x/keyring"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
-	"github.com/aurimasniekis/go-x-small-spa-template/migrations"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
+	"github.com/aurimasniekis/go-spacemate/migrations"
 )
 
 func wrapper(t *testing.T, fill byte) keyring.KeyWrapper {

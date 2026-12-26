@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What happened lately
+         * @description Requires `tasks:read`.
+         */
+        get: operations["list-activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit-events": {
         parameters: {
             query?: never;
@@ -441,6 +461,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List channels
+         * @description Slack channels and Telegram groups and topics; those without a space first.
+         *
+         *     Requires `spaces:manage`.
+         */
+        get: operations["list-channels"];
+        put?: never;
+        /**
+         * Add a channel
+         * @description Requires `spaces:manage`.
+         */
+        post: operations["create-channel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a channel
+         * @description Requires `spaces:manage`.
+         */
+        get: operations["get-channel"];
+        /**
+         * Change a channel
+         * @description Requires `spaces:manage`.
+         */
+        put: operations["update-channel"];
+        post?: never;
+        /**
+         * Forget a channel
+         * @description Requires `spaces:manage`.
+         */
+        delete: operations["delete-channel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the people of the chat platforms
+         * @description Requires `spaces:manage`.
+         */
+        get: operations["list-chat-accounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat-accounts/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Separate a chat account from its user
+         * @description Requires `spaces:manage`.
+         */
+        delete: operations["unlink-chat-account"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clients/{id}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one of my API tokens may do here */
+        get: operations["get-client-policy"];
+        /** Narrow what one of my API tokens may do here */
+        put: operations["set-client-policy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/event-types": {
         parameters: {
             query?: never;
@@ -584,6 +716,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/chat-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List my linked chat accounts */
+        get: operations["list-my-chat-accounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/chat-accounts/codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a code that links a chat account to me
+         * @description Send it to the bot in a direct message. It works once, for ten minutes.
+         */
+        post: operations["create-link-code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/chat-accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Separate a chat account from me */
+        delete: operations["unlink-my-chat-account"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The home page
+         * @description Requires `tasks:read`.
+         */
+        get: operations["get-overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/preferences": {
         parameters: {
             query?: never;
@@ -639,58 +845,6 @@ export interface paths {
          */
         post: operations["test-pulse"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/resources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List resources
-         * @description Requires `resources:read`.
-         */
-        get: operations["list-resources"];
-        put?: never;
-        /**
-         * Create a resource
-         * @description Requires `resources:write`.
-         */
-        post: operations["create-resource"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/resources/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get a resource
-         * @description Requires `resources:read`.
-         */
-        get: operations["get-resource"];
-        /**
-         * Replace a resource
-         * @description Requires `resources:write`.
-         */
-        put: operations["update-resource"];
-        post?: never;
-        /**
-         * Delete a resource
-         * @description Requires `resources:write`.
-         */
-        delete: operations["delete-resource"];
         options?: never;
         head?: never;
         patch?: never;
@@ -796,6 +950,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/spaceman": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * SpaceMan settings
+         * @description Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         *
+         *     Requires `settings:read`.
+         */
+        get: operations["get-settings-spaceman"];
+        /**
+         * Change the spaceMan settings
+         * @description Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         *
+         *     Requires `settings:manage`.
+         */
+        put: operations["update-settings-spaceman"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/webhooks": {
         parameters: {
             query?: never;
@@ -841,6 +1023,212 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaceman/spaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the spaces of SpaceMan
+         * @description Requires `spaces:manage`.
+         */
+        get: operations["discover-spaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaceman/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check the connection to SpaceMan
+         * @description Requires `spaces:manage`.
+         */
+        get: operations["get-spaceman-status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List spaces
+         * @description The spaces you take part in, and what you may do in each.
+         *
+         *     Requires `spaces:read`.
+         */
+        get: operations["list-spaces"];
+        put?: never;
+        /**
+         * Connect a space
+         * @description Requires `spaces:manage`.
+         */
+        post: operations["create-space"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a space
+         * @description By ID or slug.
+         *
+         *     Requires `spaces:read`.
+         */
+        get: operations["get-space"];
+        /**
+         * Change a space
+         * @description Requires `spaces:manage`.
+         */
+        put: operations["update-space"];
+        post?: never;
+        /**
+         * Remove a space
+         * @description Only one without tasks; disable any other. Nothing changes in SpaceMan.
+         *
+         *     Requires `spaces:manage`.
+         */
+        delete: operations["delete-space"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/knowledge-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what the assistant could be allowed to read
+         * @description Requires `spaces:manage`.
+         */
+        get: operations["list-knowledge-files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the members of a space
+         * @description Requires `spaces:manage`.
+         */
+        get: operations["list-space-members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add a member or change their role
+         * @description Requires `spaces:manage`.
+         */
+        put: operations["set-space-member"];
+        post?: never;
+        /**
+         * Remove a member
+         * @description Requires `spaces:manage`.
+         */
+        delete: operations["remove-space-member"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/similar-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tasks that may ask for the same
+         * @description Compares words only. A person decides whether one is a duplicate.
+         *
+         *     Requires `tasks:read`.
+         */
+        get: operations["list-similar-tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose a task
+         * @description A reviewer decides about it in the web application before anything reaches SpaceMan.
+         *
+         *     Requires `tasks:propose`.
+         */
+        post: operations["create-task-proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage": {
         parameters: {
             query?: never;
@@ -877,6 +1265,326 @@ export interface paths {
          *     Requires `storage:manage`.
          */
         post: operations["cleanup-storage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List tasks
+         * @description Requires `tasks:read`.
+         */
+        get: operations["list-tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find tasks by words or key
+         * @description Requires `tasks:read`.
+         */
+        get: operations["search-tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a task with its history
+         * @description By ID or key, such as ORB-42.
+         *
+         *     Requires `tasks:read`.
+         */
+        get: operations["get-task"];
+        /**
+         * Reword a proposal
+         * @description Makes a new revision. Only while nobody has decided.
+         *
+         *     Requires `tasks:propose`.
+         */
+        put: operations["update-task-proposal"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What approving would send to SpaceMan
+         * @description Requires `tasks:review`.
+         */
+        get: operations["preview-approval"];
+        put?: never;
+        /**
+         * Approve a revision and send it to SpaceMan
+         * @description Only a signed-in reviewer can. The revision and version must be the ones they looked at.
+         *
+         *     Requires `tasks:review`.
+         */
+        post: operations["approve-task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a closed task away
+         * @description Requires `tasks:review`.
+         */
+        post: operations["archive-task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The discussion of a task
+         * @description Requires `tasks:read`.
+         */
+        get: operations["get-task-comments"];
+        put?: never;
+        /**
+         * Comment on a task
+         * @description Requires `tasks:propose`.
+         */
+        post: operations["add-task-comment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide about a delivery that stopped
+         * @description Requires `tasks:review`.
+         */
+        post: operations["resolve-delivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a proposal in favor of another task
+         * @description Requires `tasks:review`.
+         */
+        post: operations["mark-task-duplicate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a proposal to another space
+         * @description It gets a new key there and is reviewed again. The discussion and its source stay behind.
+         *
+         *     Requires `tasks:review`.
+         */
+        post: operations["move-task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the requester a question
+         * @description Requires `tasks:review`.
+         */
+        post: operations["request-task-information"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a proposal ready for review
+         * @description Requires `tasks:review`.
+         */
+        post: operations["mark-task-ready"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a proposal
+         * @description Requires `tasks:review`.
+         */
+        post: operations["reject-task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring a closed proposal back
+         * @description Requires `tasks:review`.
+         */
+        post: operations["reopen-task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How far a task is
+         * @description Requires `tasks:read`.
+         */
+        get: operations["get-task-status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take my proposal back
+         * @description Requires `tasks:propose`.
+         */
+        post: operations["withdraw-task-proposal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1171,6 +1879,356 @@ export interface components {
             /** Format: int64 */
             pruned_through?: number;
         };
+        BoardActivityEntry: {
+            author: string;
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            /** @enum {string} */
+            kind: "comment" | "question" | "activity";
+            space_slug: string;
+            task_key: string;
+            task_title: string;
+        };
+        BoardApproval: {
+            /** @description Replaces what was proposed and approves that */
+            changes?: components["schemas"]["BoardInput"];
+            comment?: string;
+            /**
+             * @description The priority SpaceMan gets
+             * @enum {string}
+             */
+            priority: "low" | "normal" | "high" | "urgent";
+            /**
+             * Format: int64
+             * @description The revision you reviewed
+             */
+            revision: number;
+            /**
+             * Format: int64
+             * @description The version you reviewed
+             */
+            version: number;
+        };
+        BoardCommentInput: {
+            /** @description Markdown */
+            body: string;
+        };
+        BoardDecision: {
+            comment?: string;
+            /**
+             * Format: int64
+             * @description The revision you reviewed
+             */
+            revision: number;
+            /**
+             * Format: int64
+             * @description The version you reviewed
+             */
+            version: number;
+        };
+        BoardDeliveryInfo: {
+            /** Format: int64 */
+            attempts: number;
+            /**
+             * Format: date-time
+             * @description When SpaceMan was last asked
+             */
+            checked_at?: string;
+            correlation_id: string;
+            /** Format: date-time */
+            delivered_at?: string;
+            /** @description For reviewers */
+            last_error: string;
+            needs_admin: boolean;
+            /** Format: date-time */
+            next_attempt_at?: string;
+            references: components["schemas"]["BoardReference"][] | null;
+            state: string;
+            upstream_reason: string;
+            upstream_state: string;
+        };
+        BoardDetail: {
+            acceptance_criteria?: string[] | null;
+            access: components["schemas"]["SpacesAccess"];
+            /**
+             * Format: int64
+             * @description 0: not approved
+             */
+            approved_revision: number;
+            /** Format: int64 */
+            comments: number;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            delivery: "not_submitted" | "pending" | "delivering" | "delivered" | "retrying" | "uncertain" | "failed";
+            /** @description Markdown */
+            description?: string;
+            /** @description Key of the task this one repeats */
+            duplicate_of: string;
+            /** @description Entity tag of this version: send it as If-Match when updating */
+            etag?: string;
+            history: components["schemas"]["BoardEntry"][] | null;
+            id: string;
+            key: string;
+            /** @description Lower-case letters, digits and dashes */
+            labels?: string[] | null;
+            /** @description The caller requested it */
+            mine: boolean;
+            /** @description Nobody knows whether SpaceMan got it: a reviewer must decide */
+            needs_admin: boolean;
+            /**
+             * @description What the requester suggests; the reviewer decides
+             * @enum {string}
+             */
+            priority: "low" | "normal" | "high" | "urgent";
+            requester_name: string;
+            reviewer_name: string;
+            reviews: components["schemas"]["BoardReview"][] | null;
+            /** Format: int64 */
+            revision: number;
+            revisions: components["schemas"]["BoardRevision"][] | null;
+            source: string;
+            source_url: string;
+            space_id: string;
+            space_name: string;
+            space_slug: string;
+            /** @enum {string} */
+            state: "proposed" | "needs_information" | "ready" | "accepted" | "in_spaceman" | "done" | "rejected" | "duplicate" | "withdrawn" | "archived";
+            submitted?: components["schemas"]["BoardDeliveryInfo"];
+            suggested_priority: string;
+            title: string;
+            /** @enum {string} */
+            type: "feature" | "bug" | "improvement" | "investigation" | "documentation" | "maintenance" | "other";
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * @description What SpaceMan says about it
+             * @enum {string}
+             */
+            upstream_state: "unknown" | "received" | "acknowledged" | "planned" | "in_progress" | "completed" | "cancelled" | "failed";
+            /** Format: int64 */
+            version: number;
+        };
+        BoardDuplicateInput: {
+            comment?: string;
+            /** @description Key of the original task */
+            of: string;
+            /**
+             * Format: int64
+             * @description The revision you reviewed
+             */
+            revision: number;
+            /**
+             * Format: int64
+             * @description The version you reviewed
+             */
+            version: number;
+        };
+        BoardEntry: {
+            author: string;
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            /** @enum {string} */
+            kind: "comment" | "question" | "activity";
+        };
+        BoardInput: {
+            acceptance_criteria?: string[] | null;
+            /** @description Markdown */
+            description?: string;
+            /** @description Lower-case letters, digits and dashes */
+            labels?: string[] | null;
+            /**
+             * @description What the requester suggests; the reviewer decides
+             * @enum {string}
+             */
+            priority: "low" | "normal" | "high" | "urgent";
+            title: string;
+            /** @enum {string} */
+            type: "feature" | "bug" | "improvement" | "investigation" | "documentation" | "maintenance" | "other";
+        };
+        BoardMoveInput: {
+            comment?: string;
+            /**
+             * Format: int64
+             * @description The revision you reviewed
+             */
+            revision: number;
+            space_id: string;
+            /**
+             * Format: int64
+             * @description The version you reviewed
+             */
+            version: number;
+        };
+        BoardOverview: {
+            activity: components["schemas"]["BoardActivityEntry"][] | null;
+            /** @description Approved tasks I review that did not reach SpaceMan yet */
+            deliveries: components["schemas"]["BoardTask"][] | null;
+            /** @description My latest tasks */
+            mine: components["schemas"]["BoardTask"][] | null;
+            /** @description My tasks that wait for my answer */
+            needs: components["schemas"]["BoardTask"][] | null;
+            spaces: components["schemas"]["BoardSpaceOverview"][] | null;
+            /**
+             * Format: int64
+             * @description Proposals in the spaces I review
+             */
+            to_review: number;
+        };
+        BoardPayload: {
+            body: string;
+            space_name: string;
+            title: string;
+            upstream_space: string;
+            urgency: string;
+        };
+        BoardProposalInput: {
+            acceptance_criteria?: string[] | null;
+            /** @description Markdown */
+            description?: string;
+            /** @description Send the same key when you try again, and no second task is made */
+            idempotency_key?: string;
+            /** @description Lower-case letters, digits and dashes */
+            labels?: string[] | null;
+            /**
+             * @description What the requester suggests; the reviewer decides
+             * @enum {string}
+             */
+            priority: "low" | "normal" | "high" | "urgent";
+            title: string;
+            /** @enum {string} */
+            type: "feature" | "bug" | "improvement" | "investigation" | "documentation" | "maintenance" | "other";
+        };
+        BoardReference: {
+            /** Format: date-time */
+            checked_at: string;
+            id: string;
+            /** @description Such as inbox_item or task */
+            kind: string;
+            /** @description SpaceMan's own word */
+            status: string;
+            title: string;
+        };
+        BoardResolution: {
+            /**
+             * @description retry: look again and send it if it is safe; confirm: it arrived; send_again: it did not arrive, send it
+             * @enum {string}
+             */
+            action: "retry" | "confirm" | "send_again";
+            /** @description With confirm: the inbox item in SpaceMan */
+            inbox_item_id?: string;
+        };
+        BoardReview: {
+            comment: string;
+            /** Format: date-time */
+            created_at: string;
+            decision: string;
+            priority: string;
+            reviewer_name: string;
+            /** Format: int64 */
+            revision: number;
+        };
+        BoardRevision: {
+            acceptance_criteria?: string[] | null;
+            author: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Markdown */
+            description?: string;
+            /** @description Lower-case letters, digits and dashes */
+            labels?: string[] | null;
+            /**
+             * @description What the requester suggests; the reviewer decides
+             * @enum {string}
+             */
+            priority: "low" | "normal" | "high" | "urgent";
+            /** Format: int64 */
+            revision: number;
+            title: string;
+            /** @enum {string} */
+            type: "feature" | "bug" | "improvement" | "investigation" | "documentation" | "maintenance" | "other";
+        };
+        BoardSpaceOverview: {
+            color: string;
+            /** @description Tasks by state */
+            counts: {
+                [key: string]: number;
+            };
+            icon: string;
+            name: string;
+            slug: string;
+            space_id: string;
+        };
+        BoardStatusAnswer: {
+            delivery: string;
+            key: string;
+            state: string;
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+            upstream_state: string;
+        };
+        BoardTask: {
+            acceptance_criteria?: string[] | null;
+            /**
+             * Format: int64
+             * @description 0: not approved
+             */
+            approved_revision: number;
+            /** Format: int64 */
+            comments: number;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            delivery: "not_submitted" | "pending" | "delivering" | "delivered" | "retrying" | "uncertain" | "failed";
+            /** @description Markdown */
+            description?: string;
+            /** @description Key of the task this one repeats */
+            duplicate_of: string;
+            /** @description Entity tag of this version: send it as If-Match when updating */
+            etag?: string;
+            id: string;
+            key: string;
+            /** @description Lower-case letters, digits and dashes */
+            labels?: string[] | null;
+            /** @description The caller requested it */
+            mine: boolean;
+            /** @description Nobody knows whether SpaceMan got it: a reviewer must decide */
+            needs_admin: boolean;
+            /**
+             * @description What the requester suggests; the reviewer decides
+             * @enum {string}
+             */
+            priority: "low" | "normal" | "high" | "urgent";
+            requester_name: string;
+            reviewer_name: string;
+            /** Format: int64 */
+            revision: number;
+            source: string;
+            source_url: string;
+            space_id: string;
+            space_name: string;
+            space_slug: string;
+            /** @enum {string} */
+            state: "proposed" | "needs_information" | "ready" | "accepted" | "in_spaceman" | "done" | "rejected" | "duplicate" | "withdrawn" | "archived";
+            suggested_priority: string;
+            title: string;
+            /** @enum {string} */
+            type: "feature" | "bug" | "improvement" | "investigation" | "documentation" | "maintenance" | "other";
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * @description What SpaceMan says about it
+             * @enum {string}
+             */
+            upstream_state: "unknown" | "received" | "acknowledged" | "planned" | "in_progress" | "completed" | "cancelled" | "failed";
+            /** Format: int64 */
+            version: number;
+        };
         BuildinfoInfo: {
             commit?: string;
             date?: string;
@@ -1179,29 +2237,6 @@ export interface components {
             name?: string;
             platform: string;
             version: string;
-        };
-        ExampleInput: {
-            description?: string;
-            enabled: boolean;
-            /** @description Unique, whatever the case */
-            name: string;
-            /** @description Lower-case letters, digits and dashes */
-            tags?: string[] | null;
-        };
-        ExampleResource: {
-            /** Format: date-time */
-            created_at: string;
-            description: string;
-            enabled: boolean;
-            /** @description Entity tag of this version: send it as If-Match when updating */
-            etag?: string;
-            id: string;
-            name: string;
-            tags: string[] | null;
-            /** Format: date-time */
-            updated_at: string;
-            /** Format: int64 */
-            version: number;
         };
         HealthCheckResult: {
             code?: string;
@@ -1459,17 +2494,44 @@ export interface components {
             updated_at: string;
             username: string;
         };
+        ListActivityEntryBody: {
+            items: components["schemas"]["BoardActivityEntry"][] | null;
+        };
+        ListBindingBody: {
+            items: components["schemas"]["SpacesBinding"][] | null;
+        };
+        ListDiscoveredBody: {
+            items: components["schemas"]["SpacesDiscovered"][] | null;
+        };
+        ListEntryBody: {
+            items: components["schemas"]["BoardEntry"][] | null;
+        };
         ListEventTypeBody: {
             items: components["schemas"]["PublishEventType"][] | null;
+        };
+        ListIdentityBody: {
+            items: components["schemas"]["SpacesIdentity"][] | null;
+        };
+        ListKnowledgeFileBody: {
+            items: components["schemas"]["SpacesKnowledgeFile"][] | null;
         };
         ListMCPToolBody: {
             items: components["schemas"]["HttpapiMCPTool"][] | null;
         };
+        ListMemberBody: {
+            items: components["schemas"]["SpacesMember"][] | null;
+        };
         ListStatusBody: {
             items: components["schemas"]["SchedulerStatus"][] | null;
         };
+        ListTaskBody: {
+            items: components["schemas"]["BoardTask"][] | null;
+        };
         ListUserBody: {
             items: components["schemas"]["IdentityUser"][] | null;
+        };
+        ListVisibleBody: {
+            items: components["schemas"]["SpacesVisible"][] | null;
         };
         ListWebhookBody: {
             items: components["schemas"]["PublishWebhook"][] | null;
@@ -1489,8 +2551,8 @@ export interface components {
             /** @description Cursor of the next page; absent on the last page */
             next_cursor?: string;
         };
-        PageResource: {
-            items: components["schemas"]["ExampleResource"][] | null;
+        PageTask: {
+            items: components["schemas"]["BoardTask"][] | null;
             /** @description Cursor of the next page; absent on the last page */
             next_cursor?: string;
         };
@@ -1656,6 +2718,10 @@ export interface components {
              */
             runs: number;
         };
+        "Set-space-memberRequest": {
+            /** @enum {string} */
+            role: "viewer" | "contributor" | "manager";
+        };
         SettingsGeneralValues: {
             /** @description Name of this installation, shown in the interface */
             instance_name: string;
@@ -1691,6 +2757,11 @@ export interface components {
             audit_days: number;
             /**
              * Format: int64
+             * @description Conversations nobody continued; 0: keep forever
+             */
+            conversation_days: number;
+            /**
+             * Format: int64
              * @description Finished webhook deliveries and published events; 0: keep forever
              */
             deliveries_days: number;
@@ -1699,12 +2770,291 @@ export interface components {
              * @description The log of MCP tool calls; 0: keep forever
              */
             mcp_days: number;
+            /**
+             * Format: int64
+             * @description Notifications and messages that were sent; 0: keep forever
+             */
+            notification_days: number;
+            /**
+             * Format: int64
+             * @description Messages of others that were read as context, and summaries; 0: keep forever
+             */
+            thread_context_days: number;
+        };
+        SettingsSpaceManValues: {
+            clear_inbox_token?: boolean;
+            clear_read_token?: boolean;
+            readonly has_inbox_token?: boolean;
+            readonly has_read_token?: boolean;
+            /** @description API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own and queue:read_own; leave out to keep the stored one */
+            inbox_token?: string;
+            /** @description API token for discovery and knowledge: a viewer grant narrowed to space:read and memory:read; leave out to keep the stored one */
+            read_token?: string;
+            /** @description Where SpaceMan is, such as https://spaceman.example.com */
+            url: string;
         };
         SettingsWebhooksValues: {
             /** @description Allow http:// addresses, not only https:// */
             allow_http: boolean;
             /** @description Private networks webhooks may reach, such as 10.0.5.0/24; public addresses are always allowed */
             allowed_networks: string[] | null;
+        };
+        SpacesAccess: {
+            manage: boolean;
+            propose: boolean;
+            read: boolean;
+            review: boolean;
+        };
+        SpacesBinding: {
+            /** @description Slack Connect: answer people of other organizations too */
+            allow_foreign: boolean;
+            allow_proposals: boolean;
+            /** @description Slack channel ID (C…) or Telegram chat ID (-100…) */
+            channel_id: string;
+            /** Format: date-time */
+            created_at: string;
+            enabled: boolean;
+            /** @description Entity tag of this version: send it as If-Match when updating */
+            etag?: string;
+            id: string;
+            /**
+             * @description What everybody in the channel may read
+             * @enum {string}
+             */
+            inquiry_access: "disabled" | "board_only" | "project_summary" | "documentation" | "technical_read_only";
+            /** @description Slack workspace ID (T…) or Telegram bot ID */
+            installation: string;
+            name?: string;
+            /** @description Tell the channel about its tasks */
+            notify: boolean;
+            /** @enum {string} */
+            platform: "slack" | "telegram";
+            /** @description Telegram: a reply to the bot also counts as addressing it. Slack never does this. */
+            reply_triggers: boolean;
+            /** @description Empty: known, but not connected */
+            space_id?: string;
+            /** @description Telegram forum topic; empty: the whole group */
+            topic_id?: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: int64 */
+            version: number;
+        };
+        SpacesBindingInput: {
+            /** @description Slack Connect: answer people of other organizations too */
+            allow_foreign: boolean;
+            allow_proposals: boolean;
+            /** @description Slack channel ID (C…) or Telegram chat ID (-100…) */
+            channel_id: string;
+            enabled: boolean;
+            /**
+             * @description What everybody in the channel may read
+             * @enum {string}
+             */
+            inquiry_access: "disabled" | "board_only" | "project_summary" | "documentation" | "technical_read_only";
+            /** @description Slack workspace ID (T…) or Telegram bot ID */
+            installation: string;
+            name?: string;
+            /** @description Tell the channel about its tasks */
+            notify: boolean;
+            /** @enum {string} */
+            platform: "slack" | "telegram";
+            /** @description Telegram: a reply to the bot also counts as addressing it. Slack never does this. */
+            reply_triggers: boolean;
+            /** @description Empty: known, but not connected */
+            space_id?: string;
+            /** @description Telegram forum topic; empty: the whole group */
+            topic_id?: string;
+        };
+        SpacesClientPolicy: {
+            /** @enum {string} */
+            inquiry_access: "disabled" | "board_only" | "project_summary" | "documentation" | "technical_read_only";
+            /**
+             * Format: int64
+             * @description Questions to the assistant and proposals; 0: no limit
+             */
+            requests_per_hour: number;
+            /** @description Spaces the token may use; none: all its owner may */
+            space_ids: string[] | null;
+            readonly token_id?: string;
+        };
+        SpacesConnectionStatus: {
+            configured: boolean;
+            /** @description Empty: SpaceMan accepts the token for approved tasks */
+            inbox_error: string;
+            /** @description Empty: discovery and knowledge work */
+            read_error: string;
+        };
+        SpacesDiscovered: {
+            /** @description ID of the space here; empty: not connected */
+            connected_as: string;
+            description: string;
+            id: string;
+            name: string;
+            slug: string;
+            state: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SpacesIdentity: {
+            active_space: string;
+            display_name: string;
+            external_id: string;
+            id: string;
+            installation: string;
+            is_bot: boolean;
+            is_foreign: boolean;
+            platform: string;
+            /** Format: date-time */
+            updated_at: string;
+            user_id: string;
+            user_name: string;
+        };
+        SpacesInput: {
+            allow_proposals: boolean;
+            /** @description A color such as #3b82f6 */
+            color?: string;
+            description?: string;
+            enabled: boolean;
+            /** @description Name of an icon */
+            icon?: string;
+            /**
+             * @description The most the assistant may tell anybody about the project
+             * @enum {string}
+             */
+            inquiry_access: "disabled" | "board_only" | "project_summary" | "documentation" | "technical_read_only";
+            /** @description Added to the assistant's instructions for this space */
+            instructions?: string;
+            knowledge?: components["schemas"]["SpacesSource"][] | null;
+            name: string;
+            notifications: components["schemas"]["SpacesNotify"];
+            /**
+             * @description channel_participants: whoever is in a connected channel takes part without an account
+             * @enum {string}
+             */
+            participation: "members_only" | "channel_participants";
+            slug: string;
+            /** @description Start of task keys, such as ORB. It cannot change after the first task. */
+            task_prefix: string;
+            /** @description ID of the SpaceMan space */
+            upstream_id: string;
+        };
+        SpacesKnowledgeFile: {
+            path: string;
+            role: string;
+        };
+        SpacesLinkCodeAnswer: {
+            code: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        SpacesMember: {
+            readonly name?: string;
+            /**
+             * @description viewer reads and asks, contributor also proposes, manager also reviews (with the role Reviewer)
+             * @enum {string}
+             */
+            role: "viewer" | "contributor" | "manager";
+            user_id: string;
+        };
+        SpacesNotify: {
+            approved: boolean;
+            completed: boolean;
+            created: boolean;
+            delivered: boolean;
+            /** @description The reviewer asked for information */
+            question: boolean;
+            rejected: boolean;
+        };
+        SpacesSource: {
+            /**
+             * @description The least inquiry access that may read it
+             * @enum {string}
+             */
+            level: "project_summary" | "documentation" | "technical_read_only";
+            /** @description File name or pattern such as docs/*.md */
+            pattern: string;
+            /** @description Role whose memory holds the files */
+            role: string;
+        };
+        SpacesSpace: {
+            allow_proposals: boolean;
+            /** @description A color such as #3b82f6 */
+            color?: string;
+            connection: string;
+            /** Format: date-time */
+            created_at: string;
+            description?: string;
+            enabled: boolean;
+            /** @description Entity tag of this version: send it as If-Match when updating */
+            etag?: string;
+            /** @description Name of an icon */
+            icon?: string;
+            id: string;
+            /**
+             * @description The most the assistant may tell anybody about the project
+             * @enum {string}
+             */
+            inquiry_access: "disabled" | "board_only" | "project_summary" | "documentation" | "technical_read_only";
+            /** @description Added to the assistant's instructions for this space */
+            instructions?: string;
+            knowledge?: components["schemas"]["SpacesSource"][] | null;
+            name: string;
+            notifications: components["schemas"]["SpacesNotify"];
+            /**
+             * @description channel_participants: whoever is in a connected channel takes part without an account
+             * @enum {string}
+             */
+            participation: "members_only" | "channel_participants";
+            slug: string;
+            /** @description Start of task keys, such as ORB. It cannot change after the first task. */
+            task_prefix: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description ID of the SpaceMan space */
+            upstream_id: string;
+            /** Format: int64 */
+            version: number;
+        };
+        SpacesVisible: {
+            access: components["schemas"]["SpacesAccess"];
+            allow_proposals: boolean;
+            /** @description A color such as #3b82f6 */
+            color?: string;
+            connection: string;
+            /** Format: date-time */
+            created_at: string;
+            description?: string;
+            enabled: boolean;
+            /** @description Entity tag of this version: send it as If-Match when updating */
+            etag?: string;
+            /** @description Name of an icon */
+            icon?: string;
+            id: string;
+            /**
+             * @description The most the assistant may tell anybody about the project
+             * @enum {string}
+             */
+            inquiry_access: "disabled" | "board_only" | "project_summary" | "documentation" | "technical_read_only";
+            /** @description Added to the assistant's instructions for this space */
+            instructions?: string;
+            knowledge?: components["schemas"]["SpacesSource"][] | null;
+            name: string;
+            notifications: components["schemas"]["SpacesNotify"];
+            /**
+             * @description channel_participants: whoever is in a connected channel takes part without an account
+             * @enum {string}
+             */
+            participation: "members_only" | "channel_participants";
+            slug: string;
+            /** @description Start of task keys, such as ORB. It cannot change after the first task. */
+            task_prefix: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description ID of the SpaceMan space */
+            upstream_id: string;
+            /** Format: int64 */
+            version: number;
         };
         StorageCategoryUsage: {
             /**
@@ -1842,6 +3192,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HttpapiAccess"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "list-activity": {
+        parameters: {
+            query?: {
+                /** @description ID or slug; leave out for all your spaces */
+                space?: string;
+                /** @description Only what is older */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListActivityEntryBody"];
                 };
             };
             /** @description Error */
@@ -2568,6 +3953,294 @@ export interface operations {
             };
         };
     };
+    "list-channels": {
+        parameters: {
+            query?: {
+                /** @description Only those of this space */
+                space?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListBindingBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "create-channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpacesBindingInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacesBinding"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacesBinding"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "update-channel": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Entity tag of the resource version this update is based on */
+                "If-Match"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpacesBindingInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacesBinding"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "delete-channel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "list-chat-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListIdentityBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "unlink-chat-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-client-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacesClientPolicy"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "set-client-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpacesClientPolicy"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "list-event-types": {
         parameters: {
             query?: never;
@@ -2781,6 +4454,122 @@ export interface operations {
             };
         };
     };
+    "list-my-chat-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListIdentityBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "create-link-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacesLinkCodeAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "unlink-my-chat-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardOverview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "get-preferences": {
         parameters: {
             query?: never;
@@ -2889,181 +4678,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PublishPulseStatus"];
                 };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemError"];
-                };
-            };
-        };
-    };
-    "list-resources": {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor from the next_cursor of a previous page */
-                cursor?: string;
-                /** @description Maximum number of items */
-                limit?: number;
-                /** @description Text the name or description contains */
-                q?: string;
-                tag?: string;
-                /** @description Leave out for both */
-                enabled?: "true" | "false";
-                /** @description A dash sorts descending */
-                sort?: "name" | "-name" | "created_at" | "-created_at" | "updated_at" | "-updated_at";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PageResource"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemError"];
-                };
-            };
-        };
-    };
-    "create-resource": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExampleInput"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    ETag?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExampleResource"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemError"];
-                };
-            };
-        };
-    };
-    "get-resource": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    ETag?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExampleResource"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemError"];
-                };
-            };
-        };
-    };
-    "update-resource": {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Entity tag of the resource version this update is based on */
-                "If-Match"?: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExampleInput"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    ETag?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExampleResource"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemError"];
-                };
-            };
-        };
-    };
-    "delete-resource": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Error */
             default: {
@@ -3344,6 +4958,73 @@ export interface operations {
             };
         };
     };
+    "get-settings-spaceman": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSpaceManValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "update-settings-spaceman": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Entity tag of the resource version this update is based on */
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsSpaceManValues"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSpaceManValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "get-settings-webhooks": {
         parameters: {
             query?: never;
@@ -3473,6 +5154,424 @@ export interface operations {
             };
         };
     };
+    "discover-spaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDiscoveredBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-spaceman-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacesConnectionStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "list-spaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListVisibleBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "create-space": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpacesInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacesSpace"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-space": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacesVisible"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "update-space": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Entity tag of the resource version this update is based on */
+                "If-Match"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpacesInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacesSpace"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "delete-space": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "list-knowledge-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListKnowledgeFileBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "list-space-members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListMemberBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "set-space-member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Set-space-memberRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "remove-space-member": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "list-similar-tasks": {
+        parameters: {
+            query: {
+                text: string;
+                /** @description ID of a task to leave out */
+                except?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListTaskBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "create-task-proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardProposalInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "get-storage": {
         parameters: {
             query?: never;
@@ -3524,6 +5623,645 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StorageCleanupResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "list-tasks": {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from the next_cursor of a previous page */
+                cursor?: string;
+                /** @description Maximum number of items */
+                limit?: number;
+                /** @description ID or slug; leave out for all your spaces */
+                space?: string;
+                /** @description Words of the key, title, description or comments */
+                q?: string;
+                state?: ("proposed" | "needs_information" | "ready" | "accepted" | "in_spaceman" | "done" | "rejected" | "duplicate" | "withdrawn" | "archived")[] | null;
+                type?: "feature" | "bug" | "improvement" | "investigation" | "documentation" | "maintenance" | "other";
+                priority?: "low" | "normal" | "high" | "urgent";
+                label?: string;
+                /** @description Name of the requester */
+                requester?: string;
+                /** @description Only what I requested */
+                mine?: boolean;
+                /** @description Only of spaces I review */
+                review?: boolean;
+                /** @description A dash sorts descending */
+                sort?: "updated_at" | "-updated_at" | "created_at" | "-created_at" | "priority" | "-priority";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "search-tasks": {
+        parameters: {
+            query: {
+                q: string;
+                /** @description ID or slug; leave out for all your spaces */
+                space?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListTaskBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardDetail"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "update-task-proposal": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Entity tag of the resource version this update is based on */
+                "If-Match"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "preview-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardPayload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "approve-task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardApproval"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "archive-task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-task-comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListEntryBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "add-task-comment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardCommentInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "resolve-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardResolution"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "mark-task-duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardDuplicateInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "move-task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardMoveInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "request-task-information": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "mark-task-ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "reject-task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "reopen-task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-task-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardStatusAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "withdraw-task-proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
                 };
             };
             /** @description Error */

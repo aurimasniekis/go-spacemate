@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
 )
 
 // readEvents sends the event names of a stream until it closes.

@@ -19,13 +19,13 @@ import (
 const (
 	// Name is the binary and the start of the names of event types, webhook
 	// headers and backup files.
-	Name = "starter"
+	Name = "spacemate"
 	// Title is the name people see.
-	Title = "Starter"
+	Title = "SpaceMate"
 	// Description is one sentence about the product, for the API document.
-	Description = "A small self-hosted application."
+	Description = "The human-facing companion to SpaceMan."
 	// EnvPrefix starts every environment variable of the server.
-	EnvPrefix = "STARTER"
+	EnvPrefix = "SPACEMATE"
 )
 
 // Ident is Name without dashes, for places that allow only letters and digits:
@@ -56,9 +56,6 @@ type Features struct {
 	Webhooks  bool `yaml:"webhooks" default:"false" desc:"Posting events to webhooks."`
 	TerraLink bool `yaml:"terralink" default:"true" desc:"Managing the server with Terraform through TerraLink."`
 	Metrics   bool `yaml:"metrics" default:"true" desc:"Prometheus metrics at /metrics."`
-	// example:begin
-	Example bool `yaml:"example" default:"true" desc:"The example module (resources)."`
-	// example:end
 }
 
 // Validate checks that every module has what it needs.
@@ -79,9 +76,6 @@ func (f Features) Validate() error {
 func AllFeatures() Features {
 	return Features{
 		Users: true, APITokens: true, Audit: true, Storage: true, Jobs: true, MCP: true, Pulse: true, Webhooks: true, TerraLink: true, Metrics: true,
-		// example:begin
-		Example: true,
-		// example:end
 	}
 }
 
@@ -98,7 +92,7 @@ type HTTP struct {
 // Data configures where state is kept.
 type Data struct {
 	Dir      string `yaml:"dir" default:"data" desc:"Directory of the database, the generated master key, snapshots and backups."`
-	Database string `yaml:"database" desc:"SQLite file. Default: starter.db in the data directory."`
+	Database string `yaml:"database" desc:"SQLite file. Default: spacemate.db in the data directory."`
 }
 
 // Secrets configures encryption at rest.

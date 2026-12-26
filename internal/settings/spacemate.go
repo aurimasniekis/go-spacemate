@@ -1,0 +1,140 @@
+package settings
+
+import (
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/aurimasniekis/go-x/apperr"
+)
+
+// SpaceManValues are the connection to SpaceMan. It is the connection named
+// "primary": spaces name their connection, so more can be added later.
+type SpaceManValues struct {
+	URL string `json:"url" maxLength:"2000" doc:"Where SpaceMan is, such as https://spaceman.example.com"`
+	// Two tokens, so that what answers questions can never file work.
+	ReadToken       string `json:"read_token,omitempty" writeOnly:"true" maxLength:"500" doc:"API token for discovery and knowledge: a viewer grant narrowed to space:read and memory:read; leave out to keep the stored one"`
+	ClearReadToken  bool   `json:"clear_read_token,omitempty" writeOnly:"true"`
+	HasReadToken    bool   `json:"has_read_token" required:"false" readOnly:"true"`
+	InboxToken      string `json:"inbox_token,omitempty" writeOnly:"true" maxLength:"500" doc:"API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own and queue:read_own; leave out to keep the stored one"`
+	ClearInboxToken bool   `json:"clear_inbox_token,omitempty" writeOnly:"true"`
+	HasInboxToken   bool   `json:"has_inbox_token" required:"false" readOnly:"true"`
+}
+
+// SpaceMan is the section of SpaceManValues.
+//
+//nolint:gochecknoglobals // read-only definition
+var SpaceMan = Define("spaceman", "SpaceMan", func() SpaceManValues { return SpaceManValues{} },
+	func(s *SpaceManValues, v *apperr.Validation) {
+		s.URL = strings.TrimRight(strings.TrimSpace(s.URL), "/")
+		if s.URL != "" {
+			u, err := url.Parse(s.URL)
+			v.Check(err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "",
+				"url", "must be an origin such as https://spaceman.example.com")
+		}
+		s.ReadToken, s.InboxToken = strings.TrimSpace(s.ReadToken), strings.TrimSpace(s.InboxToken)
+		v.Check(s.ReadToken == "" || s.ReadToken != s.InboxToken, "inbox_token", "must be another token than the one for reading")
+	},
+	func(s *SpaceManValues) []Secret {
+		return []Secret{{"read_token", &s.ReadToken, &s.ClearReadToken, &s.HasReadToken}, {"inbox_token", &s.InboxToken, &s.ClearInboxToken, &s.HasInboxToken}}
+	})
+
+// Ways the assistant signs in to Claude.
+const (
+	ClaudeAPIKey = "api_key"
+	ClaudeOAuth  = "oauth_token"
+	ClaudeHost   = "host_login"
+)
+
+// AssistantValues configure the conversational runtime.
+type AssistantValues struct {
+	Enabled bool   `json:"enabled" doc:"Answer questions with Claude Code. Boards work without it."`
+	Binary  string `json:"binary" maxLength:"500" doc:"The claude program; empty: from PATH"`
+	Auth    string `json:"auth" enum:"api_key,oauth_token,host_login" doc:"api_key and oauth_token use the stored credential in a configuration of their own; host_login uses the sign-in of the user the server runs as"`
+	Model   string `json:"model" maxLength:"100" doc:"Model name or alias; empty: Claude Code's default"`
+
+	Credential      string `json:"credential,omitempty" writeOnly:"true" maxLength:"2000" doc:"API key, or the token of claude setup-token; leave out to keep the stored one"`
+	ClearCredential bool   `json:"clear_credential,omitempty" writeOnly:"true"`
+	HasCredential   bool   `json:"has_credential" required:"false" readOnly:"true"`
+
+	SystemPrompt       string  `json:"system_prompt" maxLength:"20000" doc:"Added to the built-in instructions, for all spaces"`
+	TimeoutSeconds     int     `json:"timeout_seconds" minimum:"10" maximum:"1800"`
+	MaxTurns           int     `json:"max_turns" minimum:"1" maximum:"100"`
+	MaxCostUSD         float64 `json:"max_cost_usd" minimum:"0" maximum:"100" doc:"Per request; 0: no limit"`
+	Concurrency        int     `json:"concurrency" minimum:"1" maximum:"32" doc:"Requests answered at the same time"`
+	MaxContextChars    int     `json:"max_context_chars" minimum:"4000" maximum:"2000000" doc:"How much of a discussion is given word by word; older parts are summarized"`
+	MaxAnswerChars     int     `json:"max_answer_chars" minimum:"200" maximum:"100000"`
+	PersonHourlyLimit  int     `json:"person_hourly_limit" minimum:"0" maximum:"10000" doc:"Requests of one person in an hour; 0: no limit"`
+	SpaceHourlyLimit   int     `json:"space_hourly_limit" minimum:"0" maximum:"100000" doc:"Requests for one space in an hour; 0: no limit"`
+	SummarizeLongTalks bool    `json:"summarize_long_talks" doc:"Off: a discussion that is too long is cut, and the assistant is told so"`
+}
+
+// Assistant is the section of AssistantValues.
+//
+//nolint:gochecknoglobals // read-only definition
+var Assistant = Define("assistant", "Assistant", func() AssistantValues {
+	return AssistantValues{Auth: ClaudeOAuth, TimeoutSeconds: 120, MaxTurns: 15, MaxCostUSD: 0.5, Concurrency: 4, MaxContextChars: 60_000,
+		MaxAnswerChars: 12_000, PersonHourlyLimit: 30, SpaceHourlyLimit: 200, SummarizeLongTalks: true}
+}, func(s *AssistantValues, v *apperr.Validation) {
+	s.Binary, s.Model, s.Credential = strings.TrimSpace(s.Binary), strings.TrimSpace(s.Model), strings.TrimSpace(s.Credential)
+	v.Check(s.Auth == ClaudeAPIKey || s.Auth == ClaudeOAuth || s.Auth == ClaudeHost, "auth", "must be api_key, oauth_token or host_login")
+	between := func(ok bool, field string) { v.Check(ok, field, "is outside the allowed range") }
+	between(s.TimeoutSeconds >= 10 && s.TimeoutSeconds <= 1800, "timeout_seconds")
+	between(s.MaxTurns >= 1 && s.MaxTurns <= 100, "max_turns")
+	between(s.MaxCostUSD >= 0 && s.MaxCostUSD <= 100, "max_cost_usd")
+	between(s.Concurrency >= 1 && s.Concurrency <= 32, "concurrency")
+	between(s.MaxContextChars >= 4000 && s.MaxContextChars <= 2_000_000, "max_context_chars")
+	between(s.MaxAnswerChars >= 200 && s.MaxAnswerChars <= 100_000, "max_answer_chars")
+	between(s.PersonHourlyLimit >= 0, "person_hourly_limit")
+	between(s.SpaceHourlyLimit >= 0, "space_hourly_limit")
+}, func(s *AssistantValues) []Secret {
+	return []Secret{{"credential", &s.Credential, &s.ClearCredential, &s.HasCredential}}
+})
+
+// SlackValues are the connection to a Slack workspace, over Socket Mode.
+type SlackValues struct {
+	Enabled bool `json:"enabled"`
+
+	BotToken      string `json:"bot_token,omitempty" writeOnly:"true" maxLength:"500" doc:"Bot user OAuth token, xoxb-…; leave out to keep the stored one"`
+	ClearBotToken bool   `json:"clear_bot_token,omitempty" writeOnly:"true"`
+	HasBotToken   bool   `json:"has_bot_token" required:"false" readOnly:"true"`
+	AppToken      string `json:"app_token,omitempty" writeOnly:"true" maxLength:"500" doc:"App-level token with connections:write, xapp-…; leave out to keep the stored one"`
+	ClearAppToken bool   `json:"clear_app_token,omitempty" writeOnly:"true"`
+	HasAppToken   bool   `json:"has_app_token" required:"false" readOnly:"true"`
+}
+
+// Slack is the section of SlackValues.
+//
+//nolint:gochecknoglobals // read-only definition
+var Slack = Define("slack", "Slack", func() SlackValues { return SlackValues{} },
+	func(s *SlackValues, v *apperr.Validation) {
+		s.BotToken, s.AppToken = strings.TrimSpace(s.BotToken), strings.TrimSpace(s.AppToken)
+		v.Check(s.BotToken == "" || strings.HasPrefix(s.BotToken, "xoxb-"), "bot_token", "must start with xoxb-")
+		v.Check(s.AppToken == "" || strings.HasPrefix(s.AppToken, "xapp-"), "app_token", "must start with xapp-")
+	},
+	func(s *SlackValues) []Secret {
+		return []Secret{{"bot_token", &s.BotToken, &s.ClearBotToken, &s.HasBotToken}, {"app_token", &s.AppToken, &s.ClearAppToken, &s.HasAppToken}}
+	})
+
+// TelegramValues are the connection to a Telegram bot, by long polling.
+type TelegramValues struct {
+	Enabled bool `json:"enabled"`
+
+	Token      string `json:"token,omitempty" writeOnly:"true" maxLength:"200" doc:"Token from @BotFather; leave out to keep the stored one"`
+	ClearToken bool   `json:"clear_token,omitempty" writeOnly:"true"`
+	HasToken   bool   `json:"has_token" required:"false" readOnly:"true"`
+}
+
+var telegramToken = regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]{20,}$`)
+
+// Telegram is the section of TelegramValues.
+//
+//nolint:gochecknoglobals // read-only definition
+var Telegram = Define("telegram", "Telegram", func() TelegramValues { return TelegramValues{} },
+	func(s *TelegramValues, v *apperr.Validation) {
+		s.Token = strings.TrimSpace(s.Token)
+		v.Check(s.Token == "" || telegramToken.MatchString(s.Token), "token", "is not a bot token of @BotFather")
+	},
+	func(s *TelegramValues) []Secret {
+		return []Secret{{"token", &s.Token, &s.ClearToken, &s.HasToken}}
+	})

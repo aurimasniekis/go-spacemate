@@ -14,8 +14,6 @@ import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppIndexRouteImport } from './routes/_app.index'
 import { Route as AppSettingsRouteImport } from './routes/_app.settings'
-import { Route as AppResourcesIndexRouteImport } from './routes/_app.resources.index'
-import { Route as AppResourcesIdRouteImport } from './routes/_app.resources.$id'
 import { Route as AppSettingsAboutRouteImport } from './routes/_app.settings.about'
 import { Route as AppSettingsAccountRouteImport } from './routes/_app.settings.account'
 import { Route as AppSettingsAppearanceRouteImport } from './routes/_app.settings.appearance'
@@ -56,16 +54,6 @@ const AppIndexRoute = AppIndexRouteImport.update({
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppResourcesIndexRoute = AppResourcesIndexRouteImport.update({
-  id: '/resources/',
-  path: '/resources/',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppResourcesIdRoute = AppResourcesIdRouteImport.update({
-  id: '/resources/$id',
-  path: '/resources/$id',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsAboutRoute = AppSettingsAboutRouteImport.update({
@@ -159,7 +147,6 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/settings': typeof AppSettingsRouteWithChildren
-  '/resources/$id': typeof AppResourcesIdRoute
   '/settings/about': typeof AppSettingsAboutRoute
   '/settings/account': typeof AppSettingsAccountRoute
   '/settings/appearance': typeof AppSettingsAppearanceRoute
@@ -177,14 +164,12 @@ export interface FileRoutesByFullPath {
   '/settings/tokens': typeof AppSettingsTokensRoute
   '/settings/users': typeof AppSettingsUsersRoute
   '/settings/webhooks': typeof AppSettingsWebhooksRoute
-  '/resources/': typeof AppResourcesIndexRoute
 }
 export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/sign-in': typeof SignInRoute
   '/settings': typeof AppSettingsRouteWithChildren
   '/': typeof AppIndexRoute
-  '/resources/$id': typeof AppResourcesIdRoute
   '/settings/about': typeof AppSettingsAboutRoute
   '/settings/account': typeof AppSettingsAccountRoute
   '/settings/appearance': typeof AppSettingsAppearanceRoute
@@ -202,7 +187,6 @@ export interface FileRoutesByTo {
   '/settings/tokens': typeof AppSettingsTokensRoute
   '/settings/users': typeof AppSettingsUsersRoute
   '/settings/webhooks': typeof AppSettingsWebhooksRoute
-  '/resources': typeof AppResourcesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -211,7 +195,6 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/': typeof AppIndexRoute
-  '/_app/resources/$id': typeof AppResourcesIdRoute
   '/_app/settings/about': typeof AppSettingsAboutRoute
   '/_app/settings/account': typeof AppSettingsAccountRoute
   '/_app/settings/appearance': typeof AppSettingsAppearanceRoute
@@ -229,7 +212,6 @@ export interface FileRoutesById {
   '/_app/settings/tokens': typeof AppSettingsTokensRoute
   '/_app/settings/users': typeof AppSettingsUsersRoute
   '/_app/settings/webhooks': typeof AppSettingsWebhooksRoute
-  '/_app/resources/': typeof AppResourcesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -238,7 +220,6 @@ export interface FileRouteTypes {
     | '/setup'
     | '/sign-in'
     | '/settings'
-    | '/resources/$id'
     | '/settings/about'
     | '/settings/account'
     | '/settings/appearance'
@@ -256,14 +237,12 @@ export interface FileRouteTypes {
     | '/settings/tokens'
     | '/settings/users'
     | '/settings/webhooks'
-    | '/resources/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/setup'
     | '/sign-in'
     | '/settings'
     | '/'
-    | '/resources/$id'
     | '/settings/about'
     | '/settings/account'
     | '/settings/appearance'
@@ -281,7 +260,6 @@ export interface FileRouteTypes {
     | '/settings/tokens'
     | '/settings/users'
     | '/settings/webhooks'
-    | '/resources'
   id:
     | '__root__'
     | '/_app'
@@ -289,7 +267,6 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/_app/settings'
     | '/_app/'
-    | '/_app/resources/$id'
     | '/_app/settings/about'
     | '/_app/settings/account'
     | '/_app/settings/appearance'
@@ -307,7 +284,6 @@ export interface FileRouteTypes {
     | '/_app/settings/tokens'
     | '/_app/settings/users'
     | '/_app/settings/webhooks'
-    | '/_app/resources/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -351,20 +327,6 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/resources/': {
-      id: '/_app/resources/'
-      path: '/resources'
-      fullPath: '/resources/'
-      preLoaderRoute: typeof AppResourcesIndexRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/resources/$id': {
-      id: '/_app/resources/$id'
-      path: '/resources/$id'
-      fullPath: '/resources/$id'
-      preLoaderRoute: typeof AppResourcesIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings/about': {
@@ -536,15 +498,11 @@ const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
 interface AppRouteChildren {
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppIndexRoute: typeof AppIndexRoute
-  AppResourcesIdRoute: typeof AppResourcesIdRoute
-  AppResourcesIndexRoute: typeof AppResourcesIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppIndexRoute: AppIndexRoute,
-  AppResourcesIdRoute: AppResourcesIdRoute,
-  AppResourcesIndexRoute: AppResourcesIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

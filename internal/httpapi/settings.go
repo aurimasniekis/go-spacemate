@@ -9,9 +9,9 @@ import (
 
 	"github.com/aurimasniekis/go-x/humakit"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/settings"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
 // AddSettings declares reading and replacing one section of settings. changed,

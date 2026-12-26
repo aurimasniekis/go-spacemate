@@ -11,7 +11,7 @@ library is missing something: say so there. The full contract is in ts-x-ui's
 `spacing` or `dimensions`:
 
 ```ts
-const own = createTheme({ name: 'starter', brand: '#0ea5e9', radius: 'small', typography: { sans: 'Georgia, serif' } })
+const own = createTheme({ name: 'spacemate', brand: '#0ea5e9', radius: 'small', typography: { sans: 'Georgia, serif' } })
 ```
 
 People can choose a preset and an accent under Settings, Appearance. To fix the
@@ -39,7 +39,7 @@ Every page takes `sections` to replace, wrap or remove a part, and `before` and
 
 ```tsx
 <StoragePage sections={{ usage: (own) => <>{own}<Forecast /></>, categories: null }} />
-<LoginPage appName="Starter" left={<Picture />} footer={<Imprint />} />
+<LoginPage appName="SpaceMate" left={<Picture />} footer={<Imprint />} />
 <UsersPage auditPath="/settings/audit" />
 ```
 

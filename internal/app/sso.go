@@ -9,10 +9,10 @@ import (
 	"github.com/aurimasniekis/go-x/auth/sqlstore"
 	"github.com/aurimasniekis/go-x/auth/webapi"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/httpapi"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
 // ssoOptions turns auth.oidc into the sign-in API's single sign-on options:

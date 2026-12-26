@@ -31,7 +31,7 @@ the container image and drafts the GitHub release; read it and publish it there.
 
 ## Generated files
 
-`make gen` writes `api/openapi.yaml`, `starter.example.yaml`,
+`make gen` writes `api/openapi.yaml`, `spacemate.example.yaml`,
 `docs/reference/environment.md`, `web/src/api.gen.ts` and
 `web/src/routeTree.gen.ts`. Commit them; CI checks that they are current.
 

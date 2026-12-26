@@ -12,10 +12,10 @@ import (
 	"github.com/aurimasniekis/go-x/health"
 	"github.com/aurimasniekis/go-x/mcpserver"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/settings"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/setup"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/setup"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
 // Core is what the operations every installation has need.

@@ -17,7 +17,7 @@ declare module '@tanstack/react-router' {
 }
 
 createApplication({
-  app: { name: 'Starter', logo: <Logo /> },
+  app: { name: 'SpaceMate', logo: <Logo /> },
   client,
   queryClient,
   theme: useLook,

@@ -18,7 +18,7 @@ import (
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
 // User is an account as administrators see it.

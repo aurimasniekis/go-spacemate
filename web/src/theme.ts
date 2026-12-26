@@ -8,12 +8,12 @@ import { createTheme } from '@aurimasniekis/ts-x-ui/theme'
  * theme editor of ts-x-ui's playground and paste its result here.
  */
 const own = createTheme({
-  name: 'starter',
+  name: 'spacemate',
   // brand: '#0ea5e9',
 })
 
 /** What somebody chose under Settings, Appearance. It is kept in the browser. */
-export const look = createPreferences<{ preset?: string; accent?: string }>({ key: 'starter.look', version: 1, defaults: {} })
+export const look = createPreferences<{ preset?: string; accent?: string }>({ key: 'spacemate.look', version: 1, defaults: {} })
 
 /** The theme in use. To offer no choice, pass `own` to createApplication instead and use the plain AppearancePage. */
 export function useLook() {

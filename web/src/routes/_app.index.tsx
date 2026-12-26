@@ -8,11 +8,6 @@ import { healthQuery, HealthStatus, versionQuery } from '@aurimasniekis/ts-x-ui/
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { Rocket } from 'lucide-react'
-// example:begin
-import { Badge, MetricCard } from '@aurimasniekis/ts-x-ui'
-import { useCan, useFeature } from '@aurimasniekis/ts-x-ui/permissions'
-import { resourcesQuery } from '@/resources/queries'
-// example:end
 
 export const Route = createFileRoute('/_app/')({ component: Home })
 
@@ -24,9 +19,6 @@ function Home() {
       header={<Page.Header title="Home" description={`Welcome, ${displayName(me)}.`} />}
       metrics={
         <>
-          {/* example:begin */}
-          <ResourceCount />
-          {/* example:end */}
           <PermissionGate permission="system:read">
             <ServerHealth />
           </PermissionGate>
@@ -59,14 +51,3 @@ function ServerHealth() {
     </Card>
   )
 }
-
-// example:begin
-function ResourceCount() {
-  const on = useFeature('example')
-  const may = useCan('resources:read')
-  const q = useQuery({ ...resourcesQuery({}), enabled: on && may })
-  if (!on || !may) return null
-  const items = q.data?.items ?? []
-  return <MetricCard label="Resources" value={q.data ? `${items.length}${q.data.next_cursor ? '+' : ''}` : '…'} hint={<Badge tone="success">{items.filter((r) => r.enabled).length} enabled</Badge>} />
-}
-// example:end

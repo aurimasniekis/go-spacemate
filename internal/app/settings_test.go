@@ -9,8 +9,8 @@ import (
 	"github.com/nats-io/jwt/v2"
 	"github.com/nats-io/nkeys"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/apptest"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
 )
 
 // creds makes a .creds file like Pulse issues, signed by account.

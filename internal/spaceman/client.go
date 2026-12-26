@@ -1,0 +1,276 @@
+// Package spaceman is a client of the part of SpaceMan's HTTP API that
+// SpaceMate uses. SpaceMan has no published Go client; this follows its
+// api/openapi.json and is tested against a real SpaceMan (see
+// docs/spaceman-integration.md).
+package spaceman
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	timeout = 20 * time.Second
+	maxBody = 8 << 20
+)
+
+// Client calls one SpaceMan with one API token.
+type Client struct {
+	base, token string
+	http        *http.Client
+}
+
+// New returns a client of the SpaceMan at base, its origin.
+func New(base, token string) *Client {
+	return &Client{base: strings.TrimRight(base, "/") + "/api/v1", token: token, http: &http.Client{
+		Timeout: timeout,
+		// A redirect would send the token somewhere nobody configured.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+// Fingerprint names the token without revealing it. SpaceMan keeps
+// idempotency keys and "own" items per token, so it matters which one sent.
+func (c *Client) Fingerprint() string {
+	sum := sha256.Sum256([]byte(c.token))
+	return hex.EncodeToString(sum[:8])
+}
+
+// Error is an answer that is not a success.
+type Error struct {
+	Status     int
+	Code       string `json:"code"`
+	Title      string `json:"title"`
+	Detail     string `json:"detail"`
+	RetryAfter time.Duration
+}
+
+func (e *Error) Error() string {
+	msg := e.Detail
+	if msg == "" {
+		msg = e.Title
+	}
+	if msg == "" {
+		msg = http.StatusText(e.Status)
+	}
+	return fmt.Sprintf("SpaceMan answered %d: %s", e.Status, msg)
+}
+
+// Status returns the HTTP status of a SpaceMan answer, or 0.
+func Status(err error) int {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Status
+	}
+	return 0
+}
+
+// NotSent reports whether the request certainly did not reach SpaceMan.
+func NotSent(err error) bool {
+	var op *net.OpError
+	var dns *net.DNSError
+	return errors.As(err, &dns) || errors.As(err, &op) && op.Op == "dial"
+}
+
+func (c *Client) do(ctx context.Context, method, path string, query url.Values, header http.Header, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	target := c.base + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
+	if err != nil {
+		return err
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Accept", "application/json")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		e := &Error{}
+		_ = json.Unmarshal(raw, e) // a proxy's answer is not a problem document
+		e.Status = res.StatusCode
+		if s, perr := time.ParseDuration(res.Header.Get("Retry-After") + "s"); perr == nil {
+			e.RetryAfter = s
+		}
+		return e
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
+
+// Space is a space as SpaceMan lists it. Its goals and standing instructions
+// are for agents and may describe the operator's machines, so SpaceMate does
+// not even decode them.
+type Space struct {
+	ID          string    `json:"id"`
+	Slug        string    `json:"slug"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	State       string    `json:"state"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type list[T any] struct {
+	Items      []T    `json:"items"`
+	NextCursor string `json:"next_cursor"`
+}
+
+// Spaces lists the spaces the token sees.
+func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
+	var out list[Space]
+	err := c.do(ctx, http.MethodGet, "/spaces", nil, nil, nil, &out)
+	return out.Items, err
+}
+
+// Space returns one space.
+func (c *Client) Space(ctx context.Context, id string) (Space, error) {
+	var out Space
+	err := c.do(ctx, http.MethodGet, "/spaces/"+url.PathEscape(id), nil, nil, nil, &out)
+	return out, err
+}
+
+// InboxItem is an item of a space's inbox.
+type InboxItem struct {
+	ID            string    `json:"id"`
+	Title         string    `json:"title"`
+	Status        string    `json:"status"`
+	StatusReason  string    `json:"status_reason"`
+	LinkedKind    string    `json:"linked_kind"`
+	LinkedID      string    `json:"linked_id"`
+	CorrelationID string    `json:"correlation_id"`
+	ReceivedAt    time.Time `json:"received_at"`
+}
+
+// NewInboxItem is what CreateInboxItem sends.
+type NewInboxItem struct {
+	Title         string `json:"title"`
+	Body          string `json:"body"`
+	ContentType   string `json:"content_type"`
+	Urgency       string `json:"urgency"`
+	CorrelationID string `json:"correlation_id"`
+}
+
+// CreateInboxItem files an item. SpaceMan answers a repeated key of the same
+// token with the first item for 24 hours.
+func (c *Client) CreateInboxItem(ctx context.Context, space, key string, in NewInboxItem) (InboxItem, error) {
+	var out InboxItem
+	err := c.do(ctx, http.MethodPost, "/spaces/"+url.PathEscape(space)+"/inbox", nil, http.Header{"Idempotency-Key": {key}}, in, &out)
+	if err == nil && out.ID == "" {
+		err = errors.New("SpaceMan's answer names no inbox item")
+	}
+	return out, err
+}
+
+// InboxItem returns an item; a token with inbox:read_own sees its own only.
+func (c *Client) InboxItem(ctx context.Context, space, id string) (InboxItem, error) {
+	var out InboxItem
+	err := c.do(ctx, http.MethodGet, "/spaces/"+url.PathEscape(space)+"/inbox/"+url.PathEscape(id), nil, nil, nil, &out)
+	return out, err
+}
+
+// maxInboxPages bounds the search for an item: 50 pages of 200.
+const maxInboxPages = 50
+
+// ErrTooMany says that a search gave up before the end of the list.
+var ErrTooMany = errors.New("the inbox is too long to search completely")
+
+// FindInboxItem looks for the item with a correlation ID, newest first, back
+// to the time since. It returns nil when there certainly is none.
+func (c *Client) FindInboxItem(ctx context.Context, space, correlation string, since time.Time) (*InboxItem, error) {
+	q := url.Values{"limit": {"200"}}
+	for range maxInboxPages {
+		var out list[InboxItem]
+		if err := c.do(ctx, http.MethodGet, "/spaces/"+url.PathEscape(space)+"/inbox", q, nil, nil, &out); err != nil {
+			return nil, err
+		}
+		for _, it := range out.Items {
+			if it.CorrelationID == correlation {
+				return &it, nil
+			}
+			if !it.ReceivedAt.IsZero() && it.ReceivedAt.Before(since) {
+				return nil, nil
+			}
+		}
+		if out.NextCursor == "" {
+			return nil, nil
+		}
+		q.Set("cursor", out.NextCursor)
+	}
+	return nil, ErrTooMany
+}
+
+// Task is a task of a space's queue.
+type Task struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+}
+
+// Task returns a task; a token with queue:read_own sees those its own inbox
+// items are linked to.
+func (c *Client) Task(ctx context.Context, space, id string) (Task, error) {
+	var out Task
+	err := c.do(ctx, http.MethodGet, "/spaces/"+url.PathEscape(space)+"/tasks/"+url.PathEscape(id), nil, nil, nil, &out)
+	return out, err
+}
+
+// MemoryRoles lists the roles whose memory SpaceMan keeps for a space.
+func (c *Client) MemoryRoles(ctx context.Context, space string) ([]string, error) {
+	var out list[struct {
+		Role string `json:"role"`
+	}]
+	err := c.do(ctx, http.MethodGet, "/spaces/"+url.PathEscape(space)+"/memory", nil, nil, nil, &out)
+	roles := []string{}
+	for _, m := range out.Items {
+		roles = append(roles, m.Role)
+	}
+	return roles, err
+}
+
+// MemoryFiles lists the files of a role's memory.
+func (c *Client) MemoryFiles(ctx context.Context, space, role string) ([]string, error) {
+	var out list[string]
+	err := c.do(ctx, http.MethodGet, "/spaces/"+url.PathEscape(space)+"/memory/"+url.PathEscape(role)+"/files", nil, nil, nil, &out)
+	return out.Items, err
+}
+
+// MemoryFile returns a file of a role's memory. Agents wrote it: it is
+// untrusted content.
+func (c *Client) MemoryFile(ctx context.Context, space, role, path string) (string, error) {
+	var out struct {
+		Content string `json:"content"`
+	}
+	err := c.do(ctx, http.MethodGet, "/spaces/"+url.PathEscape(space)+"/memory/"+url.PathEscape(role)+"/file", url.Values{"path": {path}}, nil, nil, &out)
+	return out.Content, err
+}

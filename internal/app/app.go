@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -38,20 +39,22 @@ import (
 
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/link"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/drain"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/httpapi"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/mcpapi"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/modules"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/publish"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/scheduler"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/settings"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/setup"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/storage"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/terralink"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/webui"
+	"github.com/aurimasniekis/go-spacemate/internal/board"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/drain"
+	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/mcpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/modules"
+	"github.com/aurimasniekis/go-spacemate/internal/publish"
+	"github.com/aurimasniekis/go-spacemate/internal/scheduler"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/setup"
+	"github.com/aurimasniekis/go-spacemate/internal/spaces"
+	"github.com/aurimasniekis/go-spacemate/internal/storage"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/terralink"
+	"github.com/aurimasniekis/go-spacemate/internal/webui"
 )
 
 const (
@@ -67,7 +70,10 @@ type App struct {
 	Store *store.Store
 	Users *identity.Users
 	Setup *setup.Service
-	Jobs  *scheduler.Scheduler
+	// Spaces and Board are the product: who works where, and on what.
+	Spaces *spaces.Service
+	Board  *board.Service
+	Jobs   *scheduler.Scheduler
 	// Webhooks and Pulse are nil while their module is off.
 	Webhooks *publish.Webhooks
 	Pulse    *publish.Pulse
@@ -147,7 +153,10 @@ func masterKey(cfg config.Config, log *slog.Logger) (keyring.KeyWrapper, error) 
 }
 
 func (a *App) wire(ctx context.Context, o Options) error {
-	a.modules, a.features = []modules.Module{a.core()}, map[string]bool{}
+	// The roles are only read when somebody asks, after every module is known.
+	a.Spaces = spaces.New(a.Store, func() rbac.Policy { return identity.Policy(a.permissions()) }, a.log)
+	a.Board = board.New(a.Store, a.Spaces, a.log, a.URL)
+	a.modules, a.features = []modules.Module{a.core(), a.Spaces.Module(), a.Board.Module()}, map[string]bool{}
 	for _, m := range a.optional() {
 		if a.features[m.id] = m.on; m.on {
 			a.modules = append(a.modules, m.build())
@@ -307,14 +316,13 @@ func (a *App) routes(info buildinfo.Info) error {
 	httpapi.AddCore(ops, httpapi.Core{Info: info, Store: a.Store, Users: a.Users, Setup: a.Setup, Health: a.health,
 		Permissions: a.permissions(), Features: a.features})
 	httpapi.AddAuthDocs(ops, a.features["api_tokens"])
-	kinds := map[string]rbac.Permission{}
+	kinds, visible := map[string]rbac.Permission{}, map[string]func(context.Context, string) bool{}
 	for _, m := range a.modules {
 		if m.Operations != nil {
 			m.Operations(ops)
 		}
-		for kind, perm := range m.Kinds {
-			kinds[kind] = perm
-		}
+		maps.Copy(kinds, m.Kinds)
+		maps.Copy(visible, m.Visible)
 	}
 	api := http.NewServeMux()
 	a.API = ops.Mount(api, info.Version)
@@ -322,9 +330,16 @@ func (a *App) routes(info buildinfo.Info) error {
 		changefeed.WithFilter(func(ctx context.Context, c changefeed.Change) bool {
 			perm, known := kinds[c.Type]
 			p, ok := webapi.PrincipalFrom(ctx)
-			return known && ok && p.Can(perm)
+			see := visible[c.Type]
+			return known && ok && p.Can(perm) && (see == nil || see(ctx, c.ID))
 		}),
 		changefeed.WithGuard(a.streamGuard)))))
+	for _, m := range a.modules {
+		for _, r := range m.Routes {
+			method, path, _ := strings.Cut(r.Pattern, " ")
+			api.Handle(method+" "+httpapi.Prefix+path, r.Rule.Guard(drain.Streams(r.Handler)))
+		}
+	}
 	api.HandleFunc("/", notFound)
 	authed := a.authenticate(api)
 
@@ -400,6 +415,11 @@ func (a *App) terralinkHandler() (http.Handler, error) {
 				a.Pulse.Reconfigured()
 			case section == settings.Webhooks.Name() && a.Webhooks != nil:
 				a.Webhooks.Wake()
+			}
+			for _, m := range a.modules {
+				if f := m.Changed[section]; f != nil {
+					f()
+				}
 			}
 		})}
 	for _, m := range a.modules {

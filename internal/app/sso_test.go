@@ -9,9 +9,9 @@ import (
 	"github.com/aurimasniekis/go-x/auth/oidc/oidctest"
 	gxconfig "github.com/aurimasniekis/go-x/config"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/app"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/apptest"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/app"
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
 )
 
 func ssoServer(t *testing.T, idp *oidctest.IDP, change func(*config.OIDC)) *apptest.Server {

@@ -18,7 +18,7 @@ import (
 	"github.com/aurimasniekis/go-x/humakit"
 	"github.com/aurimasniekis/go-x/mcpserver"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
 )
 
 // Prefix is the path of the API.

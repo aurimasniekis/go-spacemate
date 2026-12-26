@@ -7,8 +7,8 @@ import (
 
 	"github.com/aurimasniekis/go-x/buildinfo"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/app"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/app"
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
 )
 
 func TestOpenAPIIsCurrent(t *testing.T) {

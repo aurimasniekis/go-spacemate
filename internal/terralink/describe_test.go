@@ -6,7 +6,7 @@ import (
 
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/schema"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
 )
 
 func TestDescribeAttributes(t *testing.T) {

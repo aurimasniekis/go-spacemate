@@ -10,8 +10,8 @@ import (
 	"github.com/aurimasniekis/go-x/buildinfo"
 	"github.com/aurimasniekis/go-x/metrics"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
 func (a *App) wireMetrics(info buildinfo.Info) error {

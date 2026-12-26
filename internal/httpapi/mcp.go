@@ -10,7 +10,7 @@ import (
 
 	"github.com/aurimasniekis/go-x/humakit"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
 )
 
 // MCPTool is an operation offered to MCP clients.

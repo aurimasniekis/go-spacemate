@@ -5,19 +5,27 @@ package modules
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/aurimasniekis/go-x/auth/rbac"
 	"github.com/aurimasniekis/go-x/health"
 
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/link"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/httpapi"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/publish"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/scheduler"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/settings"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/storage"
+	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/publish"
+	"github.com/aurimasniekis/go-spacemate/internal/scheduler"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/storage"
 )
+
+// Route is a plain handler below the API's prefix.
+type Route struct {
+	Pattern string // such as "GET /things/{id}/stream"
+	Rule    httpapi.Rule
+	Handler http.Handler
+}
 
 // Module is one feature. Every field but ID may be left out. Nothing of a
 // module that is off reaches the server: no route, job or permission.
@@ -35,6 +43,14 @@ type Module struct {
 	// Kinds maps the kinds of resources it changes to the permission needed
 	// to hear about changes on GET /changes.
 	Kinds map[string]rbac.Permission
+	// Visible narrows Kinds: whether the caller of ctx may hear about one
+	// resource, for kinds whose resources belong to somebody.
+	Visible map[string]func(ctx context.Context, id string) bool
+	// Routes are streams, which are not operations. The rule still guards
+	// them.
+	Routes []Route
+	// Changed runs after one of its settings sections changed, however.
+	Changed map[string]func()
 	// Settings are its sections, for TerraLink. Operations declares them for
 	// the API, with httpapi.AddSettings.
 	Settings []settings.Raw

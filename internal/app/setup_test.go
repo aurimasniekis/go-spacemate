@@ -9,8 +9,8 @@ import (
 
 	gxconfig "github.com/aurimasniekis/go-x/config"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/apptest"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
 )
 
 func noBootstrap(c *config.Config) { c.Bootstrap.Password = gxconfig.Secret{} }

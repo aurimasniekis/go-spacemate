@@ -1,21 +1,6 @@
-# Starter
+# SpaceMate
 
-A small self-hosted application.
-
-<!-- template:begin -->
-> This is the **Go-X Small SPA Template**. It runs as it is; `make init` turns a
-> copy of it into your product. The server is composed of
-> [go-x](https://github.com/aurimasniekis/go-x) packages and the interface of
-> [ts-x-ui](https://github.com/aurimasniekis/ts-x-ui).
->
-> ```sh
-> make init NAME=inventory MODULE=github.com/you/inventory TITLE="Inventory" \
->   DESCRIPTION="Knows where things are." EXAMPLE=0
-> make gen && make web build check
-> ```
->
-> `EXAMPLE=0` also removes the example module. The command deletes itself.
-<!-- template:end -->
+The human-facing companion to SpaceMan.
 
 One Go binary with the interface inside, and one SQLite file.
 
@@ -37,13 +22,13 @@ prints how to sign in. Everything is gone when you stop it.
 
 ```sh
 make web build
-./bin/starter serve
+./bin/spacemate serve
 ```
 
 Open <http://127.0.0.1:8090>. While there is no account, the log has a one-time
 token for the setup page. With Docker: `make docker`, then see `compose.yaml`.
 
-Everything is configured with `starter.yaml` or environment variables:
+Everything is configured with `spacemate.yaml` or environment variables:
 [docs/reference/environment.md](docs/reference/environment.md). Back up the data
 directory **with its master key**; without the key stored secrets are lost.
 `make backup` copies the database while the server runs.

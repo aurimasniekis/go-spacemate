@@ -10,9 +10,9 @@ import (
 
 func TestServiceWorkerAndManifestRevalidate(t *testing.T) {
 	fsys := fstest.MapFS{
-		"index.html":            {Data: []byte("<!doctype html><title>Starter</title>")},
+		"index.html":            {Data: []byte("<!doctype html><title>SpaceMate</title>")},
 		"sw.js":                 {Data: []byte("self.addEventListener('fetch', () => {})")},
-		"manifest.webmanifest":  {Data: []byte(`{"name":"Starter"}`)},
+		"manifest.webmanifest":  {Data: []byte(`{"name":"SpaceMate"}`)},
 		"assets/index-abc12.js": {Data: []byte("console.log(1)")},
 	}
 	h, err := handler(fsys)

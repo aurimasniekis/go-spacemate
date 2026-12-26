@@ -10,30 +10,23 @@ import (
 
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/link"
 
-	// example:begin
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/example"
-	// example:end
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/httpapi"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/modules"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/publish"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/scheduler"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/settings"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/storage"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/terralink"
-	"github.com/aurimasniekis/go-x-small-spa-template/migrations"
+	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/modules"
+	"github.com/aurimasniekis/go-spacemate/internal/publish"
+	"github.com/aurimasniekis/go-spacemate/internal/scheduler"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/storage"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/terralink"
+	"github.com/aurimasniekis/go-spacemate/migrations"
 )
 
 // moduleMigrations are the migration sets of modules that bring their own.
 // They run whether the module is on or not, so switching it on later finds
 // its tables.
 func moduleMigrations() []migrations.Set {
-	return []migrations.Set{
-		// example:begin
-		example.Migrations(),
-		// example:end
-	}
+	return []migrations.Set{}
 }
 
 // switchable is a module and whether the configuration turned it on.
@@ -59,9 +52,6 @@ func (a *App) optional() []switchable {
 		{"webhooks", f.Webhooks, a.webhooksModule},
 		{"terralink", f.TerraLink, a.terralinkModule},
 		{"metrics", f.Metrics, func() modules.Module { return modules.Module{ID: "metrics"} }}, // routes only, see routes
-		// example:begin
-		{"example", f.Example, func() modules.Module { return example.Module(a.Store, a.log) }},
-		// example:end
 	}
 }
 

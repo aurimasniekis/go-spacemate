@@ -9,8 +9,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/apptest"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
 )
 
 // bearer adds an API token to every request of an MCP client.

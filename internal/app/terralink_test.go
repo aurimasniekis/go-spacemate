@@ -7,34 +7,42 @@ import (
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/conformance"
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/linktest"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/apptest"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
 )
 
 func TestTerraLink(t *testing.T) {
 	s := apptest.New(t)
 	admin := s.Admin()
+	const up = "spc_01m9d27ymwed59kcc8p0yftcc"
+	var space, user struct{ ID string }
+	admin.Want(http.StatusCreated, "POST", "/api/v1/users", map[string]any{"username": "sarah", "roles": []string{"viewer"}, "password": apptest.AdminPassword}, &user)
+	admin.Want(http.StatusCreated, "POST", "/api/v1/spaces", map[string]any{"upstream_id": up + "a", "slug": "orbit", "name": "Orbit", "task_prefix": "ORB", "enabled": true, "participation": "members_only",
+		"allow_proposals": true, "inquiry_access": "board_only", "notifications": map[string]bool{"created": true, "question": true, "approved": true, "rejected": true, "delivered": true, "completed": true}}, &space)
 	fixtures := conformance.Fixtures{Resources: map[string]conformance.ResourceFixture{
 		"settings": {
 			Create: map[string]any{"section": "general", "values": `{"instance_name":"Terraform"}`},
 			Update: map[string]any{"section": "general", "values": `{"instance_name":"Terraform", "timezone":"Europe/Vilnius"}`},
 		},
+		"space": {
+			Create: map[string]any{"spaceman_space_id": up + "b", "slug": "foreman", "name": "Foreman", "task_prefix": "FOR"},
+			Update: map[string]any{"spaceman_space_id": up + "b", "slug": "foreman", "name": "Foreman", "task_prefix": "FOR", "inquiry_access": "documentation",
+				"knowledge": []any{map[string]any{"role": "control", "pattern": "README.md", "level": "project_summary"}}, "notify_on": []any{"question", "rejected"}},
+		},
+		"space_member": {
+			Create: map[string]any{"space_id": space.ID, "user_id": user.ID, "role": "viewer"},
+			Update: map[string]any{"space_id": space.ID, "user_id": user.ID, "role": "manager"},
+		},
+		"channel": {
+			Create: map[string]any{"platform": "slack", "installation": "T1", "channel_id": "C1"},
+			Update: map[string]any{"platform": "slack", "installation": "T1", "channel_id": "C1", "space_id": space.ID, "inquiry_access": "project_summary"},
+		},
 		"webhook": {
 			Create: map[string]any{"name": "Hook", "url": "https://hooks.example.com/a"},
 			Update: map[string]any{"name": "Hook", "url": "https://hooks.example.com/b", "event_types": []any{"user.*"}, "secret_version": 2},
 		},
-		// example:begin
-		"resource": {
-			Create: map[string]any{"name": "One"},
-			Update: map[string]any{"name": "Two", "description": "Changed", "tags": []any{"a", "b"}, "enabled": false},
-		},
-		// example:end
 	}}
-	token := admin.Token("terralink:manage", "settings:read", "settings:manage", "webhooks:read", "webhooks:manage",
-		// example:begin
-		"resources:read", "resources:write",
-		// example:end
-	)
+	token := admin.Token("terralink:manage", "settings:read", "settings:manage", "webhooks:read", "webhooks:manage", "spaces:manage")
 	rep := linktest.Conformance(t, s.Handler(), "", s.Link(), fixtures, map[string]string{"Authorization": "Bearer " + token})
 	passed := map[string]bool{}
 	for _, r := range rep.Results {

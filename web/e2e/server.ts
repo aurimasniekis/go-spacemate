@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
-const BIN = process.env.STARTER_BIN ?? path.resolve('../bin/starter')
+const BIN = process.env.SPACEMATE_BIN ?? path.resolve('../bin/spacemate')
 export const ADMIN = { username: 'admin', password: 'e2e-admin-password' }
 
 const running = new Set<ChildProcess>()
@@ -37,20 +37,20 @@ export async function startServer(name: string, { env = {}, keep = false, admin 
   const file = path.join(dir, 'server.log')
   const log = () => readFileSync(file, 'utf8')
   const fd = openSync(file, 'a')
-  const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('STARTER_')))
+  const own = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('SPACEMATE_')))
   const child = spawn(BIN, ['serve'], {
     cwd: dir,
     stdio: ['ignore', fd, fd],
     env: {
       ...own,
-      STARTER_HTTP_LISTEN: listen,
-      STARTER_HTTP_EXTERNAL_URL: url,
-      STARTER_DATA_DIR: path.join(dir, 'data'),
-      STARTER_FEATURES_MCP: 'true',
-      STARTER_FEATURES_PULSE: 'true',
-      STARTER_FEATURES_WEBHOOKS: 'true',
-      STARTER_FEATURES_TERRALINK: 'true',
-      ...(admin ? { STARTER_BOOTSTRAP_USERNAME: ADMIN.username, STARTER_BOOTSTRAP_PASSWORD: ADMIN.password } : {}),
+      SPACEMATE_HTTP_LISTEN: listen,
+      SPACEMATE_HTTP_EXTERNAL_URL: url,
+      SPACEMATE_DATA_DIR: path.join(dir, 'data'),
+      SPACEMATE_FEATURES_MCP: 'true',
+      SPACEMATE_FEATURES_PULSE: 'true',
+      SPACEMATE_FEATURES_WEBHOOKS: 'true',
+      SPACEMATE_FEATURES_TERRALINK: 'true',
+      ...(admin ? { SPACEMATE_BOOTSTRAP_USERNAME: ADMIN.username, SPACEMATE_BOOTSTRAP_PASSWORD: ADMIN.password } : {}),
       ...env,
     },
   })

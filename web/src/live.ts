@@ -8,7 +8,4 @@ export const affected: RealtimeProviderProps['affected'] = {
   user: [['users']],
   settings: [['settings'], ['features']],
   webhook: [['webhooks'], ['webhook-deliveries']],
-  // example:begin
-  resource: [['resources']],
-  // example:end
 }

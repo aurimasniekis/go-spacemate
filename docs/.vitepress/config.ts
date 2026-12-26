@@ -1,22 +1,12 @@
 import { defineConfig } from 'vitepress'
-// template:begin
-import { readdirSync, readFileSync } from 'node:fs'
 
-// Notes about how the template was made are for its repository, not the site.
-const docs = new URL('..', import.meta.url)
-const notes = readdirSync(docs).filter((f) => f.endsWith('.md') && readFileSync(new URL(f, docs), 'utf8').startsWith('<!-- template:' + 'file -->'))
-// template:end
-
-const repository = 'https://github.com/aurimasniekis/go-x-small-spa-template'
+const repository = 'https://github.com/aurimasniekis/go-spacemate'
 
 export default defineConfig({
-  title: 'Starter',
-  description: 'A small self-hosted application.',
+  title: 'SpaceMate',
+  description: 'The human-facing companion to SpaceMan.',
   // GitHub Pages serves a project below /<repository>/. The workflow says where.
   base: `${process.env.DOCS_BASE ?? ''}/`,
-  // template:begin
-  srcExclude: notes,
-  // template:end
   cleanUrls: true,
   lastUpdated: true,
   ignoreDeadLinks: 'localhostLinks',

@@ -1,4 +1,4 @@
-# Working on Starter
+# Working on SpaceMate
 
 For people and coding agents. Read [docs/architecture.md](docs/architecture.md)
 first.
@@ -14,12 +14,6 @@ first.
   in `docs/.vitepress/config.ts`.
 - No path of your machine in committed files: no `replace`, no `link:`.
 - Generated files (`*.gen.ts`, `api/`, `docs/reference/`) come from `make gen`.
-<!-- template:begin -->
-- `make init` depends on markers. Lines of the example are between
-  `example:begin` and `example:end`, or the file starts with `example:file`;
-  imports only the example needs are inside the markers too. After a change,
-  run init on a copy with `EXAMPLE=0` and build it.
-<!-- template:end -->
 
 Before you finish: `make gen check`, then `make web build e2e`. Look at the
 pictures in `web/test-results/pictures`.

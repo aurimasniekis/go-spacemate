@@ -2,7 +2,7 @@
 
 | Package | What it does |
 | ------- | ------------ |
-| `cmd/starter` | commands: serve, create-admin, backup, config, openapi, version |
+| `cmd/spacemate` | commands: serve, create-admin, backup, config, openapi, version |
 | `cmd/demo` | the server with demo data, for `make demo` |
 | `internal/app` | puts everything together; `modules.go` is the list of modules |
 | `internal/config` | configuration and names of the application |
@@ -25,10 +25,6 @@
 default because they talk to other systems. `GET /features` tells the interface.
 
 ## Adding a module
-
-<!-- example:begin -->
-`internal/example` is a complete one to copy.
-<!-- example:end -->
 
 1. Make `internal/<name>` with the types and a service. Change data inside
    `store` transactions and call `Record` with the kind, id and action.

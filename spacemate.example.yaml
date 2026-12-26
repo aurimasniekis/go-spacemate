@@ -15,7 +15,7 @@ http:
 data:
   # Directory of the database, the generated master key, snapshots and backups.
   dir: data
-  # SQLite file. Default: starter.db in the data directory.
+  # SQLite file. Default: spacemate.db in the data directory.
   database: ""
 
 secrets:
@@ -82,5 +82,3 @@ features:
   terralink: true
   # Prometheus metrics at /metrics.
   metrics: true
-  # The example module (resources).
-  example: true

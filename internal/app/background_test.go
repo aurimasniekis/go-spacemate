@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/apptest"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/scheduler"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/storage"
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/scheduler"
+	"github.com/aurimasniekis/go-spacemate/internal/storage"
 )
 
 func jobNamed(t *testing.T, c *apptest.Client, name string) scheduler.Status {

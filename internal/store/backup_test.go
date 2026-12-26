@@ -12,11 +12,11 @@ import (
 
 	"github.com/aurimasniekis/go-x/keyring"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
 func TestBackupBesideRunningStore(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "starter.db")
+	dbPath := filepath.Join(t.TempDir(), "spacemate.db")
 	kw, err := keyring.NewLocalWrapper(keyring.GenerateKEK())
 	if err != nil {
 		t.Fatal(err)
@@ -80,10 +80,10 @@ func TestBackupBesideRunningStore(t *testing.T) {
 	if len(entries) != 3 {
 		t.Fatalf("kept %d files, want 3: %v", len(entries), entries)
 	}
-	if want := "starter-20260102T030409Z.db"; entries[2].Name() != want || filepath.Base(last) != want {
+	if want := "spacemate-20260102T030409Z.db"; entries[2].Name() != want || filepath.Base(last) != want {
 		t.Errorf("newest = %s (returned %s), want %s", entries[2].Name(), last, want)
 	}
-	if entries[0].Name() != "starter-20260102T030407Z.db" {
+	if entries[0].Name() != "spacemate-20260102T030407Z.db" {
 		t.Errorf("oldest kept = %s", entries[0].Name())
 	}
 
@@ -106,7 +106,7 @@ func TestBackupBesideRunningStore(t *testing.T) {
 }
 
 func TestBackupPartialFiles(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "starter.db")
+	dbPath := filepath.Join(t.TempDir(), "spacemate.db")
 	kw, _ := keyring.NewLocalWrapper(keyring.GenerateKEK())
 	st, err := store.Open(t.Context(), dbPath, kw, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -114,8 +114,8 @@ func TestBackupPartialFiles(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	dir := t.TempDir()
-	stale := filepath.Join(dir, "starter-old.partial")
-	fresh := filepath.Join(dir, "starter-new.partial")
+	stale := filepath.Join(dir, "spacemate-old.partial")
+	fresh := filepath.Join(dir, "spacemate-new.partial")
 	for _, p := range []string{stale, fresh} {
 		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
@@ -141,7 +141,7 @@ func TestBackupPartialFiles(t *testing.T) {
 }
 
 func TestBackupPruneLeavesOtherFiles(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "starter.db")
+	dbPath := filepath.Join(t.TempDir(), "spacemate.db")
 	kw, _ := keyring.NewLocalWrapper(keyring.GenerateKEK())
 	st, err := store.Open(t.Context(), dbPath, kw, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -162,7 +162,7 @@ func TestBackupPruneLeavesOtherFiles(t *testing.T) {
 	if _, err := os.Stat(other); err != nil {
 		t.Error("pruning removed an unrelated file")
 	}
-	if m, _ := filepath.Glob(filepath.Join(dir, "starter-*.db")); len(m) != 1 {
+	if m, _ := filepath.Glob(filepath.Join(dir, "spacemate-*.db")); len(m) != 1 {
 		t.Errorf("kept %v, want one", m)
 	}
 	if _, err := store.Backup(t.Context(), dbPath, dir, 0, now); err == nil {

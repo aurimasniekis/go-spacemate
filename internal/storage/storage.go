@@ -16,7 +16,7 @@ import (
 	"github.com/aurimasniekis/go-x/health"
 	"github.com/aurimasniekis/go-x/sqlitedb"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
 // Amount is how much of something there is.

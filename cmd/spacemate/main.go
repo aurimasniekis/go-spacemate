@@ -1,4 +1,4 @@
-// Command starter is the server.
+// Command spacemate is the server.
 package main
 
 import (
@@ -22,10 +22,10 @@ import (
 	gxconfig "github.com/aurimasniekis/go-x/config"
 	"github.com/aurimasniekis/go-x/logger"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/app"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/app"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
 // defaultBackupsKept is how many copies the backup command keeps by default.

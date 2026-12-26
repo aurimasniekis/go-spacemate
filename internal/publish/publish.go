@@ -20,9 +20,9 @@ import (
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/settings"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/store"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
 // EventType documents one type of event.
@@ -36,7 +36,7 @@ type EventType struct {
 const testEvent = "webhook.test"
 
 // TypeOf is the CloudEvents type of an event name, such as
-// starter.user.created.v1.
+// spacemate.user.created.v1.
 func TypeOf(name string) string { return config.Name + "." + name + ".v1" }
 
 // Envelope is the body of a webhook delivery: the CloudEvents attributes

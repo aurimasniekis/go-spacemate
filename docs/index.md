@@ -1,8 +1,8 @@
 ---
 layout: home
 hero:
-  name: Starter
-  text: A small self-hosted application.
+  name: SpaceMate
+  text: The human-facing companion to SpaceMan.
   tagline: One binary, one SQLite file. Runs on your own machine.
   image:
     src: /logo.svg

@@ -7,7 +7,7 @@ import (
 
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/schema"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
 )
 
 func describeType(id string, docs schema.Docs, attributes map[string]*schema.Attribute) httpapi.TerraLinkType {

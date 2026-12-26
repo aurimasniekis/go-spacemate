@@ -25,20 +25,20 @@ ARG VERSION=dev
 ARG COMMIT=
 ARG DATE=
 ARG TARGETOS TARGETARCH
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/starter ./cmd/starter \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/spacemate ./cmd/spacemate \
  && mkdir /out/data
 
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/starter /usr/local/bin/starter
+COPY --from=build /out/spacemate /usr/local/bin/spacemate
 # An empty /data owned by the nonroot user: a new named volume copies this
 # ownership, so the server can write its database there.
 COPY --from=build --chown=65532:65532 /out/data /data
-COPY LICENSE /usr/share/doc/starter/
-ENV STARTER_HTTP_LISTEN=0.0.0.0:8090 \
-    STARTER_DATA_DIR=/data
+COPY LICENSE /usr/share/doc/spacemate/
+ENV SPACEMATE_HTTP_LISTEN=0.0.0.0:8090 \
+    SPACEMATE_DATA_DIR=/data
 VOLUME /data
 EXPOSE 8090
 USER nonroot:nonroot
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["/usr/local/bin/starter", "healthcheck"]
-ENTRYPOINT ["/usr/local/bin/starter"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["/usr/local/bin/spacemate", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/spacemate"]
 CMD ["serve"]

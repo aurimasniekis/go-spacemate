@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/apptest"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
 )
 
 // A module that is off has no routes and no permissions.

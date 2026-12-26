@@ -16,7 +16,7 @@ all gone when you stop it.
 
 ```sh
 make web build
-./bin/starter serve
+./bin/spacemate serve
 ```
 
 Open <http://127.0.0.1:8090>. While there is no account, the server logs a
@@ -26,11 +26,11 @@ With Docker, run `make docker` and start from `compose.yaml`.
 
 ## Configure it
 
-Use the file `starter.yaml` or environment variables. `./bin/starter config`
+Use the file `spacemate.yaml` or environment variables. `./bin/spacemate config`
 prints an example file, and all variables are in the
 [reference](reference/environment.md).
 
-Set `STARTER_HTTP_EXTERNAL_URL` to the address people open when the server is
+Set `SPACEMATE_HTTP_EXTERNAL_URL` to the address people open when the server is
 behind a reverse proxy.
 
 ## Back it up

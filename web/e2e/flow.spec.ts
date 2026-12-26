@@ -1,10 +1,6 @@
 import type { Server } from './server'
 import { ADMIN, expect, goodPage, picture, signIn, startServer, test as base } from './fixtures'
 
-// example:begin
-import { csrf } from './fixtures'
-// example:end
-
 // Each test makes what it needs, so they run side by side.
 const test = base
 test.describe.configure({ mode: 'parallel' })
@@ -45,85 +41,6 @@ test('the theme is kept, and applies before the page is drawn', async ({ page })
   await goodPage(page)
   await picture(page, 'preset-appearance')
 })
-
-// example:begin
-test('a resource is created, found, changed in one window and seen in another, and deleted', async ({ page, context }) => {
-  await signIn(page)
-  await page.goto('/resources')
-  await expect(page.getByRole('heading', { level: 1, name: 'Resources' })).toBeVisible()
-  for (const name of ['Alpha', 'Beta']) {
-    await page.getByRole('button', { name: 'New resource' }).first().click()
-    const dialog = page.getByRole('dialog')
-    await dialog.getByLabel('Name').fill(name)
-    await dialog.getByLabel('Description').fill(`About ${name}`)
-    await dialog.getByLabel('Tags').fill('home')
-    await dialog.getByLabel('Tags').press('Enter')
-    if (name === 'Alpha') {
-      await goodPage(page)
-      await picture(page, 'resource-dialog')
-    }
-    await dialog.getByRole('button', { name: 'Create' }).click()
-    await expect(dialog).toBeHidden()
-  }
-  await expect(page.getByRole('row', { name: /Alpha|Beta/ })).toHaveCount(2)
-  await goodPage(page)
-  await picture(page, 'resources')
-
-  await page.getByPlaceholder('Search resources').fill('bet')
-  await expect(page).toHaveURL(/q=bet/)
-  await expect(page.getByRole('row')).toHaveCount(2)
-  await page.reload()
-  await expect(page.getByRole('row')).toHaveCount(2)
-  await page.getByPlaceholder('Search resources').fill('')
-  await expect(page.getByRole('row', { name: /Alpha|Beta/ })).toHaveCount(2)
-
-  // The other window learns of the change by itself.
-  const other = await context.newPage()
-  await other.goto('/resources')
-  await other.getByText('Alpha', { exact: true }).click()
-  await expect(other.getByRole('heading', { level: 1, name: 'Alpha' })).toBeVisible()
-  await goodPage(other)
-  await picture(other, 'resource')
-  await page.getByRole('row', { name: /Alpha/ }).getByRole('button', { name: /Actions|More/ }).click()
-  await page.getByRole('menuitem', { name: 'Edit' }).click()
-  await page.getByRole('dialog').getByLabel('Name').fill('Gamma')
-  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
-  await expect(other.getByRole('heading', { level: 1, name: 'Gamma' })).toBeVisible()
-
-  // Leaving unsaved changes asks first.
-  await other.getByRole('button', { name: 'Edit' }).click()
-  await other.getByRole('dialog').getByLabel('Name').fill('Delta')
-  await other.goBack()
-  await other.getByRole('button', { name: 'Stay' }).click()
-  await expect(other.getByRole('dialog').getByLabel('Name')).toHaveValue('Delta')
-  await other.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
-
-  await other.getByRole('button', { name: 'Delete' }).click()
-  await other.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
-  await expect(other).toHaveURL(/\/resources$/)
-  await expect(page.getByRole('row', { name: /Gamma/ })).toHaveCount(0)
-})
-
-test('a change based on an old version is refused, and the form keeps what was typed', async ({ page, request }) => {
-  await signIn(page)
-  const made = await page.context().request.post('/api/v1/resources', { data: { name: 'Shared', description: '', tags: [], enabled: true }, headers: await csrf(page) })
-  expect(made.status(), await made.text()).toBe(201)
-  await page.goto('/resources')
-  await page.getByText('Shared', { exact: true }).click()
-  await page.getByRole('button', { name: 'Edit' }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Name').fill('Mine')
-  const id = page.url().split('/').pop()!
-  const api = page.context().request
-  const got = await api.get(`/api/v1/resources/${id}`)
-  const saved = await api.put(`/api/v1/resources/${id}`, { data: { name: 'Theirs', description: '', tags: [], enabled: true }, headers: { ...(await csrf(page)), 'If-Match': got.headers().etag! } })
-  expect(saved.status(), await saved.text()).toBe(200)
-  await dialog.getByRole('button', { name: 'Save' }).click()
-  await expect(dialog.getByRole('alert')).toBeVisible()
-  await expect(dialog.getByLabel('Name')).toHaveValue('Mine')
-  expect((await request.get('/api/v1/resources')).status()).toBe(401)
-})
-// example:end
 
 test('storage is cleaned up after a preview', async ({ page }) => {
   await signIn(page)

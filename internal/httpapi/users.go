@@ -9,7 +9,7 @@ import (
 	"github.com/aurimasniekis/go-x/auth/rbac"
 	"github.com/aurimasniekis/go-x/humakit"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/identity"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
 )
 
 // UserBody creates or changes a user.

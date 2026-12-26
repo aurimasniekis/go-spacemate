@@ -14,12 +14,6 @@
 
 ## Adding a page
 
-<!-- example:begin -->
-`src/resources` and `routes/_app.resources.*` are a complete slice to copy:
-list with search, filter, order and paging in the address, detail page, dialog
-with server errors, versions, live updates and permissions.
-<!-- example:end -->
-
 1. `routes/_app.<name>.tsx` with a component from `/layouts`.
 2. A line in `navigation.ts` with its `permission` and `feature`.
 3. Queries in `src/<name>/queries.ts`. Keys start with the collection.

@@ -2,7 +2,7 @@
 /dist/
 /data/
 /.data/
-/starter.yaml
+/spacemate.yaml
 /web/node_modules/
 /web/dist/
 /docs/node_modules/

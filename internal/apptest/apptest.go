@@ -23,8 +23,8 @@ import (
 	"github.com/aurimasniekis/go-x/auth/password"
 	"github.com/aurimasniekis/go-x/buildinfo"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/app"
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/app"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
 )
 
 // Admin credentials of every test server.

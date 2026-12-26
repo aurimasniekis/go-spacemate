@@ -39,9 +39,6 @@ func fill(ctx context.Context, url, origin, hooks string) error {
 		return admin.err // the others could not sign in
 	}
 	mara, tomas := s.signIn(ctx, "mara"), s.signIn(ctx, "tomas")
-	// example:begin
-	fillResources(mara)
-	// example:end
 
 	admin.token("Terraform", 365, "*:*")
 	admin.token("Status display", 30, "system:read")

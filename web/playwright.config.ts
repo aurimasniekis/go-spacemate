@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 
-// Every test file starts its own server from ../bin/starter; see e2e/server.ts.
+// Every test file starts its own server from ../bin/spacemate; see e2e/server.ts.
 export default defineConfig({
   testDir: 'e2e',
   workers: process.env.CI ? 2 : 4,

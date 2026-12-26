@@ -11,7 +11,7 @@ import (
 	"github.com/aurimasniekis/go-pulse/pkg/pulse"
 	"github.com/aurimasniekis/go-x/apperr"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
 )
 
 // GeneralValues are settings that fit nowhere else.
@@ -38,17 +38,26 @@ type RetentionValues struct {
 	AuditDays      int `json:"audit_days" minimum:"0" maximum:"36500" doc:"Audit events; 0: keep forever"`
 	MCPDays        int `json:"mcp_days" minimum:"0" maximum:"36500" doc:"The log of MCP tool calls; 0: keep forever"`
 	DeliveriesDays int `json:"deliveries_days" minimum:"0" maximum:"36500" doc:"Finished webhook deliveries and published events; 0: keep forever"`
+	// Tasks and approved revisions keep what they need themselves.
+	ConversationDays  int `json:"conversation_days" minimum:"0" maximum:"36500" doc:"Conversations nobody continued; 0: keep forever"`
+	ThreadContextDays int `json:"thread_context_days" minimum:"0" maximum:"36500" doc:"Messages of others that were read as context, and summaries; 0: keep forever"`
+	NotificationDays  int `json:"notification_days" minimum:"0" maximum:"36500" doc:"Notifications and messages that were sent; 0: keep forever"`
 }
 
 // Retention is the section of RetentionValues.
 //
 //nolint:gochecknoglobals // read-only definition
 var Retention = Define("retention", "Retention",
-	func() RetentionValues { return RetentionValues{AuditDays: 365, MCPDays: 30, DeliveriesDays: 30} },
+	func() RetentionValues {
+		return RetentionValues{AuditDays: 365, MCPDays: 30, DeliveriesDays: 30, ConversationDays: 90, ThreadContextDays: 30, NotificationDays: 90}
+	},
 	func(s *RetentionValues, v *apperr.Validation) {
 		v.Check(s.AuditDays >= 0, "audit_days", "must not be negative")
 		v.Check(s.MCPDays >= 0, "mcp_days", "must not be negative")
 		v.Check(s.DeliveriesDays >= 0, "deliveries_days", "must not be negative")
+		v.Check(s.ConversationDays >= 0, "conversation_days", "must not be negative")
+		v.Check(s.ThreadContextDays >= 0, "thread_context_days", "must not be negative")
+		v.Check(s.NotificationDays >= 0, "notification_days", "must not be negative")
 	}, nil)
 
 // MCPValues limit what MCP clients may do, below what their token may.

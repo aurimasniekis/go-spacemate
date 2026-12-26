@@ -6,7 +6,7 @@ import (
 
 	"github.com/aurimasniekis/go-x/auth/rbac"
 
-	"github.com/aurimasniekis/go-x-small-spa-template/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/config"
 )
 
 // Domain is the only RBAC domain: the server has no tenants.
@@ -29,6 +29,19 @@ var (
 	WebhooksRead    = rbac.Permission{Object: "webhooks", Action: "read"}
 	WebhooksManage  = rbac.Permission{Object: "webhooks", Action: "manage"}
 	TerraLinkManage = rbac.Permission{Object: "terralink", Action: "manage"}
+)
+
+// Permissions of the collaboration. They are the upper bound: what somebody
+// may do in one space also depends on their membership (internal/spaces).
+//
+//nolint:gochecknoglobals // read-only definitions
+var (
+	SpacesRead   = rbac.Permission{Object: "spaces", Action: "read"}
+	SpacesManage = rbac.Permission{Object: "spaces", Action: "manage"}
+	TasksRead    = rbac.Permission{Object: "tasks", Action: "read"}
+	TasksPropose = rbac.Permission{Object: "tasks", Action: "propose"}
+	TasksReview  = rbac.Permission{Object: "tasks", Action: "review"}
+	AssistantUse = rbac.Permission{Object: "assistant", Action: "use"}
 )
 
 // Roles, from weakest to strongest.
@@ -56,9 +69,9 @@ type Permission struct {
 
 //nolint:gochecknoglobals // read-only definitions
 var roles = []RoleInfo{
-	{ID: RoleViewer, Label: "Viewer", Description: "Sees the application's content."},
-	{ID: RoleEditor, Label: "Editor", Description: "Also changes the application's content."},
-	{ID: RoleAdmin, Label: "Administrator", Description: "Does everything, including users and settings."},
+	{ID: RoleViewer, Label: "Member", Description: "Takes part in the spaces they are a member of: proposes, comments and asks."},
+	{ID: RoleEditor, Label: "Reviewer", Description: "Also reviews and approves tasks in the spaces they manage."},
+	{ID: RoleAdmin, Label: "Administrator", Description: "Does everything in every space, including users and settings."},
 }
 
 // Roles describes every role, weakest first, with what it holds of perms.

@@ -1,20 +1,20 @@
 # docker compose up --build
-# Then open http://localhost:8090. Without STARTER_BOOTSTRAP_PASSWORD the setup
-# page asks for the one-time token from "docker compose logs starter".
+# Then open http://localhost:8090. Without SPACEMATE_BOOTSTRAP_PASSWORD the setup
+# page asks for the one-time token from "docker compose logs spacemate".
 services:
-  starter:
+  spacemate:
     build: .
     ports:
       - "127.0.0.1:8090:8090"
     environment:
       # The address browsers use. Behind a TLS proxy: its https:// origin, and
-      # its address in STARTER_HTTP_TRUSTED_PROXIES.
-      STARTER_HTTP_EXTERNAL_URL: ${STARTER_HTTP_EXTERNAL_URL:-http://localhost:8090}
-      STARTER_BOOTSTRAP_PASSWORD: ${STARTER_BOOTSTRAP_PASSWORD:-}
+      # its address in SPACEMATE_HTTP_TRUSTED_PROXIES.
+      SPACEMATE_HTTP_EXTERNAL_URL: ${SPACEMATE_HTTP_EXTERNAL_URL:-http://localhost:8090}
+      SPACEMATE_BOOTSTRAP_PASSWORD: ${SPACEMATE_BOOTSTRAP_PASSWORD:-}
       # In production keep the key that seals stored secrets outside the data
-      # volume: STARTER_SECRETS_MASTER_KEY or STARTER_SECRETS_MASTER_KEY_FILE.
+      # volume: SPACEMATE_SECRETS_MASTER_KEY or SPACEMATE_SECRETS_MASTER_KEY_FILE.
     volumes:
-      - starter-data:/data
+      - spacemate-data:/data
     read_only: true
     tmpfs:
       - /tmp
@@ -24,4 +24,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  starter-data:
+  spacemate-data:
