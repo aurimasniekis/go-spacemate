@@ -124,7 +124,7 @@ function ReviewQueue() {
                     </Text>
                   </div>
                   <Text size="title" asChild>
-                    <h2>{task.title}</h2>
+                    <h2 className="wrap-anywhere">{task.title}</h2>
                   </Text>
                 </div>
                 <TaskActions task={task} />

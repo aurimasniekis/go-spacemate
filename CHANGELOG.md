@@ -14,4 +14,5 @@ First version.
   settings pages no longer shifts them
 - MCP server, webhooks, Pulse events and Terraform resources
 - Demo with a pretended SpaceMan and Slack
-- A logo of its own, related to the SpaceMan logo
+- A logo of its own, related to the SpaceMan logo; sign-in and setup show it
+- Long words wrap in task titles and in "Done when" instead of running out of the page

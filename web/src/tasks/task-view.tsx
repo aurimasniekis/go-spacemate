@@ -114,7 +114,7 @@ export function TaskBody({ task, similar }: { task: TaskDetail; similar?: boolea
           <Text size="item" className="mb-2">
             Done when
           </Text>
-          <ul className="list-disc space-y-1 pl-5 text-secondary">
+          <ul className="list-disc space-y-1 pl-5 text-secondary wrap-anywhere">
             {task.acceptance_criteria.map((a, i) => (
               <li key={i}>{a}</li>
             ))}
