@@ -15,4 +15,8 @@ First version.
 - MCP server, webhooks, Pulse events and Terraform resources
 - Demo with a pretended SpaceMan and Slack
 - A logo of its own, related to the SpaceMan logo; sign-in and setup show it
-- Long words wrap in task titles and in "Done when" instead of running out of the page
+- Long words wrap in task titles, in "Done when" and in the dialogs about a task
+  instead of running out of the page
+- The interface uses ts-x-ui 0.3.0: every page has its scrollbar where
+  scrollbars take room, so centred pages do not jump sideways, and times are
+  shown in the time zone set under Settings, General
