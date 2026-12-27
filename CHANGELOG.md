@@ -12,3 +12,4 @@ First version.
 - Boards use the whole width of the window
 - MCP server, webhooks, Pulse events and Terraform resources
 - Demo with a pretended SpaceMan and Slack
+- A logo of its own, related to the SpaceMan logo
