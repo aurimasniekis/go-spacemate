@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aurimasniekis/go-spacemate/internal/app"
 	"github.com/aurimasniekis/go-spacemate/internal/apptest"
@@ -266,6 +267,53 @@ func TestNotifications(t *testing.T) {
 	w.sarah.Want(200, "GET", "/api/v1/notifications", nil, &list)
 	if !list.Items[0].Read {
 		t.Error("still unread")
+	}
+}
+
+// The time of a status reply and the date the assistant is told follow the time
+// zone of the general settings, UTC when none is set.
+func TestTimeZone(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	w.Work()
+	var task board.Task
+	w.sarah.Want(201, "POST", "/api/v1/spaces/orbit/tasks", map[string]any{"title": "Export", "description": "", "type": "feature", "priority": "normal"}, &task)
+	status := func() string {
+		th := w.answered(w.sarah, w.start(w.sarah, "status ORB-1").ID, 1)
+		return th.Messages[len(th.Messages)-1].Text
+	}
+	set := func(zone string) {
+		w.admin.Put(200, "/api/v1/settings/general", map[string]any{"instance_name": "Home", "timezone": zone}, nil)
+	}
+	const layout = "2 January 2006, 15:04 MST"
+	if got, want := status(), task.UpdatedAt.UTC().Format(layout); !strings.Contains(got, want) {
+		t.Errorf("without a time zone: want %q in %q", want, got)
+	}
+	set("Asia/Tokyo")
+	tokyo, err := time.LoadLocation("Asia/Tokyo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := status(), task.UpdatedAt.In(tokyo).Format(layout); !strings.HasSuffix(want, "JST") || !strings.Contains(got, want) {
+		t.Errorf("in Tokyo: want %q in %q", want, got)
+	}
+
+	// One of these two has another date than UTC, whatever the hour is.
+	zone := "Pacific/Pago_Pago"
+	if time.Now().UTC().Hour() >= 11 {
+		zone = "Pacific/Kiritimati"
+	}
+	there, err := time.LoadLocation(zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set(zone)
+	w.brain.Think(func(*apptest.Turn) string { return "Today." })
+	today := func() string { return "Today is " + time.Now().In(there).Format("Monday, 2 January 2006") + "." }
+	before := today()
+	w.answered(w.sarah, w.start(w.sarah, "which day is it?").ID, 1)
+	if sys := w.brain.Last().System; !strings.Contains(sys, before) && !strings.Contains(sys, today()) {
+		t.Errorf("in %s: want %q in %s", zone, before, sys)
 	}
 }
 

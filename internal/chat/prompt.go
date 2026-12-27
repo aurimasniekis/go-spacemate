@@ -41,10 +41,10 @@ How you propose:
 - When something essential is missing, ask one short question instead.
 - Then answer with the key of the proposal and one sentence on what you wrote. It waits for review.`
 
-func system(cfg settings.AssistantValues, p place, sess *session, in Incoming) string {
+func system(cfg settings.AssistantValues, p place, sess *session, in Incoming, now time.Time) string {
 	var b strings.Builder
 	b.WriteString(rules)
-	fmt.Fprintf(&b, "\n\nThe space is %q (%s). It cannot be changed in this conversation. Today is %s.", p.space.Name, p.space.Slug, time.Now().UTC().Format("Monday, 2 January 2006"))
+	fmt.Fprintf(&b, "\n\nThe space is %q (%s). It cannot be changed in this conversation. Today is %s.", p.space.Name, p.space.Slug, now.Format("Monday, 2 January 2006"))
 	switch p.access.Level {
 	case spaces.BoardOnly:
 		b.WriteString("\nYou may tell people about the task board only. For questions about the project itself, say that this place has no access to that.")

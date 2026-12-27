@@ -17,7 +17,7 @@ import (
 // GeneralValues are settings that fit nowhere else.
 type GeneralValues struct {
 	InstanceName string `json:"instance_name" maxLength:"100" doc:"Name of this installation, shown in the interface"`
-	Timezone     string `json:"timezone" doc:"IANA time zone the interface shows times in; empty: the browser's"`
+	Timezone     string `json:"timezone" doc:"IANA time zone the interface and chat replies use for times; empty: the browser's, and UTC in chat"`
 }
 
 // General is the section of GeneralValues.

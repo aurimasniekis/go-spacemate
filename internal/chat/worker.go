@@ -447,7 +447,7 @@ func (s *Service) converse(ctx context.Context, inv invocation, cfg settings.Ass
 	if note != "" {
 		sess.incomplete = note
 	}
-	a, err := s.think(ctx, cfg, Job{System: system(cfg, p, sess, inv.in), Prompt: prompt, Tools: sess.server(), OnText: func(d string) {
+	a, err := s.think(ctx, cfg, Job{System: system(cfg, p, sess, inv.in, time.Now().In(s.zone(ctx))), Prompt: prompt, Tools: sess.server(), OnText: func(d string) {
 		s.live.Publish(inv.conversation, Live{InvocationID: inv.id, Delta: d})
 	}})
 	a.CostUSD += spent.CostUSD

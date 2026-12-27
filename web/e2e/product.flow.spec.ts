@@ -104,6 +104,39 @@ test('nobody approves what changed meanwhile, and a token approves nothing', asy
   await script.dispose()
 })
 
+// The dialog over the page asks to sign in again. Once that is done, the
+// decision must not still say that it failed.
+for (const [button, field, send] of [
+  ['Reject', 'Why?', 'Reject'],
+  ['Approve and send', 'Note', 'Approve and send'],
+] as const) {
+  test(`"${button}" after the session ended says nothing failed once signed in again`, async ({ page, browser, server }) => {
+    const tomas = await another(browser, server, 'tomas')
+    const key = await propose(tomas, `Archive old lists, ${button}`)
+    await signIn(page, demo('mara'))
+    await page.goto(`/review?task=${key}`)
+    await page.getByRole('button', { name: button, exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: new RegExp(key) })
+    await dialog.getByLabel(field).fill('Not now.')
+    const submit = dialog.getByRole('button', { name: send, exact: true })
+    await expect(submit).toBeEnabled()
+    await page.context().clearCookies()
+    await submit.click()
+
+    const again = page.getByRole('dialog', { name: 'Your session has ended' })
+    await again.getByLabel('Username').fill('mara')
+    await again.getByLabel('Password', { exact: true }).fill(demo('mara').password)
+    await again.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(again).toBeHidden()
+    await expect(dialog.getByLabel(field)).toHaveValue('Not now.')
+    await expect(dialog.getByText(/That did not work|Nothing was sent/)).toHaveCount(0)
+
+    // Sending it again works.
+    await submit.click()
+    await expect(dialog).toBeHidden()
+  })
+}
+
 test('a question on the web is answered and becomes a proposal', async ({ page }) => {
   await signIn(page, demo('tomas'))
   await page.goto('/conversations?draft=true')

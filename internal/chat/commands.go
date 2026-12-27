@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/aurimasniekis/go-x/apperr"
 	"github.com/aurimasniekis/go-x/humakit"
 	"github.com/aurimasniekis/go-x/sqlitedb"
 
 	"github.com/aurimasniekis/go-spacemate/internal/board"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 )
 
@@ -112,7 +114,7 @@ func (s *Service) command(ctx context.Context, inv invocation, p place, who spac
 	case "status":
 		var t board.Task
 		if t, err = s.board.Get(ctx, p.scope, in.Args); err == nil {
-			text = s.statusText(t)
+			text = s.statusText(t, s.zone(ctx))
 		}
 	default:
 		return said("I do not know this command.\n\n%s", help), true
@@ -244,8 +246,22 @@ func stateWords(t board.Task) string {
 	return t.State
 }
 
-func (s *Service) statusText(t board.Task) string {
-	return fmt.Sprintf("[%s](%s) %s\nState: %s. Last change: %s.", t.Key, s.board.Link(t), t.Title, stateWords(t), t.UpdatedAt.UTC().Format("2 January 2006, 15:04 MST"))
+// zone is the time zone people are told times and dates in: the one of
+// Settings, General, and UTC when none is set.
+func (s *Service) zone(ctx context.Context) *time.Location {
+	g, err := settings.General.Get(ctx, s.st.Read())
+	if err == nil {
+		var loc *time.Location
+		if loc, err = time.LoadLocation(g.Timezone); err == nil { // "" is UTC
+			return loc
+		}
+	}
+	s.log.Warn("the time zone of the general settings could not be read, using UTC", "error", err)
+	return time.UTC
+}
+
+func (s *Service) statusText(t board.Task, zone *time.Location) string {
+	return fmt.Sprintf("[%s](%s) %s\nState: %s. Last change: %s.", t.Key, s.board.Link(t), t.Title, stateWords(t), t.UpdatedAt.In(zone).Format("2 January 2006, 15:04 MST"))
 }
 
 // fallback answers without the assistant: the tasks the message names, and
@@ -255,7 +271,7 @@ func (s *Service) fallback(ctx context.Context, p place, in Incoming, why string
 	b.WriteString(why)
 	for _, k := range keyRE.FindAllString(in.Message.Text, 3) {
 		if t, err := s.board.Get(ctx, p.scope, k); err == nil {
-			b.WriteString("\n\n" + s.statusText(t))
+			b.WriteString("\n\n" + s.statusText(t, s.zone(ctx)))
 		}
 	}
 	b.WriteString("\n\nThe task board works as always")
