@@ -97,7 +97,7 @@ export function TaskFacts({ task }: { task: TaskDetail }) {
 /** The task itself: what is wanted, how the delivery goes and what was said. */
 export function TaskBody({ task, similar }: { task: TaskDetail; similar?: boolean }) {
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       {task.state === 'needs_information' && task.mine && (
         <Notice tone="warning" icon title="The reviewer has a question">
           Answer it below. The task then goes back to the reviewer.
@@ -179,7 +179,7 @@ function Discussion({ task }: { task: TaskDetail }) {
   const send = useAppMutation({ mutationFn: () => api.post('/tasks/{id}/comments', { path: { id: task.id }, body: { body: text } }), success: 'Your comment was added.', invalidate: changed })
   const id = React.useId()
   return (
-    <section aria-labelledby={id} className="grid gap-4">
+    <section aria-labelledby={id} className="grid grid-cols-1 gap-4">
       <Text size="item" asChild>
         <h3 id={id}>Discussion and history</h3>
       </Text>

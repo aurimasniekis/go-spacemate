@@ -45,7 +45,7 @@ function ActivityPage() {
               title: (
                 <>
                   {a.author} <Text as="span" tone="secondary">{a.kind === 'activity' ? a.body : a.kind === 'question' ? 'asked about' : 'commented on'}</Text>{' '}
-                  <NavLink to={taskPath(a)} className="text-primary underline decoration-subtle underline-offset-4 hover:decoration-current">
+                  <NavLink to={taskPath(a)} className="wrap-anywhere text-primary underline decoration-subtle underline-offset-4 hover:decoration-current">
                     <span className="font-mono text-meta">{a.task_key}</span> {a.task_title}
                   </NavLink>
                 </>
