@@ -95,7 +95,7 @@ function ApproveDialog({ task: given, edit, onClose }: { task: Task; edit: boole
               </Text>
               {preview.data ? (
                 <>
-                  <Text size="item">{preview.data.title}</Text>
+                  <Text size="item" className="wrap-anywhere">{preview.data.title}</Text>
                   <Markdown source={preview.data.body} className="mt-2" />
                 </>
               ) : (
