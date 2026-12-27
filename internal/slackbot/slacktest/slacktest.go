@@ -44,6 +44,11 @@ type Post struct {
 	Method, Channel, User, Text, Thread, Broadcast string
 }
 
+type email struct {
+	address   string
+	confirmed bool
+}
+
 // Server is the stand-in.
 type Server struct {
 	srv  *httptest.Server
@@ -55,6 +60,7 @@ type Server struct {
 	channels map[string][]Msg
 	names    map[string]string
 	foreign  map[string]bool
+	emails   map[string]email
 	posts    []Post
 	calls    map[string]int
 	// PageSize is how many messages conversations.replies returns at once.
@@ -75,7 +81,7 @@ func New(tb testing.TB) *Server {
 
 // Start starts it for whoever closes it, such as the demo.
 func Start() *Server {
-	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, calls: map[string]int{}, PageSize: 200,
+	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, emails: map[string]email{}, calls: map[string]int{}, PageSize: 200,
 		fail: map[string]string{}, limit: map[string]int{}}
 	s.srv = httptest.NewServer(s)
 	return s
@@ -95,6 +101,13 @@ func (s *Server) Person(id, name string, foreign bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.names[id], s.foreign[id] = name, foreign
+}
+
+// Email sets the address of a user.
+func (s *Server) Email(id, address string, confirmed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.emails[id] = email{address, confirmed}
 }
 
 // Say adds a message to a channel without telling the bot.
@@ -301,7 +314,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.foreign[id] {
 			team = "T9999"
 		}
-		answer(map[string]any{"ok": true, "user": map[string]any{"id": id, "team_id": team, "name": name, "real_name": name, "profile": map[string]any{"display_name": name}, "is_stranger": s.foreign[id]}})
+		answer(map[string]any{"ok": true, "user": map[string]any{"id": id, "team_id": team, "name": name, "real_name": name, "profile": map[string]any{"display_name": name, "email": s.emails[id].address}, "is_email_confirmed": s.emails[id].confirmed, "is_stranger": s.foreign[id]}})
 	case "conversations.info":
 		answer(map[string]any{"ok": true, "channel": map[string]any{"id": f.Get("channel"), "name": "orbit-dev"}})
 	case "conversations.replies", "conversations.history":

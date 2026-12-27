@@ -25,6 +25,7 @@ connection, so it needs no public address.
 | `channels:history`, `groups:history` | reading the thread of a mention, in public and private channels |
 | `im:history` | direct messages |
 | `channels:read`, `groups:read`, `users:read` | names of channels and people |
+| `users:read.email` | [linking people by e-mail address](identity-linking.md); optional |
 | `chat:write` | answering |
 | `commands` | `/spacemate` and the shortcut |
 | `reactions:write` | the reaction that shows it is working; optional |

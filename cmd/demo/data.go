@@ -69,7 +69,7 @@ func fill(ctx context.Context, w *world, url, origin, hooks string) error {
 	ids := map[string]string{}
 	for _, p := range people[1:] {
 		var out struct{ ID string }
-		admin.post("/users", object{"username": p.username, "display_name": p.name, "roles": []string{p.role}, "disabled": p.disabled, "password": demoPassword}, &out)
+		admin.post("/users", object{"username": p.username, "display_name": p.name, "email": p.username + "@example.com", "roles": []string{p.role}, "disabled": p.disabled, "password": demoPassword}, &out)
 		ids[p.username] = out.ID
 	}
 	if admin.err != nil {

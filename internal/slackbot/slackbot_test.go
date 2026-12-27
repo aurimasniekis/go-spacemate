@@ -424,6 +424,53 @@ func TestDirectMessage(t *testing.T) {
 	w.admin.Want(200, "POST", "/api/v1/conversations/"+direct+"/inspect", map[string]string{"reason": "looking for a fault"}, nil)
 }
 
+// With the setting on, a confirmed address links; nothing less does, and what
+// somebody separated stays separate.
+func TestLinkByEmail(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	w.brain.Think(func(*apptest.Turn) string { return "Hello." })
+	n := 0
+	say := func(user, want string) {
+		t.Helper()
+		n++
+		w.slack.Message("D0"+user, "im", w.msg(n, user, "hi", 0))
+		if p := w.posts(n)[n-1]; !strings.Contains(p.Text, want) {
+			t.Fatalf("%s got %q, not %q", user, p.Text, want)
+		}
+	}
+	const unknown = "do not know who you are"
+	users := map[string]string{}
+	for id, name := range map[string]string{sarah: "sarah", max: "max", guest: "gina"} {
+		var u struct{ ID, Email string }
+		w.admin.Want(201, "POST", "/api/v1/users", map[string]any{"username": name, "email": " " + strings.ToUpper(name) + "@example.com", "roles": []string{"viewer"}}, &u)
+		if u.Email != name+"@example.com" {
+			t.Errorf("stored %q", u.Email)
+		}
+		w.admin.Want(204, "PUT", "/api/v1/spaces/"+w.orbit.ID+"/members/"+u.ID, map[string]string{"role": "contributor"}, nil)
+		users[id] = u.ID
+		w.slack.Email(id, name+"@Example.com", id != max)
+	}
+	say(sarah, unknown) // it is off at first
+
+	w.admin.Put(200, "/api/v1/settings/slack", map[string]any{"enabled": true, "match_email": true}, nil)
+	apptest.Eventually(t, "the new connection", func() bool {
+		return slices.Contains(w.Slack.Status().Missing, "users:read.email") && w.Slack.Status().State == "connected" && w.slack.Connected()
+	})
+	say(sarah, "Hello.")
+	say(max, unknown)   // not confirmed
+	say(guest, unknown) // of another organization
+
+	var list struct{ Items []spaces.Identity }
+	w.admin.Want(200, "GET", "/api/v1/chat-accounts", nil, &list)
+	i := slices.IndexFunc(list.Items, func(i spaces.Identity) bool { return i.ExternalID == sarah })
+	if i < 0 || list.Items[i].UserID != users[sarah] {
+		t.Fatalf("not linked: %+v", list.Items)
+	}
+	w.admin.Want(204, "DELETE", "/api/v1/chat-accounts/"+list.Items[i].ID+"/link", nil, nil)
+	say(sarah, unknown)
+}
+
 func TestCommandsAndShortcut(t *testing.T) {
 	t.Parallel()
 	w := setup(t)

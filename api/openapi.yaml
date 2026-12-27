@@ -1824,6 +1824,10 @@ components:
         display_name:
           maxLength: 200
           type: string
+        email:
+          description: Slack accounts with this address belong to the user, if the Slack settings say so. Leave out to keep it; empty removes it.
+          maxLength: 254
+          type: string
         password:
           description: Sets a new password. Leave out to keep it, or for an account that signs in with SSO only.
           type: string
@@ -1938,6 +1942,8 @@ components:
           type: boolean
         display_name:
           type: string
+        email:
+          type: string
         has_password:
           type: boolean
         id:
@@ -1959,6 +1965,7 @@ components:
         - id
         - username
         - display_name
+        - email
         - roles
         - disabled
         - has_password
@@ -2806,6 +2813,9 @@ components:
           type: boolean
         has_bot_token:
           readOnly: true
+          type: boolean
+        match_email:
+          description: Link people to the account with the e-mail address Slack has confirmed for them, without a code. Needs the scope users:read.email.
           type: boolean
       required:
         - enabled

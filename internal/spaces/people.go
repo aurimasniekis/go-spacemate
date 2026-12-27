@@ -17,6 +17,7 @@ import (
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
 
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
@@ -134,6 +135,9 @@ type Person struct {
 	Bot          bool   `json:"is_bot"`
 	// Foreign is somebody of another organization, as in Slack Connect.
 	Foreign bool `json:"is_foreign"`
+	// Email is an address the platform vouches for, and only set when it may
+	// link the person to an account. It is not stored.
+	Email string `json:"-"`
 }
 
 // Identity is a known person, and the account they proved to be theirs.
@@ -172,8 +176,36 @@ func (s *Service) Meet(ctx context.Context, tx *sqlitedb.Tx, p Person) (Identity
 		id, p.Platform, p.Installation, p.ExternalID, p.Name, p.Bot, p.Foreign, tx.NowMillis(), tx.NowMillis()); err != nil {
 		return Identity{}, err
 	}
-	return scanIdentity(tx.QueryRowContext(ctx, `SELECT `+identityColumns+` WHERE i.platform = ? AND i.installation = ? AND i.external_id = ?`,
+	i, err := scanIdentity(tx.QueryRowContext(ctx, `SELECT `+identityColumns+` WHERE i.platform = ? AND i.installation = ? AND i.external_id = ?`,
 		p.Platform, p.Installation, p.ExternalID).Scan)
+	if err != nil || p.Email == "" || p.Bot || p.Foreign || i.UserID != "" {
+		return i, err
+	}
+	return s.match(ctx, tx, i, identity.NormalizeEmail(p.Email))
+}
+
+// match links an identity to the account with its address, unless somebody
+// separated the two.
+func (s *Service) match(ctx context.Context, tx *sqlitedb.Tx, i Identity, email string) (Identity, error) {
+	var userID string
+	err := tx.QueryRowContext(ctx, `SELECT u.id FROM users u JOIN external_identities i ON i.id = ? WHERE u.email = ? AND u.disabled = 0 AND i.separated = 0`, i.ID, email).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return i, nil
+	}
+	if err != nil {
+		return i, err
+	}
+	if err := s.link(ctx, tx, i, userID, "email"); err != nil {
+		return i, err
+	}
+	return s.Identity(ctx, tx, i.ID)
+}
+
+func (s *Service) link(ctx context.Context, tx *sqlitedb.Tx, i Identity, userID, by string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE external_identities SET user_id = ?, linked_at = ?, separated = 0 WHERE id = ?`, userID, tx.NowMillis(), i.ID); err != nil {
+		return err
+	}
+	return s.st.Record(ctx, tx, store.Change{Kind: "identity", Action: "link", ID: i.ID, Name: i.Name, Details: map[string]any{"user_id": userID, "platform": i.Platform, "by": by}})
 }
 
 // Identity returns a known person.
@@ -236,17 +268,14 @@ func (s *Service) Link(ctx context.Context, tx *sqlitedb.Tx, i Identity, code st
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE external_identities SET user_id = ?, linked_at = ? WHERE id = ?`, userID, tx.NowMillis(), i.ID); err != nil {
-		return err
-	}
-	return s.st.Record(ctx, tx, store.Change{Kind: "identity", Action: "link", ID: i.ID, Name: i.Name, Details: map[string]any{"user_id": userID, "platform": i.Platform}})
+	return s.link(ctx, tx, i, userID, "code")
 }
 
 // Unlink separates an identity from its account; userID limits it to the
-// account's own.
+// account's own. Only a code links it again.
 func (s *Service) Unlink(ctx context.Context, id, userID string) error {
 	return s.st.Tx(ctx, "identity.unlink", func(tx *sqlitedb.Tx) error {
-		ok, err := store.Changed(ctx, tx, `UPDATE external_identities SET user_id = NULL, linked_at = NULL WHERE id = ?1 AND user_id IS NOT NULL AND (?2 = '' OR user_id = ?2)`, id, userID)
+		ok, err := store.Changed(ctx, tx, `UPDATE external_identities SET user_id = NULL, linked_at = NULL, separated = 1 WHERE id = ?1 AND user_id IS NOT NULL AND (?2 = '' OR user_id = ?2)`, id, userID)
 		if err != nil {
 			return err
 		}

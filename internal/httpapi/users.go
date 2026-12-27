@@ -16,13 +16,14 @@ import (
 type UserBody struct {
 	Username    string      `json:"username" maxLength:"64"`
 	DisplayName string      `json:"display_name,omitempty" maxLength:"200"`
+	Email       *string     `json:"email,omitempty" maxLength:"254" doc:"Slack accounts with this address belong to the user, if the Slack settings say so. Leave out to keep it; empty removes it."`
 	Roles       []rbac.Role `json:"roles" doc:"Role IDs, as GET /access lists them"`
 	Disabled    bool        `json:"disabled,omitempty"`
 	Password    string      `json:"password,omitempty" writeOnly:"true" doc:"Sets a new password. Leave out to keep it, or for an account that signs in with SSO only."`
 }
 
 func (b UserBody) input() identity.UserInput {
-	return identity.UserInput{Username: b.Username, DisplayName: b.DisplayName, Roles: b.Roles, Disabled: b.Disabled, Password: b.Password}
+	return identity.UserInput{Username: b.Username, DisplayName: b.DisplayName, Email: b.Email, Roles: b.Roles, Disabled: b.Disabled, Password: b.Password}
 }
 
 // AddUsers declares account administration.

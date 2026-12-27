@@ -80,6 +80,15 @@ func (st *Store) CreateFederated(ctx context.Context, c oidc.Claims) (webapi.Use
 			name = "sso-" + strings.ToLower(ulid.New().String())
 		}
 		u := User{Username: name, DisplayName: c.Name, Roles: []rbac.Role{st.JITRole}}
+		if email := NormalizeEmail(c.Email); c.EmailVerified && ValidEmail(email) == nil {
+			// A second account must not take the address of the first.
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE email = ?`, email).Scan(&taken); err != nil {
+				return err
+			}
+			if taken == 0 {
+				u.Email = email
+			}
+		}
 		if err := insertUser(ctx, tx, &u, ""); err != nil {
 			return err
 		}

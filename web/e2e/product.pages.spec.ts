@@ -36,6 +36,24 @@ for (const part of [0, 1, 2])
     }
   })
 
+test('a board uses the whole screen', async ({ page, isMobile }, info) => {
+  test.skip(isMobile, 'a phone shows one column at a time')
+  await page.setViewportSize({ width: 1920, height: 1000 })
+  await signIn(page, demo('admin'))
+  await page.goto('/spaces/orbit')
+  const board = page.getByRole('region', { name: 'Tasks' })
+  await expect(board).toBeVisible()
+  expect(await board.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+  expect(await board.evaluate((e) => window.innerWidth - e.getBoundingClientRect().right)).toBeLessThan(80)
+  await picture(page, `product-${info.project.name}-board-wide`)
+  // At the size of a laptop, too.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  expect(await board.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+  // Nothing hangs out of a column.
+  expect(await board.locator('section').evaluateAll((l) => l.filter((e) => [...e.querySelectorAll('*:not(.sr-only)')].some((c) => c.getBoundingClientRect().right > e.getBoundingClientRect().right + 1)).length)).toBe(0)
+  await picture(page, `product-${info.project.name}-board-laptop`)
+})
+
 test('a thread, a channel and the settings of a space', async ({ page }, info) => {
   await signIn(page, demo('admin'))
   await page.goto('/conversations')

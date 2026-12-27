@@ -47,6 +47,9 @@ const (
 //nolint:gochecknoglobals // read-only
 var Scopes = []string{"app_mentions:read", "channels:history", "groups:history", "im:history", "channels:read", "groups:read", "users:read", "chat:write", "commands", "reactions:write"}
 
+// EmailScope is only needed to link people by their e-mail address.
+const EmailScope = "users:read.email"
+
 // Bot is the adapter.
 type Bot struct {
 	*chat.Connection
@@ -63,10 +66,12 @@ type Bot struct {
 type connected struct {
 	api                               *slack.Client
 	team, enterprise, user, bot, base string
+	emails                            bool // link people by their address
 }
 
 type person struct {
 	name    string
+	email   string // confirmed, and only when people are linked by it
 	foreign bool
 	at      time.Time
 }
@@ -123,11 +128,11 @@ func (b *Bot) connect(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("sign in to Slack: %w", err)
 	}
-	c := &connected{api: api, team: who.TeamID, enterprise: who.EnterpriseID, user: who.UserID, bot: who.BotID, base: strings.TrimRight(who.URL, "/")}
+	c := &connected{api: api, team: who.TeamID, enterprise: who.EnterpriseID, user: who.UserID, bot: who.BotID, base: strings.TrimRight(who.URL, "/"), emails: cfg.MatchEmail}
 	b.mu.Lock()
 	b.conn = c
 	b.mu.Unlock()
-	st := chat.ConnectionStatus{State: chat.Connected, Name: "@" + who.User + " in " + who.Team, Installation: who.TeamID, Missing: missing(who.Header.Get("X-OAuth-Scopes"))}
+	st := chat.ConnectionStatus{State: chat.Connected, Name: "@" + who.User + " in " + who.Team, Installation: who.TeamID, Missing: missing(who.Header.Get("X-OAuth-Scopes"), cfg.MatchEmail)}
 
 	sock := socketmode.New(api)
 	ctx, cancel := context.WithCancel(ctx)
@@ -144,13 +149,17 @@ func (b *Bot) connect(ctx context.Context) error {
 	}
 }
 
-func missing(granted string) []string {
+func missing(granted string, emails bool) []string {
 	out := []string{}
 	if granted == "" {
 		return out // Slack did not say
 	}
 	have := strings.Split(strings.ReplaceAll(granted, " ", ""), ",")
-	for _, s := range Scopes {
+	need := Scopes
+	if emails {
+		need = append(slices.Clone(need), EmailScope)
+	}
+	for _, s := range need {
 		if !slices.Contains(have, s) {
 			out = append(out, s)
 		}
@@ -229,7 +238,7 @@ func (b *Bot) direct(ctx context.Context, c *connected, e *slackevents.MessageEv
 func (b *Bot) request(ctx context.Context, c *connected, channel, ts, thread, user, team, text, attached string, private bool) error {
 	p := b.person(ctx, c, user, team)
 	in := chat.Incoming{Key: "slack:" + c.team + ":" + channel + ":" + ts, Platform: chat.Slack, Installation: c.team, ChannelID: channel, ThreadID: thread, Private: private,
-		Person:  spaces.Person{Platform: chat.Slack, Installation: c.team, ExternalID: user, Name: p.name, Foreign: p.foreign},
+		Person:  spaces.Person{Platform: chat.Slack, Installation: c.team, ExternalID: user, Name: p.name, Foreign: p.foreign, Email: p.email},
 		Message: chat.Message{ID: ts, AuthorID: user, AuthorName: p.name, Kind: chat.Human, Text: b.read(ctx, c, strings.TrimSpace(strings.ReplaceAll(text, "<@"+c.user+">", ""))) + attached, At: when(ts)},
 		To:      chat.Destination{Installation: c.team, ChannelID: channel, ThreadID: thread, MentionID: user, MentionName: p.name, Private: private}}
 	in.URL = c.link(channel, ts, thread)
@@ -292,7 +301,7 @@ func (b *Bot) shortcut(ctx context.Context, c *connected, d slack.InteractionCal
 func (b *Bot) alone(c *connected, id, channel, user string, p person) chat.Incoming {
 	private := strings.HasPrefix(channel, "D")
 	in := chat.Incoming{Key: "slack:" + c.team + ":" + id, Platform: chat.Slack, Installation: c.team, ChannelID: channel, ThreadID: id, Private: private,
-		Person:  spaces.Person{Platform: chat.Slack, Installation: c.team, ExternalID: user, Name: p.name, Foreign: p.foreign},
+		Person:  spaces.Person{Platform: chat.Slack, Installation: c.team, ExternalID: user, Name: p.name, Foreign: p.foreign, Email: p.email},
 		Message: chat.Message{ID: id, AuthorID: user, AuthorName: p.name, Kind: chat.Human, At: time.Now().UTC()},
 		To:      chat.Destination{Installation: c.team, ChannelID: channel, MentionID: user, MentionName: p.name, Ephemeral: true}}
 	if private { // it may be a conversation of two other people
@@ -347,6 +356,9 @@ func (b *Bot) person(ctx context.Context, c *connected, id, team string) person 
 		return person{name: id, foreign: team == "" || team != c.team}
 	}
 	p = person{name: u.Profile.DisplayName, at: time.Now(), foreign: u.IsStranger || u.TeamID != c.team && (c.enterprise == "" || u.Enterprise.EnterpriseID != c.enterprise)}
+	if c.emails && u.IsEmailConfirmed && !u.IsBot && !p.foreign {
+		p.email = u.Profile.Email
+	}
 	for _, n := range []string{u.RealName, u.Name, id} {
 		if p.name == "" {
 			p.name = n

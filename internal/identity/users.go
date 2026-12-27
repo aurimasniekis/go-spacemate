@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/mail"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,6 +27,7 @@ type User struct {
 	ID               string      `json:"id"`
 	Username         string      `json:"username"`
 	DisplayName      string      `json:"display_name"`
+	Email            string      `json:"email"`
 	Roles            []rbac.Role `json:"roles"`
 	Disabled         bool        `json:"disabled"`
 	HasPassword      bool        `json:"has_password"`
@@ -47,6 +49,17 @@ func ValidUsername(s string) error {
 	return nil
 }
 
+// NormalizeEmail returns the stored form of an e-mail address.
+func NormalizeEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+// ValidEmail checks a normalized address: a bare one, without a name.
+func ValidEmail(s string) error {
+	if a, err := mail.ParseAddress(s); err != nil || a.Address != s || len(s) > 254 {
+		return errors.New("must be an e-mail address, such as name@example.com")
+	}
+	return nil
+}
+
 // Users manages accounts. Sign-in itself is go-x auth/webapi.
 type Users struct {
 	store    *Store
@@ -61,14 +74,14 @@ func NewUsers(st *Store, h *password.Hasher, s *session.Manager, t *token.Manage
 	return &Users{store: st, hasher: h, sessions: s, tokens: t, engine: e}
 }
 
-const userColumns = `u.id, u.username, u.display_name, u.disabled, u.password_hash <> '', u.totp_enabled, u.created_at, u.updated_at,
+const userColumns = `u.id, u.username, u.display_name, u.email, u.disabled, u.password_hash <> '', u.totp_enabled, u.created_at, u.updated_at,
 	coalesce((SELECT group_concat(role, ',' ORDER BY role) FROM user_roles WHERE user_id = u.id), '')`
 
 func scanUser(scan func(...any) error) (User, error) {
 	var u User
 	var roles string
 	var created, updated int64
-	if err := scan(&u.ID, &u.Username, &u.DisplayName, &u.Disabled, &u.HasPassword, &u.TwoFactorEnabled, &created, &updated, &roles); err != nil {
+	if err := scan(&u.ID, &u.Username, &u.DisplayName, &u.Email, &u.Disabled, &u.HasPassword, &u.TwoFactorEnabled, &created, &updated, &roles); err != nil {
 		return u, err
 	}
 	u.CreatedAt, u.UpdatedAt, u.Roles = sqlitedb.FromMillis(created), sqlitedb.FromMillis(updated), []rbac.Role{}
@@ -116,8 +129,10 @@ func anyUser(ctx context.Context, q querier) (bool, error) {
 type UserInput struct {
 	Username    string
 	DisplayName string
-	Roles       []rbac.Role
-	Disabled    bool
+	// Email is nil to keep the stored one, and empty to remove it.
+	Email    *string
+	Roles    []rbac.Role
+	Disabled bool
 	// Password is set when not empty. Accounts without one sign in with SSO.
 	Password string
 }
@@ -129,6 +144,14 @@ func (s *Users) check(ctx context.Context, in *UserInput) (hash string, err erro
 		v.Add("username", "%s", err.Error())
 	}
 	v.Check(len(in.DisplayName) <= 200, "display_name", "must be at most 200 bytes")
+	if in.Email != nil {
+		email := NormalizeEmail(*in.Email)
+		if in.Email = &email; email != "" {
+			if err := ValidEmail(email); err != nil {
+				v.Add("email", "%s", err.Error())
+			}
+		}
+	}
 	slices.Sort(in.Roles)
 	in.Roles = slices.Compact(in.Roles)
 	for _, r := range in.Roles {
@@ -147,15 +170,31 @@ func (s *Users) check(ctx context.Context, in *UserInput) (hash string, err erro
 	return hash, v.Err()
 }
 
+// freeEmail fails when an account other than id has the address.
+func freeEmail(ctx context.Context, tx *sqlitedb.Tx, id, email string) error {
+	if email == "" {
+		return nil
+	}
+	var n int
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE email = ? AND id <> ?`, email, id).Scan(&n)
+	if err == nil && n > 0 {
+		return apperr.New(apperr.CodeAlreadyExists, "another user has this e-mail address")
+	}
+	return err
+}
+
 func insertUser(ctx context.Context, tx *sqlitedb.Tx, u *User, hash string) error {
 	id, err := ulid.NewPrefixed("usr")
 	if err != nil {
 		return err
 	}
+	if err := freeEmail(ctx, tx, id, u.Email); err != nil {
+		return err
+	}
 	now := tx.NowMillis()
 	u.ID = id
-	if _, err := tx.ExecContext(ctx, `INSERT INTO users (id, username, display_name, password_hash, disabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, id, u.Username, u.DisplayName, hash, u.Disabled, now, now); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO users (id, username, display_name, email, password_hash, disabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, u.Username, u.DisplayName, u.Email, hash, u.Disabled, now, now); err != nil {
 		if sqlitedb.IsConstraint(err) {
 			return apperr.New(apperr.CodeAlreadyExists, "a user named %q exists", u.Username)
 		}
@@ -232,6 +271,9 @@ func (s *Users) create(ctx context.Context, in UserInput, allowed func(*sqlitedb
 			}
 		}
 		n := User{Username: in.Username, DisplayName: in.DisplayName, Roles: in.Roles, Disabled: in.Disabled}
+		if in.Email != nil {
+			n.Email = *in.Email
+		}
 		if err := insertUser(ctx, tx, &n, hash); err != nil {
 			return err
 		}
@@ -262,9 +304,16 @@ func (s *Users) Update(ctx context.Context, id string, in UserInput, match func(
 		if err := match(cur); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET username = ?, display_name = ?, disabled = ?, updated_at = ?,
+		email := cur.Email
+		if in.Email != nil {
+			email = *in.Email
+		}
+		if err := freeEmail(ctx, tx, id, email); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET username = ?, display_name = ?, email = ?, disabled = ?, updated_at = ?,
 			password_hash = CASE WHEN ? <> '' THEN ? ELSE password_hash END WHERE id = ?`,
-			in.Username, in.DisplayName, in.Disabled, tx.NowMillis(), hash, hash, id); err != nil {
+			in.Username, in.DisplayName, email, in.Disabled, tx.NowMillis(), hash, hash, id); err != nil {
 			if sqlitedb.IsConstraint(err) {
 				return apperr.New(apperr.CodeAlreadyExists, "a user named %q exists", in.Username)
 			}
@@ -285,7 +334,7 @@ func (s *Users) Update(ctx context.Context, id string, in UserInput, match func(
 			return err
 		}
 		return s.record(ctx, tx, "update", u, map[string]any{
-			"roles": u.Roles, "disabled": u.Disabled, "password_changed": hash != "",
+			"roles": u.Roles, "disabled": u.Disabled, "password_changed": hash != "", "email_changed": email != cur.Email,
 		})
 	})
 	if err != nil {

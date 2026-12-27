@@ -16,7 +16,7 @@ func TestManifest(t *testing.T) {
 	_, scopes, _ := strings.Cut(string(b), "    bot:\n")
 	scopes, _, _ = strings.Cut(scopes, "settings:")
 	got := strings.Fields(strings.ReplaceAll(scopes, "- ", ""))
-	want := slices.Sorted(slices.Values(Scopes))
+	want := slices.Sorted(slices.Values(append(slices.Clone(Scopes), EmailScope)))
 	if !slices.Equal(got, want) {
 		t.Errorf("the manifest has %v, the bot needs %v", got, want)
 	}

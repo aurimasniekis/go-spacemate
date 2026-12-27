@@ -17,6 +17,15 @@ function SlackPage() {
       <SettingsSection title="Connection">
         <SectionForm settings={settings} noun="The Slack connection" secrets={['app_token', 'bot_token']} invalidate={[['connections']]}>
           <SettingsSwitchField name="enabled" label="Connect to Slack" hint="Over a connection this server opens, so Slack needs no way in." />
+          <SettingsSwitchField
+            name="match_email"
+            label="Link people by e-mail address"
+            hint={
+              <>
+                Whoever writes gets the rights of the account with the address Slack has confirmed for them. Needs the scope <Code>users:read.email</Code>. Without this, people link themselves with a code.
+              </>
+            }
+          />
           <SettingsSecretField name="app_token" label="App-level token" placeholder="xapp-…" hint={<>With the scope <Code>connections:write</Code>.</>} />
           <SettingsSecretField name="bot_token" label="Bot token" placeholder="xoxb-…" />
         </SectionForm>

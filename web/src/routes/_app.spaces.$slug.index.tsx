@@ -47,6 +47,8 @@ function SpacePage() {
   const show = (t: Task) => void navigate({ search: (old) => ({ ...old, task: t.key }) })
   return (
     <ListLayout
+      // The columns need every bit of the screen.
+      className="max-w-none"
       header={
         <Page.Header
           title={space.name}
@@ -67,7 +69,7 @@ function SpacePage() {
         />
       }
       toolbar={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2">
           <SearchInput aria-label="Search tasks" placeholder="Search tasks" className="w-full sm:w-56" value={text} onValueChange={setText} />
           <Filter label="Type" value={search.type} options={options(types)} onChange={(type) => ask({ type })} />
           <Filter label="Priority" value={search.priority} options={options(priorities)} onChange={(priority) => ask({ priority })} />
@@ -145,6 +147,8 @@ function SpaceBoard({ filter, review, onOpen }: { filter: Filters; review: boole
       )}
       <Board
         label="Tasks"
+        // They share the width, and scroll only when they would get too narrow.
+        classNames={{ column: 'md:w-auto md:min-w-44 md:flex-1' }}
         columns={columns.map((id) => ({ id, title: states[id].label, cards: tasks.filter((t) => t.state === id), locked: !['needs_information', 'ready', 'accepted'].includes(id) }))}
         cardId={(t) => t.id}
         cardLabel={describe}
@@ -166,7 +170,7 @@ function SpaceBoard({ filter, review, onOpen }: { filter: Filters; review: boole
 
 function TaskCard({ task: t, onOpen }: { task: Task; onOpen: () => void }) {
   return (
-    <div className="grid gap-2">
+    <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center gap-2 text-meta text-muted">
         <span className="font-mono">{t.key}</span>
         <PriorityLabel priority={t.priority} iconOnly />
@@ -188,7 +192,7 @@ function TaskCard({ task: t, onOpen }: { task: Task; onOpen: () => void }) {
           <Labels labels={t.labels} />
         </div>
       )}
-      <div className="flex items-center gap-2 text-meta">
+      <div className="flex flex-wrap items-center gap-2 text-meta">
         <TypeLabel type={t.type} />
         {t.comments > 0 && (
           <span className="inline-flex items-center gap-1 text-muted">

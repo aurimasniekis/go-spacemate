@@ -2896,6 +2896,8 @@ export interface components {
         HttpapiUserBody: {
             disabled?: boolean;
             display_name?: string;
+            /** @description Slack accounts with this address belong to the user, if the Slack settings say so. Leave out to keep it; empty removes it. */
+            email?: string;
             /** @description Sets a new password. Leave out to keep it, or for an account that signs in with SSO only. */
             password?: string;
             /** @description Role IDs, as GET /access lists them */
@@ -2943,6 +2945,7 @@ export interface components {
             created_at: string;
             disabled: boolean;
             display_name: string;
+            email: string;
             has_password: boolean;
             id: string;
             roles: string[] | null;
@@ -3312,6 +3315,8 @@ export interface components {
             enabled: boolean;
             readonly has_app_token?: boolean;
             readonly has_bot_token?: boolean;
+            /** @description Link people to the account with the e-mail address Slack has confirmed for them, without a code. Needs the scope users:read.email. */
+            match_email?: boolean;
         };
         SettingsSpaceManValues: {
             clear_inbox_token?: boolean;

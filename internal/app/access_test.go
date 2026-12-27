@@ -106,6 +106,33 @@ func TestUpdateNeedsCurrentVersion(t *testing.T) {
 	admin.Want(http.StatusPreconditionFailed, "PUT", path, change, nil, http.Header{"If-Match": {etag}})
 }
 
+func TestUserEmail(t *testing.T) {
+	s := apptest.New(t)
+	admin := s.Admin()
+	var u struct{ ID, Email string }
+	with := func(name, email string) map[string]any {
+		b := newUser(name, "viewer")
+		b["email"] = email
+		return b
+	}
+	admin.Want(http.StatusCreated, "POST", "/api/v1/users", with("bob", "Bob@Example.com"), &u)
+	path := "/api/v1/users/" + u.ID
+	admin.Want(http.StatusConflict, "POST", "/api/v1/users", with("eve", "bob@example.com"), nil)
+	admin.Want(http.StatusUnprocessableEntity, "POST", "/api/v1/users", with("eve", "Bob <bob@example.org>"), nil)
+	// Two accounts without an address are fine.
+	admin.Want(http.StatusCreated, "POST", "/api/v1/users", with("eve", ""), nil)
+	admin.Want(http.StatusCreated, "POST", "/api/v1/users", newUser("ann", "viewer"), nil)
+	// Left out it stays, empty it goes.
+	admin.Put(http.StatusOK, path, map[string]any{"username": "bob", "roles": []string{"viewer"}}, &u)
+	if u.Email != "bob@example.com" {
+		t.Errorf("a change without the address left %q", u.Email)
+	}
+	admin.Put(http.StatusOK, path, map[string]any{"username": "bob", "roles": []string{"viewer"}, "email": ""}, &u)
+	if u.Email != "" {
+		t.Errorf("not removed: %q", u.Email)
+	}
+}
+
 func TestAPIToken(t *testing.T) {
 	s := apptest.New(t)
 	raw := s.Admin().Token("audit:read")

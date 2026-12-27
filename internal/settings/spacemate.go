@@ -93,7 +93,8 @@ var Assistant = Define("assistant", "Assistant", func() AssistantValues {
 
 // SlackValues are the connection to a Slack workspace, over Socket Mode.
 type SlackValues struct {
-	Enabled bool `json:"enabled"`
+	Enabled    bool `json:"enabled"`
+	MatchEmail bool `json:"match_email" required:"false" doc:"Link people to the account with the e-mail address Slack has confirmed for them, without a code. Needs the scope users:read.email."`
 
 	BotToken      string `json:"bot_token,omitempty" writeOnly:"true" maxLength:"500" doc:"Bot user OAuth token, xoxb-…; leave out to keep the stored one"`
 	ClearBotToken bool   `json:"clear_bot_token,omitempty" writeOnly:"true"`
