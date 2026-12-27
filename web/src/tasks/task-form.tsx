@@ -96,7 +96,7 @@ export function Similar({ space, text, except }: { space: string; text: string; 
   if (!list.length || text.trim().length < 4) return null
   return (
     <Notice tone="info" title="These may ask for the same">
-      <ul className="mt-1 grid gap-1">
+      <ul className="mt-1 grid grid-cols-1 gap-1">
         {list.map((t) => (
           <li key={t.id} className="flex items-center gap-2">
             <NavLink to={taskPath(t)} className="min-w-0 truncate underline">

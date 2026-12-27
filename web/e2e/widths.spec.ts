@@ -190,6 +190,51 @@ test('a long word in "Done when" stays inside the phone, on both task pages', as
   })
 })
 
+// Phone: the list of similar tasks cuts its titles off and does not widen the page.
+test('long titles of similar tasks are cut off inside the phone, on both task pages', async ({ page }) => {
+  await signIn(page, demo('admin'))
+  const api = page.context().request
+  const headers = await csrf(page)
+  const title = 'Show the delivery state of every exported report on the dashboard so that reviewers can see which files are still waiting'
+  await withOrb8(page, { title }, async () => {
+    const { space_id } = (await (await api.get('/api/v1/tasks/ORB-8')).json()) as { space_id: string }
+    const added = await api.post(`/api/v1/spaces/${space_id}/tasks`, { headers, data: { title: `${title} again`, description: '', type: 'feature', priority: 'normal', labels: [], acceptance_criteria: [] } })
+    expect(added.ok()).toBeTruthy()
+    const other = (await added.json()) as { id: string; key: string }
+    try {
+      await page.setViewportSize(phone)
+      for (const url of ['/review?task=ORB-8', '/spaces/orbit/tasks/ORB-8']) {
+        await page.goto(url)
+        const link = page.getByRole('main').getByRole('listitem').getByRole('link', { name: new RegExp(`^${other.key} ${title}`) })
+        await expect(link).toBeVisible()
+        expect(await sideways(page), `sideways overflow of ${url}`).toBeLessThanOrEqual(0)
+        expect(await link.evaluate((e) => e.getBoundingClientRect().right), `inside the phone on ${url}`).toBeLessThanOrEqual(phone.width)
+      }
+    } finally {
+      // Withdrawn tasks are not offered as similar, so later tests do not see it.
+      expect((await api.post(`/api/v1/tasks/${other.id}/withdraw`, { headers })).ok()).toBeTruthy()
+    }
+  })
+})
+
+// Phone: the approval dialog shows the title as SpaceMan gets it, and wraps it.
+test('a long title without spaces does not widen the approval dialog on a phone', async ({ page }) => {
+  await signIn(page, demo('admin'))
+  const title = 'Supercalifragilisticexpialidocious'.repeat(5)
+  await withOrb8(page, { title }, async () => {
+    await page.setViewportSize(phone)
+    await page.goto('/review?task=ORB-8')
+    await page.getByRole('button', { name: 'Approve and send' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('region', { name: 'What SpaceMan gets' }).getByText(title, { exact: true })).toBeVisible()
+    // The dialog scrolls inside, so look at it and at every box in it.
+    const wider = await dialog.evaluate((d) =>
+      [d, ...d.querySelectorAll('*')].filter((e) => ['auto', 'scroll'].includes(getComputedStyle(e).overflowX) || e === d).map((e) => e.scrollWidth - e.clientWidth),
+    )
+    expect(Math.max(...wider), 'sideways overflow of the dialog').toBeLessThanOrEqual(0)
+  })
+})
+
 test('a long title without spaces stays inside the activity on a phone', async ({ page }, info) => {
   await signIn(page, demo('admin'))
   const api = page.context().request
