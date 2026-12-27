@@ -3249,7 +3249,7 @@ export interface components {
         SettingsGeneralValues: {
             /** @description Name of this installation, shown in the interface */
             instance_name: string;
-            /** @description IANA time zone the interface shows times in; empty: the browser's */
+            /** @description IANA time zone the interface and chat replies use for times; empty: the browser's, and UTC in chat */
             timezone: string;
         };
         SettingsMCPValues: {

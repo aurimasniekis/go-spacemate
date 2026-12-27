@@ -20,3 +20,8 @@ First version.
 - The interface uses ts-x-ui 0.3.0: every page has its scrollbar where
   scrollbars take room, so centred pages do not jump sideways, and times are
   shown in the time zone set under Settings, General
+- When a session ends, a dialog asks to sign in again and keeps what was typed;
+  the dialog of a decision no longer says afterwards that it did not work
+- Chat replies and the date the assistant is told use the time zone set under
+  Settings, General; UTC when none is set
+- The demo knows time zone names on systems without time zone files

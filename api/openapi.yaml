@@ -2682,7 +2682,7 @@ components:
           maxLength: 100
           type: string
         timezone:
-          description: "IANA time zone the interface shows times in; empty: the browser's"
+          description: "IANA time zone the interface and chat replies use for times; empty: the browser's, and UTC in chat"
           type: string
       required:
         - instance_name

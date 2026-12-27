@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	_ "time/tzdata" // zone names work without the system's zoneinfo, as in the server
 
 	"github.com/aurimasniekis/go-x/buildinfo"
 	"github.com/aurimasniekis/go-x/cli"
