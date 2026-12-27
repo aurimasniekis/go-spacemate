@@ -20,7 +20,7 @@ while the server runs, or [Terraform](terralink.md) does.
 | Webhooks, MCP, Pulse | connections to other systems |
 | Retention | how long conversations, logs and notifications are kept |
 
-![Settings of the assistant](/screenshots/settings-assistant.png)
+<Shot name="settings-assistant" alt="The settings of the assistant with its credential, limits and state" />
 
 ## Modules that are off
 

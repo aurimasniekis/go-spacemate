@@ -2,7 +2,7 @@
 
 Approving puts work in front of agents. So a person does it, on purpose.
 
-![The dialog shows the text SpaceMan gets](/screenshots/approve.png)
+<Shot name="approve" alt="The dialog of an approval with the exact text SpaceMan will get" />
 
 ## Who
 

@@ -15,7 +15,7 @@ settings SpaceMate says less, not more.
 5. **Each request belongs to who wrote it.** Others can continue in the same
    thread with a mention of their own, and with their own rights.
 
-![A thread as SpaceMate read it](/screenshots/slack-thread.png)
+<Shot name="slack-thread" alt="A Slack thread as SpaceMate read it, with the proposal it became" />
 
 An example:
 

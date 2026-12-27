@@ -16,7 +16,7 @@ password `demo-password`:
 | `admin` | an administrator: look at the settings |
 | `oskar` | disabled: cannot sign in |
 
-![The home page](/screenshots/home.png)
+<Shot name="home" alt="The home page with what waits for you and what happened last" />
 
 SpaceMan and Slack are pretended, and so are the answers of the assistant. All
 of it lives in `cmd/demo`, a program of its own that is not part of a release.

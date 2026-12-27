@@ -6,11 +6,11 @@ hero:
   tagline: Ask about a project, propose work and approve it. On the web, in Slack and in Telegram. SpaceMan's agents do the rest.
   image:
     src: /logo.svg
-    alt: ''
+    alt: SpaceMate logo
   actions:
-    - { theme: brand, text: Installation, link: /installation }
-    - { theme: alt, text: Try it with demo data, link: /getting-started }
-    - { theme: alt, text: GitHub, link: https://github.com/aurimasniekis/go-spacemate }
+    - { theme: brand, text: Try it, link: /getting-started }
+    - { theme: alt, text: What is SpaceMate?, link: /introduction }
+    - { theme: alt, text: Tour in pictures, link: /tour }
 features:
   - title: A board for every space
     details: Propose, discuss, ask back and follow what SpaceMan does with it.
@@ -32,22 +32,14 @@ features:
     link: /configuration
 ---
 
-## See it
+<div class="home-shots">
 
-![The board of a space](/screenshots/board.png)
+<Shot name="board" alt="The board of a space with proposals in every column, from proposed to done" caption="A board: from a proposal to what SpaceMan's agents finished." />
 
-**Review.** Everything that waits, with the keyboard if you like.
+<Shot name="approve" alt="The approval dialog with the exact text SpaceMan will get" caption="An approval: you see what SpaceMan gets before it gets it." />
 
-![The review queue](/screenshots/review.png)
+<Shot name="slack-thread" alt="A Slack thread that became a proposal" caption="A Slack thread that became a proposal." />
 
-**Approve.** You see exactly what SpaceMan gets.
+[The tour](/tour) has the rest: the review queue, the assistant, the settings and the phone.
 
-![The approval dialog](/screenshots/approve.png)
-
-**Discuss where you are.** A Slack thread that became a proposal.
-
-![A Slack thread in SpaceMate](/screenshots/slack-thread.png)
-
-**Ask.** Answers name the documents they come from.
-
-![A question and its answer](/screenshots/chat.png)
+</div>

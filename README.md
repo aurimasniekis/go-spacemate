@@ -1,11 +1,36 @@
-# SpaceMate
+<p align="center">
+  <img src="docs/public/logo.svg" alt="" width="72" height="72">
+</p>
 
-The place where people and [SpaceMan](https://github.com/aurimasniekis/go-spaceman)'s
-agents meet. People ask about a project and propose work on the web, in Slack or
-in Telegram. A person reviews every proposal. Only then does it go to the inbox
-of the project's space in SpaceMan.
+<h1 align="center">SpaceMate</h1>
 
-![The board of a space, with proposals in every state](docs/public/screenshots/board.png)
+<p align="center">
+  <strong>Where people and agents meet.</strong><br>
+  People ask about a project and propose work, on the web, in Slack or in Telegram. A person reviews every proposal.
+  Only then does it go to the agents of <a href="https://github.com/aurimasniekis/go-spaceman">SpaceMan</a>.
+</p>
+
+<p align="center">
+  <a href="https://github.com/aurimasniekis/go-spacemate/actions/workflows/ci.yml"><img src="https://github.com/aurimasniekis/go-spacemate/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/aurimasniekis/go-spacemate/releases"><img src="https://img.shields.io/github/v/release/aurimasniekis/go-spacemate?include_prereleases" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/aurimasniekis/go-spacemate" alt="License: Apache-2.0"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/aurimasniekis/go-spacemate" alt="Go version"></a>
+  <a href="https://aurimasniekis.github.io/go-spacemate/"><img src="https://img.shields.io/badge/docs-aurimasniekis.github.io-blue" alt="Documentation"></a>
+</p>
+
+<p align="center">
+  <a href="https://aurimasniekis.github.io/go-spacemate/">Documentation</a> ·
+  <a href="#try-it">Try it</a> ·
+  <a href="https://aurimasniekis.github.io/go-spacemate/tour">Tour</a> ·
+  <a href="docs/slack.md">Connect Slack</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshots/board-dark.png"><img src="docs/public/screenshots/board-light.png" alt="The board of a space with proposals in every column, from proposed to done" width="860"></picture>
+</p>
+
+## Features
 
 - **Boards.** Every SpaceMan space you connect gets a board: propose, discuss, ask back, approve, follow.
 - **Approval by a person.** Only a signed-in reviewer can approve, on the web, and only the text they looked at. No chat message, API token or model can.
@@ -16,11 +41,16 @@ of the project's space in SpaceMan.
 
 One Go binary with the interface inside, and one SQLite file.
 
+## Screenshots
+
+The real interface with the made-up data of `make demo`. There are more in the
+[tour](https://aurimasniekis.github.io/go-spacemate/tour).
+
 | Review | Ask |
 | --- | --- |
-| ![The review queue with a proposal open](docs/public/screenshots/review.png) | ![A question about the project and its answer with a source](docs/public/screenshots/chat.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshots/review-dark.png"><img src="docs/public/screenshots/review-light.png" alt="The review queue with a proposal open next to the list"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshots/chat-dark.png"><img src="docs/public/screenshots/chat-light.png" alt="A question about the project and its answer with a source"></picture> |
 | **Approve exactly what SpaceMan gets** | **A Slack thread that became a proposal** |
-| ![The approval dialog shows the text SpaceMan will get](docs/public/screenshots/approve.png) | ![A Slack thread as SpaceMate read it](docs/public/screenshots/slack-thread.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshots/approve-dark.png"><img src="docs/public/screenshots/approve-light.png" alt="The approval dialog with the exact text SpaceMan will get"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshots/slack-thread-dark.png"><img src="docs/public/screenshots/slack-thread-light.png" alt="A Slack thread as SpaceMate read it, with the proposal it became"></picture> |
 
 ## Try it
 

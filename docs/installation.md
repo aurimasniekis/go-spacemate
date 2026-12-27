@@ -12,12 +12,12 @@ docker compose up --build
 `compose.yaml` keeps the data in a volume, listens on this machine only and
 runs with a read-only file system and without privileges.
 
-There are two images:
+The `Dockerfile` makes two images:
 
-| Image | Contains |
-| ----- | -------- |
-| the default target, `spacemate:<version>` | SpaceMate and nothing else |
-| target `claude`, `spacemate:<version>-claude` | also Claude Code, for the assistant |
+| Target | Contains | Get it |
+| ------ | -------- | ------ |
+| the default | SpaceMate and nothing else | `docker.io/aurimasniekis/spacemate` and `ghcr.io/aurimasniekis/spacemate`, after the first release |
+| `claude` | also Claude Code, for the assistant | build it; `compose.yaml` does. Claude Code may not be passed on in an image. |
 
 ## From source
 

@@ -1,8 +1,8 @@
 # Claude Code
 
 The assistant is [Claude Code](https://code.claude.com), started for each
-request without a terminal. The image `-claude` contains it. Otherwise install
-it on the server:
+request without a terminal. The image that `docker compose up --build`
+makes contains it. Otherwise install it on the server:
 
 ```sh
 npm install -g @anthropic-ai/claude-code

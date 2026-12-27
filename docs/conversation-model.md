@@ -4,7 +4,7 @@ A conversation is a chat on the web, a thread in Slack, or a chat, group or
 topic in Telegram. It belongs to one space. The space comes from the channel or
 from what the person chose, never from the words of a message.
 
-![A conversation on the web](/screenshots/chat.png)
+<Shot name="chat" alt="A question on the web, its answer with a source, and how it was answered" />
 
 ## From a request to an answer
 

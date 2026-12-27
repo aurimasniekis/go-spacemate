@@ -8,5 +8,7 @@ First version.
 
 - Boards for SpaceMan spaces with review, approval and delivery to the inbox
 - An assistant with Claude Code, on the web, in Slack and in Telegram
+- Accounts have an e-mail address, and Slack can link people by it
+- Boards use the whole width of the window
 - MCP server, webhooks, Pulse events and Terraform resources
 - Demo with a pretended SpaceMan and Slack

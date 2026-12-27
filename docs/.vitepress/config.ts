@@ -15,14 +15,18 @@ export default defineConfig({
     logo: '/logo.svg',
     search: { provider: 'local' },
     nav: [
-      { text: 'Guide', link: '/installation', activeMatch: '^/(?!reference/)' },
+      { text: 'Guide', link: '/introduction', activeMatch: '^/(?!reference/|tour|installation|changelog)' },
+      { text: 'Tour', link: '/tour' },
+      { text: 'Install', link: '/installation' },
       { text: 'Reference', link: '/reference/environment', activeMatch: '^/reference/' },
     ],
     sidebar: [
       {
         text: 'Start',
         items: [
+          { text: 'What is SpaceMate?', link: '/introduction' },
           { text: 'Try it', link: '/getting-started' },
+          { text: 'Tour in pictures', link: '/tour' },
           { text: 'Installation', link: '/installation' },
           { text: 'Configuration', link: '/configuration' },
           { text: 'Environment variables', link: '/reference/environment' },

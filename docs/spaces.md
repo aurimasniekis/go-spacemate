@@ -3,7 +3,7 @@
 Nobody sees a space of SpaceMan until an administrator connects it under
 Settings, Spaces.
 
-![Connected spaces, and what else SpaceMan has](/screenshots/settings-spaces.png)
+<Shot name="settings-spaces" alt="The connected spaces, and the others SpaceMan has" />
 
 | Setting | What it does |
 | ------- | ------------ |
