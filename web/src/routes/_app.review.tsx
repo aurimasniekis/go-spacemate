@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { EmptyState, KbdCombo, NativeSelect, Notice, RelativeTime, Skeleton, Text } from '@aurimasniekis/ts-x-ui'
+import { Card, EmptyState, KbdCombo, NativeSelect, Notice, RelativeTime, Skeleton, Text } from '@aurimasniekis/ts-x-ui'
 import { errorMessage } from '@aurimasniekis/ts-x-ui/api'
 import { useShortcut } from '@aurimasniekis/ts-x-ui/hooks'
 import { Page, SplitLayout } from '@aurimasniekis/ts-x-ui/layouts'
@@ -102,7 +102,8 @@ function ReviewQueue() {
       }
       detail={
         key && (
-          <div className="grid grid-cols-1 content-start gap-5 p-4 lg:p-6">
+          // The list can be resized, so the columns follow the width of this pane and not of the window.
+          <div className="@container grid grid-cols-1 content-start gap-5 p-4 lg:p-6">
             {current.isError && (
               <Notice tone="danger" icon title="The proposal could not be loaded">
                 {errorMessage(current.error)}
@@ -127,8 +128,16 @@ function ReviewQueue() {
                   </Text>
                 </div>
                 <TaskActions task={task} />
-                <TaskFacts task={task} />
-                <TaskBody task={task} similar />
+                <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
+                  <div className="min-w-0 @4xl:col-start-2 @4xl:row-start-1">
+                    <Card title="Details" level={3}>
+                      <TaskFacts task={task} />
+                    </Card>
+                  </div>
+                  <div className="min-w-0 @4xl:col-start-1 @4xl:row-start-1">
+                    <TaskBody task={task} similar />
+                  </div>
+                </div>
               </>
             )}
           </div>
