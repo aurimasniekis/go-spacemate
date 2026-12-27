@@ -127,9 +127,9 @@ test('a long word in the description stays clear of the details', async ({ page 
 
 for (const width of sizes)
   test(`every settings page is as wide as the others at ${width} px`, async ({ page }) => {
-    // A short window: the admin pages are shorter than it, so none of them
-    // scrolls, and a scrollbar that appears on one of them moves the centred
-    // content. The layout keeps them all scrolling, so they stay where they are.
+    // A window in which most admin pages end above its bottom and Appearance
+    // does not: a scrollbar that only long pages had would move the centred
+    // content. ts-x-ui gives every page one, so they stay where they are.
     await page.setViewportSize({ width, height: 1400 })
     await signIn(page, demo('admin'))
     await page.goto('/settings/account')
@@ -144,6 +144,22 @@ for (const width of sizes)
     await menu.getByRole('link', { name: 'Spaces', exact: true }).click()
     await page.getByRole('link', { name: 'Change Orbit' }).click()
     expect.soft(await box(page, 'Orbit'), 'a space').toEqual(first)
+  })
+
+// Opening a dialog locks scrolling, which must not take the scrollbar's room away.
+for (const width of sizes)
+  test(`nothing moves when a dialog opens over the settings at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1400 })
+    await signIn(page, demo('admin'))
+    await page.goto('/settings/users')
+    await box(page, 'Users')
+    // By selector: what is behind a dialog is hidden from roles.
+    const where = () =>
+      Promise.all(['nav[aria-label="Settings"]', 'main h1'].map((s) => page.locator(s).evaluate((e) => ({ left: e.getBoundingClientRect().left, width: e.getBoundingClientRect().width }))))
+    const before = await where()
+    await page.getByRole('button', { name: 'New user' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    expect(await where()).toEqual(before)
   })
 
 // Phone: a long word in the title of the review page must wrap inside the phone.
@@ -232,6 +248,23 @@ test('a long title without spaces does not widen the approval dialog on a phone'
       [d, ...d.querySelectorAll('*')].filter((e) => ['auto', 'scroll'].includes(getComputedStyle(e).overflowX) || e === d).map((e) => e.scrollWidth - e.clientWidth),
     )
     expect(Math.max(...wider), 'sideways overflow of the dialog').toBeLessThanOrEqual(0)
+  })
+})
+
+// Phone: the other decisions show the title under their own, and wrap it too.
+test('a long title without spaces is shown in full in the reject dialog, on a phone', async ({ page }) => {
+  await signIn(page, demo('admin'))
+  const title = 'Supercalifragilisticexpialidocious'.repeat(5)
+  await withOrb8(page, { title }, async () => {
+    await page.setViewportSize(phone)
+    await page.goto('/review?task=ORB-8')
+    await page.getByRole('button', { name: 'Reject', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    const text = dialog.getByText(title, { exact: true })
+    await expect(text).toBeVisible()
+    const [t, d] = [(await text.boundingBox())!, (await dialog.boundingBox())!]
+    expect(t.x + t.width, 'inside the dialog').toBeLessThanOrEqual(d.x + d.width)
+    expect(await text.evaluate((e) => e.scrollWidth - e.clientWidth), 'cut off').toBeLessThanOrEqual(0)
   })
 })
 

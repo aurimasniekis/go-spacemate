@@ -151,6 +151,7 @@ function OtherDialog({ task, decision, onClose }: { task: Task; decision: keyof 
       <Dialog.Content
         title={`${t.title}: ${task.key}`}
         description={task.title}
+        classNames={{ description: 'wrap-anywhere' }}
         footer={
           <>
             <Button variant="ghost" onClick={() => onClose(false)}>
