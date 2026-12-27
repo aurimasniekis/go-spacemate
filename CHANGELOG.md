@@ -10,5 +10,7 @@ First version.
 - An assistant with Claude Code, on the web, in Slack and in Telegram
 - Accounts have an e-mail address, and Slack can link people by it
 - Boards use the whole width of the window
+- Activity and the Review queue use the whole width, and switching between
+  settings pages no longer shifts them
 - MCP server, webhooks, Pulse events and Terraform resources
 - Demo with a pretended SpaceMan and Slack

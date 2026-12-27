@@ -38,7 +38,6 @@ function ActivityPage() {
       <QueryBoundary query={q} title="The activity could not be loaded" loading={<Skeleton className="h-64" />} isEmpty={(d) => !d.items?.length} empty={<EmptyState icon={Activity} title="Nothing happened yet" description="Proposals, comments and decisions appear here." />}>
         {(d) => (
           <Timeline
-            className="max-w-3xl"
             items={(d.items ?? []).map((a) => ({
               id: a.id,
               icon: a.kind === 'activity' ? undefined : <Avatar name={a.author} size="sm" />,
