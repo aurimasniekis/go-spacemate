@@ -24,7 +24,8 @@ Defaults and classes of single components also belong to the theme:
 components: { Button: { defaultProps: { size: 'lg' } }, Card: { classNames: { title: 'uppercase' } } }
 ```
 
-The logo is `web/src/logo.tsx` and `web/public/favicon.svg`.
+The logo is `web/src/logo.tsx`, `web/public/favicon.svg` and
+`docs/public/logo.svg`: one drawing with fixed colours, so change all three.
 
 ## Shell
 
