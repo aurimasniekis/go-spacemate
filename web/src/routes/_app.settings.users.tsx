@@ -9,7 +9,8 @@ export const Route = createFileRoute('/_app/settings/users')({
     <UsersPage
       auditPath="/settings/audit"
       columns={(own) => own.toSpliced(1, 0, { id: 'email', header: 'E-mail', from: 'lg', value: emailOf, sortable: true, cell: (u) => <span className="text-secondary">{emailOf(u)}</span> })}
-      renderDialog={(o) => <Dialog {...o} />}
+      // The address belongs to the user, so the field starts again with the user.
+      renderDialog={(o) => <Dialog key={o.user?.data.id ?? ''} {...o} />}
     />
   ),
 })
