@@ -414,6 +414,30 @@ test('a deleted conversation is closed, and going back does not show it', async 
   await expect(page.getByRole('button', { name: 'Delete the conversation' })).toHaveCount(0)
 })
 
+test('no notice about the conversation while its own deletion is answered late', async ({ page, browser, server }) => {
+  const { id } = await converse(page, browser, server)
+  const url = new RegExp(`/api/v1/conversations/${id}$`)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  // The server deletes at once; only its answer is late.
+  await page.route(url, async (route) => {
+    if (route.request().method() !== 'DELETE') return route.continue()
+    const response = await route.fetch()
+    await held
+    await route.fulfill({ response })
+  })
+  const gone = page.waitForResponse((r) => r.request().method() === 'GET' && url.test(r.url()) && r.status() === 404)
+  await deleteShown(page)
+  // The page has heard of it: it read the conversation and the list again.
+  await (await gone).finished()
+  await expect(listed(page, id)).toHaveCount(0)
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+  await expect(page.getByText('The conversation could not be loaded again')).toHaveCount(0)
+  release()
+  await expect(page).toHaveURL(/\/conversations$/)
+})
+
 test('a late answer to deleting a conversation leaves the other one open', async ({ page, browser, server }) => {
   const { id } = await converse(page, browser, server)
   const other = (await (await send(page, 'POST', '/conversations', { space_id: await spaceID(page, 'orbit'), text: 'What is next?' })).json()) as { id: string }

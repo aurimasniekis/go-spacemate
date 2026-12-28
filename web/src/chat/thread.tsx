@@ -122,7 +122,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
           )}
         </ol>
         <div className="mx-auto grid max-w-3xl gap-3 px-4 pb-4">
-          {problem && <Stale title="The conversation could not be loaded again" query={problem} />}
+          {problem && !remove.isPending && !remove.isSuccess && <Stale title="The conversation could not be loaded again" query={problem} />}
           {failed && (
             <Notice tone="danger" icon title="There is no answer">
               {failed.error || 'The assistant could not answer. Try again, or tell an administrator.'}
