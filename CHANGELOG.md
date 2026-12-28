@@ -27,6 +27,8 @@ First version.
   forms and dialogs no longer say afterwards that it did not work
 - Chat replies and the date the assistant is told use the time zone set under
   Settings, General; UTC when none is set
+- A conversation deleted in another window is now always reported as gone and
+  leaves the list; before, an open page often did not hear of it
 - The demo knows time zone names on systems without time zone files
 - An open dialog or form keeps the record it was opened for, and does not save
   over a newer change; what was typed stays

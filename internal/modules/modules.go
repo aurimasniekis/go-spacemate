@@ -44,7 +44,8 @@ type Module struct {
 	// to hear about changes on GET /changes.
 	Kinds map[string]rbac.Permission
 	// Visible narrows Kinds: whether the caller of ctx may hear about one
-	// resource, for kinds whose resources belong to somebody.
+	// resource, for kinds whose resources belong to somebody. It is not asked
+	// about a deletion: store.Change.Owner says who hears of that.
 	Visible map[string]func(ctx context.Context, id string) bool
 	// Routes are streams, which are not operations. The rule still guards
 	// them.

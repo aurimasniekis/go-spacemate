@@ -2,6 +2,7 @@ package chat_test
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -147,6 +148,46 @@ func TestWebConversation(t *testing.T) {
 	}
 	w.sarah.Want(204, "DELETE", "/api/v1/conversations/"+th.ID, nil, nil)
 	w.sarah.Want(404, "GET", "/api/v1/conversations/"+th.ID, nil, nil)
+}
+
+// A deletion reaches the pages of its person, though by then nobody can read
+// what was deleted, and nobody else's.
+func TestDeletionIsHeardOfByItsPersonOnly(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	th := w.start(w.sarah, "what is new?")
+
+	listen := func(c *apptest.Client) *bufio.Scanner {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		t.Cleanup(cancel)
+		res := c.Do(ctx, "GET", "/api/v1/changes?live=1", nil, nil)
+		t.Cleanup(func() { _ = res.Body.Close() })
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() && sc.Text() != "event: position" {
+		}
+		return sc
+	}
+	// until reads to the first change that holds mark and returns what came.
+	until := func(sc *bufio.Scanner, mark string) (got string) {
+		t.Helper()
+		for sc.Scan() {
+			got += sc.Text() + "\n"
+			if strings.Contains(sc.Text(), mark) {
+				return got
+			}
+		}
+		t.Fatalf("no %s in the stream: %q, %v", mark, got, sc.Err())
+		return got
+	}
+	hers, others := listen(w.sarah), listen(w.admin)
+
+	w.sarah.Want(204, "DELETE", "/api/v1/conversations/"+th.ID, nil, nil)
+	until(hers, `"type":"conversation","id":"`+th.ID+`","action":"deleted"`)
+	// Something both may hear of, to know how far the other stream is.
+	w.assistant(nil)
+	if got := until(others, `"type":"settings"`); strings.Contains(got, th.ID) {
+		t.Errorf("somebody else heard of it: %s", got)
+	}
 }
 
 // What the model can reach is one space, with the rights of whoever asks and

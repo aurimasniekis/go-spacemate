@@ -138,6 +138,10 @@ type Change struct {
 	Kind, Action string
 	ID, Name     string
 	Version      int64
+	// Owner is the user ID of whose resource was deleted, for kinds that only
+	// some may see. Nobody can look it up anymore, so this is who hears of it
+	// on GET /changes.
+	Owner string
 	// Details go to the audit log. Never put secrets here.
 	Details map[string]any
 	// Event is what a published event says about the change; nil: the
@@ -189,7 +193,7 @@ func (s *Store) Notify(ctx context.Context, tx *sqlitedb.Tx, c Change) error {
 	case "delete":
 		action = changefeed.Deleted
 	}
-	_, err := s.recorder.Record(ctx, tx, changefeed.Change{Type: c.Kind, ID: c.ID, Action: action, Version: c.Version})
+	_, err := s.recorder.Record(ctx, tx, changefeed.Change{Type: c.Kind, ID: c.ID, Action: action, Version: c.Version, Scope: c.Owner})
 	return err
 }
 
