@@ -7,7 +7,7 @@ import { ListLayout, Page } from '@aurimasniekis/ts-x-ui/layouts'
 import { NavLink } from '@aurimasniekis/ts-x-ui/navigation'
 import { asBoolean, asOneOf, asText, searchParams } from '@aurimasniekis/ts-x-ui/router'
 import { DataTable, type Column } from '@aurimasniekis/ts-x-ui/tables'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { ClipboardList, Columns3, Eye, List, MessageSquare, Plus } from 'lucide-react'
 import { api } from '@/api'
@@ -40,6 +40,7 @@ function OneSpace() {
   const mine = held && (held.slugs.at(-1) === slug || (!named && held.slugs.includes(slug))) ? held.space : undefined
   const space = mine ? list?.find((s) => s.id === mine.id) : named
   const last = space ?? mine
+  const release = React.useCallback(() => setHeld(undefined), [])
   if (last && (held?.space !== last || held.slugs.at(-1) !== slug))
     setHeld({ space: last, slugs: [...(held?.space.id === last.id ? held.slugs.filter((s) => s !== slug) : []), slug] })
   const moved = space && space.slug !== slug ? space.slug : undefined
@@ -47,11 +48,14 @@ function OneSpace() {
     // What is open and typed stays, so an unsaved form does not hold this up.
     if (moved) void navigate({ to: '/spaces/$slug', params: { slug: moved }, search: true, replace: true, ignoreBlocker: true })
   }, [moved, navigate])
-  return <SpacePage key={last?.id ?? slug} space={space} last={last} loading={spaces.isPending} />
+  return <SpacePage key={last?.id ?? slug} space={space} last={last} loading={spaces.isPending} onDone={release} />
 }
 
-/** The board of `space`. `last` is what it was, when it is gone while shown. */
-function SpacePage({ space, last, loading }: { space?: Space; last?: Space; loading: boolean }) {
+/**
+ * The board of `space`. `last` is what it was, when it is gone while shown;
+ * `onDone` says that nothing of it is open any more.
+ */
+function SpacePage({ space, last, loading, onDone }: { space?: Space; last?: Space; loading: boolean; onDone: () => void }) {
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
   const [creating, setCreating] = React.useState(false)
@@ -67,6 +71,22 @@ function SpacePage({ space, last, loading }: { space?: Space; last?: Space; load
   const view = search.view ?? 'board'
   const filter = { space: space?.id, q: search.q, type: search.type, priority: search.priority, mine: search.mine }
   const show = (t: Task) => void navigate({ search: (old) => ({ ...old, task: t.key }) })
+  // When the space goes, only the drawer that is open then stays, until it is
+  // closed: none is opened from what was loaded before.
+  const [kept, setKept] = React.useState(search.task)
+  if (space ? kept !== search.task : kept !== undefined && kept !== search.task) setKept(space ? search.task : undefined)
+  const drawer = space || (last && search.task === kept) ? search.task : undefined
+  const gone = !space && !!last
+  const done = gone && !creating && !drawer
+  React.useEffect(() => {
+    if (done) onDone()
+  }, [done, onDone])
+  const client = useQueryClient()
+  React.useEffect(() => {
+    if (!gone || !drawer) return
+    // Once closed, its task is not to be read again, under this address or the next.
+    return () => client.removeQueries({ queryKey: taskQuery(drawer).queryKey, type: 'inactive' })
+  }, [gone, drawer, client])
   const page = space ? (
     <ListLayout
       // The columns need every bit of the screen.
@@ -130,7 +150,7 @@ function SpacePage({ space, last, loading }: { space?: Space; last?: Space; load
     <>
       {page}
       {creating && last && <TaskDialog spaces={[last]} space={last.id} onClose={() => setCreating(false)} onSaved={show} />}
-      {search.task && last && <TaskDrawer id={search.task} onClose={() => void navigate({ search: (old) => ({ ...old, task: undefined }) })} />}
+      {drawer && last && <TaskDrawer id={drawer} onClose={() => void navigate({ search: (old) => ({ ...old, task: undefined }) })} />}
     </>
   )
 }

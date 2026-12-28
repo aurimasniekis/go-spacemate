@@ -2,13 +2,13 @@ import * as React from 'react'
 import { Button, EmptyState, NativeSelect, Notice, RelativeTime, Skeleton, Text } from '@aurimasniekis/ts-x-ui'
 import { errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { Page, SplitLayout } from '@aurimasniekis/ts-x-ui/layouts'
-import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Lock, MessagesSquare, Plus } from 'lucide-react'
 import { api } from '@/api'
 import { sources } from '@/tasks/meta'
 import { spacesQuery } from '@/tasks/queries'
-import { conversationsQuery } from './queries'
+import { conversationQuery, conversationsQuery } from './queries'
 import { keepForBox, MessageBox, ThreadView } from './thread'
 
 /** The conversations beside the open one, or beside a new one. */
@@ -71,11 +71,17 @@ export function Conversations({ id, space, draft }: { id?: string; space?: strin
   )
 }
 
+/** What of the box was not sent: what was sent does not come back with what was written around it. */
+const unsentPart = (now: string, sent: string) => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now.endsWith(sent) ? now.slice(0, -sent.length).trimEnd() : now)
+
 const examples = ['What is being worked on right now?', 'Is something like this already proposed?', 'Help me write a proposal']
 
 function NewConversation({ space: given, back }: { space?: string; back?: React.ReactNode }) {
   const spaces = useQuery(spacesQuery)
   const navigate = useNavigate()
+  const router = useRouter()
+  const client = useQueryClient()
+  const box = React.useRef<HTMLTextAreaElement>(null)
   const list = (spaces.data?.items ?? []).filter((s) => s.enabled)
   // The ID of the chosen space: its name and address may change.
   const [chosen, setChosen] = React.useState<string>()
@@ -93,7 +99,14 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
   const space = chosen ? list.find((s) => s.id === chosen) : first
   const missing = !!spaces.data && !space
   const start = useAppMutation({
-    mutationFn: (sent: string) => api.post('/conversations', { body: { space_id: space!.id, text: sent } }),
+    mutationFn: async (sent: string) => {
+      const c = await api.post('/conversations', { body: { space_id: space!.id, text: sent } })
+      // This box stays, and stays busy, until the next page can be shown at
+      // once: nothing typed meanwhile is lost. The message is sent, so a page
+      // that could not be readied is no error.
+      await Promise.allSettled([router.preloadRoute({ to: '/conversations/$id', params: { id: c.id } }), client.prefetchQuery(conversationQuery(c.id))])
+      return c
+    },
     invalidate: [['conversations']],
     silentErrors: true,
   })
@@ -101,9 +114,8 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
   const send = (sent: string) =>
     start.mutate(sent, {
       onSuccess: (c) => {
-        // What was sent does not come back with what was written after it.
-        const now = written.current
-        keepForBox(c.id, now.startsWith(sent) ? now.slice(sent.length).trimStart() : now)
+        // Read when the next box takes it: typing may still go on here.
+        keepForBox(c.id, { text: () => unsentPart(written.current, sent), focus: document.activeElement === box.current })
         void navigate({ to: '/conversations/$id', params: { id: c.id } })
       },
     })
@@ -151,7 +163,7 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
           </Notice>
         )}
       </div>
-      <MessageBox text={text} onText={write} busy={start.isPending} disabled={!space} onSend={() => space && send(text)} />
+      <MessageBox ref={box} text={text} onText={write} busy={start.isPending} disabled={!space} onSend={() => space && send(text)} />
     </div>
   )
 }

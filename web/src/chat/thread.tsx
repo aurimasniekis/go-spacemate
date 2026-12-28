@@ -193,23 +193,35 @@ function Message({ m, external, request }: { m: NonNullable<Thread['messages']>[
   )
 }
 
+type Kept = { text: () => string; focus: boolean }
+
 // What was written on while the first message of a conversation was on its way,
 // until the box of that conversation takes it.
-const unsent = new Map<string, string>()
+const unsent = new Map<string, Kept>()
 
-/** Puts `text` in the message box of a conversation that is about to open. */
-export const keepForBox = (conversation: string, text: string) => unsent.set(conversation, text)
+/** Hands what is written, and whether the box had the focus, to the message box of a conversation that is about to open. */
+export const keepForBox = (conversation: string, kept: Kept) => unsent.set(conversation, kept)
 
 function Composer({ conversation, working, onStop }: { conversation: string; working: boolean; onStop: () => void }) {
-  const [text, setText] = React.useState(() => unsent.get(conversation) ?? '')
-  React.useEffect(() => void unsent.delete(conversation), [conversation])
+  const [kept] = React.useState(() => unsent.get(conversation))
+  const [text, setText] = React.useState(() => kept?.text() ?? '')
+  const box = React.useRef<HTMLTextAreaElement>(null)
+  // Before the next key: without the focus it would act as a shortcut. Only
+  // when the box before had it and nothing else has taken it since.
+  React.useLayoutEffect(() => {
+    unsent.delete(conversation)
+    const el = box.current
+    if (!kept?.focus || !el || document.activeElement !== document.body) return
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [conversation, kept])
   const send = useAppMutation({ mutationFn: (sent: string) => api.post('/conversations/{id}/messages', { path: { id: conversation }, body: { text: sent } }), invalidate: [['conversations']] })
   // What was written while it was on its way stays.
-  return <MessageBox text={text} onText={setText} busy={send.isPending} working={working} onStop={onStop} onSend={() => send.mutate(text, { onSuccess: () => setText((now) => (now === text ? '' : now)) })} />
+  return <MessageBox ref={box} text={text} onText={setText} busy={send.isPending} working={working} onStop={onStop} onSend={() => send.mutate(text, { onSuccess: () => setText((now) => (now === text ? '' : now)) })} />
 }
 
 /** The box to write in: Enter sends, Shift and Enter starts a line. */
-export function MessageBox({ text, onText, busy, disabled, working, onSend, onStop }: { text: string; onText: (t: string) => void; busy?: boolean; disabled?: boolean; working?: boolean; onSend: () => void; onStop?: () => void }) {
+export function MessageBox({ ref, text, onText, busy, disabled, working, onSend, onStop }: { ref?: React.Ref<HTMLTextAreaElement>; text: string; onText: (t: string) => void; busy?: boolean; disabled?: boolean; working?: boolean; onSend: () => void; onStop?: () => void }) {
   const go = () => text.trim() && !busy && !disabled && onSend()
   return (
     <form
@@ -221,6 +233,7 @@ export function MessageBox({ text, onText, busy, disabled, working, onSend, onSt
     >
       <div className="mx-auto flex max-w-3xl items-end gap-2">
         <Textarea
+          ref={ref}
           aria-label="Message"
           placeholder="Ask about the project, or describe what you need"
           minRows={1}
