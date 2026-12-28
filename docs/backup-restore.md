@@ -19,6 +19,11 @@ docker compose exec spacemate spacemate backup
 Copy the file to another machine. Do not copy `spacemate.db` itself while the
 server runs.
 
+The files people add are in the database, so every backup holds all of them and
+is larger by as much. Plan for the limit under Settings, Files, times the number
+of backups you keep. When files are removed, the database uses their space again
+but does not get smaller; a new backup does.
+
 Keep the master key somewhere else: `master.key` in the data directory, or what
 you set as `SPACEMATE_SECRETS_MASTER_KEY`. Who has both the backup and the key
 has your tokens.

@@ -1,0 +1,238 @@
+package files
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"hash/crc32"
+)
+
+// The functions here cut metadata out of images without decoding or
+// compressing them again: position, camera, comments, embedded thumbnails and
+// whatever follows the end of the image. They keep what the picture needs to
+// look right, by a list of what is known, so a new kind of metadata goes too.
+// Of the Exif data only the orientation stays, 1 to 8.
+
+var errFormat = errors.New("the image is damaged")
+
+// maxScans bounds how often a progressive JPEG paints over itself. Each scan may
+// be tiny in the file and still costs a pass over all pixels.
+const maxScans = 100
+
+func stripJPEG(b []byte) (out []byte, orientation int, err error) {
+	if len(b) < 4 || b[0] != 0xff || b[1] != 0xd8 {
+		return nil, 0, errFormat
+	}
+	var head, rest []byte
+	scans := 0
+	for i := 2; ; {
+		// Garbage and fill bytes between segments are skipped, as decoders do.
+		for i < len(b) && b[i] != 0xff {
+			i++
+		}
+		for i < len(b) && b[i] == 0xff {
+			i++
+		}
+		if i >= len(b) {
+			return nil, 0, errFormat // no end
+		}
+		marker := b[i]
+		i++
+		if marker == 0xd9 {
+			break
+		}
+		if marker == 0 || marker >= 0xd0 && marker <= 0xd7 {
+			continue
+		}
+		if i+2 > len(b) {
+			return nil, 0, errFormat
+		}
+		n := int(binary.BigEndian.Uint16(b[i:]))
+		if n < 2 || i+n > len(b) {
+			return nil, 0, errFormat
+		}
+		data := b[i+2 : i+n]
+		i += n
+		switch {
+		case marker == 0xe0 && len(head) == 0 && len(data) >= 14 && bytes.HasPrefix(data, []byte("JFIF\x00")):
+			head = segment(head, marker, append(bytes.Clone(data[:12]), 0, 0)) // without its thumbnail
+		case marker == 0xe1 && bytes.HasPrefix(data, []byte("Exif\x00\x00")) && orientation == 0:
+			orientation = tiffOrientation(data[6:])
+		case marker == 0xe2 && bytes.HasPrefix(data, []byte("ICC_PROFILE\x00")):
+			rest = segment(rest, marker, data)
+		case marker == 0xee && bytes.HasPrefix(data, []byte("Adobe")) && len(data) >= 12:
+			rest = segment(rest, marker, data[:12])
+		case marker == 0xda:
+			if scans++; scans > maxScans {
+				return nil, 0, errFormat
+			}
+			rest = segment(rest, marker, data)
+			start := i
+			for i+1 < len(b) && (b[i] != 0xff || b[i+1] == 0 || b[i+1] >= 0xd0 && b[i+1] <= 0xd7) {
+				i++
+			}
+			if i+1 >= len(b) {
+				return nil, 0, errFormat
+			}
+			rest = append(rest, b[start:i]...)
+		case marker >= 0xc0 && marker <= 0xcf || marker >= 0xdb && marker <= 0xdd: // frame, tables, restart interval
+			rest = segment(rest, marker, data)
+		}
+	}
+	out = make([]byte, 0, len(head)+len(rest)+64)
+	out = append(append(out, 0xff, 0xd8), head...)
+	if orientation > 1 {
+		out = segment(out, 0xe1, append([]byte("Exif\x00\x00"), orientationTIFF(orientation)...))
+	}
+	out = append(append(out, rest...), 0xff, 0xd9)
+	return out, max(orientation, 1), nil
+}
+
+func segment(out []byte, marker byte, data []byte) []byte {
+	out = binary.BigEndian.AppendUint16(append(out, 0xff, marker), uint16(len(data)+2))
+	return append(out, data...)
+}
+
+const pngSignature = "\x89PNG\r\n\x1a\n"
+
+func stripPNG(b []byte) (out []byte, orientation int, err error) {
+	if !bytes.HasPrefix(b, []byte(pngSignature)) {
+		return nil, 0, errFormat
+	}
+	var head, rest []byte
+	for i := len(pngSignature); ; {
+		if i+12 > len(b) {
+			return nil, 0, errFormat
+		}
+		n := int64(binary.BigEndian.Uint32(b[i:]))
+		if n > int64(len(b)-i-12) {
+			return nil, 0, errFormat
+		}
+		end := i + 12 + int(n)
+		chunk, name, data := b[i:end], string(b[i+4:i+8]), b[i+8:end-4]
+		i = end
+		switch name {
+		case "IHDR":
+			head = append(head, chunk...)
+		case "PLTE", "IDAT", "tRNS", "cHRM", "gAMA", "iCCP", "sBIT", "sRGB", "bKGD", "pHYs", "cICP", "mDCV", "cLLI", "acTL", "fcTL", "fdAT":
+			rest = append(rest, chunk...)
+		case "eXIf":
+			if orientation == 0 {
+				orientation = tiffOrientation(data)
+			}
+		}
+		if name == "IEND" {
+			rest = append(rest, chunk...)
+			break
+		}
+	}
+	out = make([]byte, 0, len(b)+64)
+	out = append(append(out, pngSignature...), head...)
+	if orientation > 1 {
+		out = pngChunk(out, "eXIf", orientationTIFF(orientation))
+	}
+	return append(out, rest...), max(orientation, 1), nil
+}
+
+func pngChunk(out []byte, name string, data []byte) []byte {
+	out = binary.BigEndian.AppendUint32(out, uint32(len(data)))
+	start := len(out)
+	out = append(append(out, name...), data...)
+	return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(out[start:]))
+}
+
+func stripWebP(b []byte) (out []byte, orientation int, err error) {
+	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WEBP" {
+		return nil, 0, errFormat
+	}
+	size := int64(binary.LittleEndian.Uint32(b[4:])) + 8
+	if size < 12 || size > int64(len(b)) {
+		return nil, 0, errFormat
+	}
+	b = b[:size]
+	out = append(make([]byte, 0, len(b)+64), b[:12]...)
+	flags := -1 // where the extended header keeps its flags
+	for i := 12; i+8 <= len(b); {
+		name, n := string(b[i:i+4]), int64(binary.LittleEndian.Uint32(b[i+4:]))
+		if n > int64(len(b)-i-8) {
+			return nil, 0, errFormat
+		}
+		data := b[i+8 : i+8+int(n)]
+		i += 8 + int(n+n&1)
+		switch name {
+		case "VP8X":
+			if len(data) < 10 || flags >= 0 {
+				return nil, 0, errFormat
+			}
+			flags = len(out) + 8
+			out = riffChunk(out, name, data)
+		case "VP8 ", "VP8L", "ALPH", "ICCP", "ANIM", "ANMF":
+			out = riffChunk(out, name, data)
+		case "EXIF":
+			if orientation == 0 {
+				orientation = tiffOrientation(bytes.TrimPrefix(data, []byte("Exif\x00\x00")))
+			}
+		}
+	}
+	const exif, xmp = 1 << 3, 1 << 2
+	if flags < 0 {
+		orientation = 0 // the simple format has no metadata, so nobody looks at it
+	} else {
+		out[flags] &^= exif | xmp
+		if orientation > 1 {
+			out[flags] |= exif
+			out = riffChunk(out, "EXIF", orientationTIFF(orientation))
+		}
+	}
+	binary.LittleEndian.PutUint32(out[4:], uint32(len(out)-8))
+	return out, max(orientation, 1), nil
+}
+
+func riffChunk(out []byte, name string, data []byte) []byte {
+	out = binary.LittleEndian.AppendUint32(append(out, name...), uint32(len(data)))
+	out = append(out, data...)
+	if len(data)%2 == 1 {
+		out = append(out, 0)
+	}
+	return out
+}
+
+const orientationTag = 0x0112
+
+// tiffOrientation finds the orientation in Exif data; 0: there is none.
+func tiffOrientation(b []byte) int {
+	if len(b) < 8 {
+		return 0
+	}
+	var order binary.ByteOrder = binary.LittleEndian
+	switch string(b[:4]) {
+	case "II*\x00":
+	case "MM\x00*":
+		order = binary.BigEndian
+	default:
+		return 0
+	}
+	at := int64(order.Uint32(b[4:]))
+	if at+2 > int64(len(b)) {
+		return 0
+	}
+	n := int(order.Uint16(b[at:]))
+	for e := b[at+2:]; n > 0 && len(e) >= 12; n, e = n-1, e[12:] {
+		if order.Uint16(e) == orientationTag {
+			if v := order.Uint16(e[8:]); order.Uint16(e[2:]) == 3 && v >= 1 && v <= 8 {
+				return int(v)
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+// orientationTIFF is Exif data with an orientation and nothing else.
+func orientationTIFF(o int) []byte {
+	b := []byte("II*\x00\x08\x00\x00\x00\x01\x00")
+	for _, v := range []uint16{orientationTag, 3, 1, 0, uint16(o), 0, 0, 0} {
+		b = binary.LittleEndian.AppendUint16(b, v)
+	}
+	return b
+}

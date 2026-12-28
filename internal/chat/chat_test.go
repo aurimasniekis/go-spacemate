@@ -12,10 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aurimasniekis/go-x/sqlitedb"
+
 	"github.com/aurimasniekis/go-spacemate/internal/app"
 	"github.com/aurimasniekis/go-spacemate/internal/apptest"
 	"github.com/aurimasniekis/go-spacemate/internal/board"
 	"github.com/aurimasniekis/go-spacemate/internal/chat"
+	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/spaceman/spacemantest"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 )
@@ -432,5 +435,40 @@ func TestAskSpace(t *testing.T) {
 	w.WithToken(token).Want(http.StatusOK, "POST", "/api/v1/spaces/orbit/ask", map[string]string{"question": "propose something"}, &a)
 	if a.State != "done" || !slices.Equal(a.Tasks, []string{"ORB-1"}) || !strings.HasPrefix(a.Answer, "See ORB-1") {
 		t.Errorf("%+v", a)
+	}
+}
+
+// The files of a conversation go with it, at once, but for what a task uses.
+func TestDeletionTakesTheFiles(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	th := w.start(w.sarah, "look at this")
+	save := func(name string) string {
+		f, err := w.Files.Save(t.Context(), "sarah", name, strings.NewReader(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.ID
+	}
+	said, used, unused := save("said"), save("used"), save("unused")
+	var task board.Task
+	w.sarah.Want(201, "POST", "/api/v1/spaces/orbit/tasks", map[string]any{"title": "Export is broken", "description": "Nothing comes out.", "type": "bug", "priority": "high", "acceptance_criteria": []string{"It works"}}, &task)
+	if err := w.Store.Tx(t.Context(), "test", func(tx *sqlitedb.Tx) error {
+		var seq int64
+		if err := tx.QueryRowContext(t.Context(), `SELECT max(seq) FROM conversation_messages WHERE conversation_id = ?`, th.ID).Scan(&seq); err != nil {
+			return err
+		}
+		return errors.Join(files.ToMessage(t.Context(), tx, seq, "sarah", []string{said, used}), files.ToTask(t.Context(), tx, task.ID, "sarah", []string{used}))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.sarah.Want(204, "DELETE", "/api/v1/conversations/"+th.ID, nil, nil)
+	if _, err := w.Files.Content(t.Context(), said); err == nil {
+		t.Error("a file outlived its conversation")
+	}
+	for _, id := range []string{used, unused} {
+		if _, err := w.Files.Content(t.Context(), id); err != nil {
+			t.Error(err)
+		}
 	}
 }

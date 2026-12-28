@@ -17,6 +17,7 @@ import (
 	"github.com/aurimasniekis/go-x/sse"
 	"github.com/aurimasniekis/go-x/ulid"
 
+	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
 	"github.com/aurimasniekis/go-spacemate/internal/identity"
 	"github.com/aurimasniekis/go-spacemate/internal/modules"
@@ -455,6 +456,9 @@ func (s *Service) operations(ops *httpapi.Operations) {
 			}
 			return nil, s.st.Tx(ctx, "conversation.delete", func(tx *sqlitedb.Tx) error {
 				if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id = ?`, c.ID); err != nil {
+					return err
+				}
+				if err := files.Sweep(ctx, tx); err != nil {
 					return err
 				}
 				return s.st.Record(ctx, tx, store.Change{Kind: "conversation", Action: "delete", ID: c.ID, Owner: a.UserID})

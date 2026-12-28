@@ -44,6 +44,7 @@ import (
 	"github.com/aurimasniekis/go-spacemate/internal/claude"
 	"github.com/aurimasniekis/go-spacemate/internal/config"
 	"github.com/aurimasniekis/go-spacemate/internal/drain"
+	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
 	"github.com/aurimasniekis/go-spacemate/internal/identity"
 	"github.com/aurimasniekis/go-spacemate/internal/mcpapi"
@@ -77,6 +78,8 @@ type App struct {
 	// Spaces and Board are the product: who works where, and on what.
 	Spaces *spaces.Service
 	Board  *board.Service
+	// Files keeps the files of conversations and tasks.
+	Files *files.Service
 	// Chat is the conversation service behind the web chat, Slack and Telegram.
 	Chat     *chat.Service
 	Slack    *slackbot.Bot
@@ -170,13 +173,14 @@ func (a *App) wire(ctx context.Context, o Options) error {
 	// The roles are only read when somebody asks, after every module is known.
 	a.Spaces = spaces.New(a.Store, func() rbac.Policy { return identity.Policy(a.permissions()) }, a.log)
 	a.Board = board.New(a.Store, a.Spaces, a.log, a.URL)
+	a.Files = files.New(a.Store)
 	if o.Runtime == nil {
 		o.Runtime = claude.Runtime{}
 	}
 	a.Chat = chat.New(a.Store, a.Spaces, a.Board, o.Runtime, a.log, a.URL)
 	a.Slack = slackbot.New(a.Store, a.Chat, a.log, o.SlackURL)
 	a.Telegram = telegrambot.New(a.Store, a.Chat, a.Spaces, a.log, o.TelegramURL)
-	a.modules, a.features = []modules.Module{a.core(), a.Spaces.Module(), a.Board.Module(), a.Chat.Module(), a.platforms()}, map[string]bool{}
+	a.modules, a.features = []modules.Module{a.core(), a.Spaces.Module(), a.Board.Module(), a.Files.Module(), a.Chat.Module(), a.platforms()}, map[string]bool{}
 	for _, m := range a.optional() {
 		if a.features[m.id] = m.on; m.on {
 			a.modules = append(a.modules, m.build())
@@ -633,6 +637,8 @@ func (a *App) retain(ctx context.Context) error {
 	remove(keep.ThreadContextDays, `DELETE FROM conversation_summaries WHERE created_at < ?`)
 	remove(keep.ConversationDays, `DELETE FROM conversations WHERE updated_at < ? AND NOT EXISTS (SELECT 1 FROM invocations i WHERE i.conversation_id = conversations.id AND i.state IN ('queued', 'running'))`)
 	remove(keep.ConversationDays, `DELETE FROM outgoing_messages WHERE state NOT IN ('pending', 'sending') AND created_at < ?`)
+	// After the messages, whose files nobody may refer to now.
+	errs = append(errs, a.Files.Retain(ctx, keep.TaskFileDays))
 	remove(keep.NotificationDays, `DELETE FROM notifications WHERE created_at < ?`)
 	remove(keep.MCPDays, `DELETE FROM mcp_calls WHERE at < ?`)
 	remove(keep.DeliveriesDays, `DELETE FROM webhook_deliveries WHERE status IN ('succeeded', 'dead') AND created_at < ?`)

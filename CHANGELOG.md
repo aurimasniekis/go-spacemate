@@ -38,6 +38,9 @@ First version.
   covered it. While a dialog is open, toasts are at the top
 - A change made before a page's first live connection now reaches the page;
   before, it could stay unseen until the next change or a reload
+- Storage for files of every type, with limits under Settings, Files. Location
+  data is removed from JPEG, PNG and WebP, and credentials from plain text. Files
+  cannot be added to conversations and tasks yet
 - A half-typed number is not sent: the field says to complete it or clear it
 - An open dialog or form keeps the record it was opened for, and does not save
   over a newer change; what was typed stays

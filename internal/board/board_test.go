@@ -1,6 +1,7 @@
 package board_test
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"strings"
@@ -525,4 +526,29 @@ func TestList(t *testing.T) {
 	if o.ToReview != 5 || len(o.Spaces) != 2 || len(o.Activity) != 5 {
 		t.Errorf("overview %+v", o)
 	}
+}
+
+// How long the files of a task are kept counts from when it was closed, which
+// neither archiving nor a comment moves.
+func TestWhenATaskWasClosed(t *testing.T) {
+	w := setup(t)
+	max := w.user("max", "editor", w.orbit, "manager")
+	task := w.propose(max, "Old idea")
+	closed := func(step string, want bool) {
+		t.Helper()
+		var at sql.NullInt64
+		if err := w.Store.Read().QueryRowContext(t.Context(), `SELECT closed_at FROM tasks WHERE id = ?`, task.ID).Scan(&at); err != nil || at.Valid != want || (task.State == "archived" && at.Int64 != 5) {
+			t.Errorf("%s: closed at %v, %v", step, at, err)
+		}
+	}
+	closed("proposed", false)
+	max.Want(200, "POST", "/api/v1/tasks/ORB-1/reject", with(seen(task), "comment", "No need for it"), &task)
+	closed("rejected", true)
+	if _, err := w.Store.Write().ExecContext(t.Context(), `UPDATE tasks SET closed_at = 5`); err != nil {
+		t.Fatal(err)
+	}
+	max.Want(200, "POST", "/api/v1/tasks/ORB-1/archive", with(seen(task), "comment", ""), &task)
+	closed("archived", true)
+	max.Want(200, "POST", "/api/v1/tasks/ORB-1/reopen", with(seen(task), "comment", "Asked again"), &task)
+	closed("reopened", false)
 }

@@ -27,7 +27,7 @@ what is stable and why. Everything is below `/api/v1`.
 | `GET /access` | core | signed in. `{roles: [{id,label,description,permissions}], permissions: [{id,label}]}`, weakest role first |
 | `GET/PUT /preferences` | core | the caller's own interface preferences: `{value: object}`, at most 64 KiB |
 | `GET /version`, `GET /health` | core | go-x `buildinfo`, `health` |
-| `GET/PUT /settings/{section}` | core | versioned; sections `general`, `retention`, `spaceman`, `assistant`, `slack`, `telegram`, and `mcp`, `pulse`, `webhooks` while their module is on |
+| `GET/PUT /settings/{section}` | core | versioned; sections `general`, `retention`, `files`, `spaceman`, `assistant`, `slack`, `telegram`, and `mcp`, `pulse`, `webhooks` while their module is on |
 | `/users`, `/users/{id}`, `/users/{id}/reset-two-factor` | users | versioned |
 | `GET /audit-events`, `POST /audit-events/verify` | audit | filters `action, actor_id, target_kind, target_id, outcome, since, until` |
 | `GET /jobs`, `POST /jobs/{name}/run` | jobs | `{name, description, interval_seconds, running, last_run_at, last_duration_ms, last_error, next_run_at, runs, failures}`; run answers 202 at once, 409 while the job is running |
