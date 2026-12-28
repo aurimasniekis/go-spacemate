@@ -225,8 +225,12 @@ func TestTooManyPixels(t *testing.T) {
 		runtime.ReadMemStats(&before)
 		c := check(in)
 		runtime.ReadMemStats(&after)
-		if c.kind != Other || c.reason != ReasonPixels || c.clean || !bytes.Equal(c.content, in) {
+		if c.kind != Other || c.reason != ReasonPixels || !bytes.Equal(c.content, in) {
 			t.Errorf("%s: %s %q", name, c.kind, c.reason)
+		}
+		// A header alone has no structure that can be cleaned.
+		if clean := name == "a real one" || name == "webp"; c.clean != clean {
+			t.Errorf("%s: clean %v", name, c.clean)
 		}
 		if used := after.TotalAlloc - before.TotalAlloc; used > 8<<20 {
 			t.Errorf("%s: %d bytes were needed to say no", name, used)
@@ -288,7 +292,7 @@ func FuzzCheck(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		c := check(b)
-		if c.kind == Image && c.reason != "" || c.kind == Other && c.clean {
+		if c.kind == Image && c.reason != "" || c.kind == Other && c.clean && c.reason != ReasonPixels {
 			t.Errorf("%s %q %v", c.kind, c.reason, c.clean)
 		}
 	})

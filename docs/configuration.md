@@ -51,12 +51,21 @@ ones, but never those of open tasks.
 
 One file can be at most 100 MB, whatever you set. A file is in memory as a whole
 while it is checked and stored, and nothing else is saved while it is written.
-Storing 100 MB took about 430 MB of memory and 0.8 seconds on a server with an
-SSD. Allow for several people adding files at the same time.
+Storing 100 MB took about 400 MB of memory and 0.8 seconds on a server with an
+SSD. Uploads that arrive together share room for 100 MB; the others wait their
+turn.
 
-An image needs memory for its pixels, not for its size: up to 650 MB for a
-moment with 40 megapixels. Images are opened one at a time, and larger ones not
-at all: they are kept, but only as a download.
+An image needs memory for its pixels, not for its size. Images are opened one at
+a time, and only one that has at most 40 megapixels, no side longer than 16,384
+pixels and needs at most about 300 MB. Photos of up to 40 megapixels from phones
+fit. Large images with 16 bits for each colour, with four colours, or that are
+interlaced, progressive or transparent WebP reach the limit sooner. An image
+that is not opened is kept as a download; the metadata of JPEG, PNG and WebP is
+removed all the same.
+
+Give the server at least 1 GB of memory. In trials with files and images at the
+limits it needed up to about 550 MB. The assistant runs Claude Code, which needs
+memory of its own.
 
 Other systems have limits of their own. A Telegram bot downloads at most 20 MB.
 SpaceMan takes 20 files with a task, and files of 25 MB unless its administrator
@@ -72,5 +81,7 @@ API only say that one is stored. An empty field keeps it.
 Tasks, approved texts and their history stay. By default, conversations go 90
 days after their last message together with their files, what was read of others' messages after 30 days,
 notifications after 90 days and the audit log after a year. The files of a task
-go 90 days after it was closed; their names stay. A file that was added but never
+go 90 days after it was closed; their names stay. A file that a conversation
+still shows stays as long as the conversation, and for good when conversations
+are kept for good. A file that was added but never
 sent goes after a day.

@@ -40,7 +40,7 @@ func TestFileSettings(t *testing.T) {
 	}
 
 	// What is stored is under Storage.
-	if _, err := s.Files.Save(t.Context(), "sarah", "notes.txt", strings.NewReader("notes")); err != nil {
+	if _, err := s.Files.Save(t.Context(), "sarah", "notes.txt", -1, strings.NewReader("notes")); err != nil {
 		t.Fatal(err)
 	}
 	res := admin.Do(t.Context(), "GET", "/api/v1/storage", nil, nil)

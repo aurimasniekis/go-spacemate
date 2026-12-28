@@ -2814,7 +2814,7 @@ components:
           minimum: 0
           type: integer
         task_file_days:
-          description: "Content of the files of closed tasks; their names stay. Files of a conversation go with it. 0: keep forever"
+          description: "Content of the files of closed tasks; their names stay. A file that a conversation still shows stays as long as the conversation. 0: keep forever"
           format: int64
           maximum: 36500
           minimum: 0

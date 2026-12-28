@@ -17,14 +17,22 @@ import (
 	"github.com/aurimasniekis/go-spacemate/internal/secret"
 )
 
-// maxPixels is the largest image that is decoded: a file of a few kilobytes can
-// unpack to gigabytes.
-const maxPixels = 40_000_000
+// What is decoded is limited, because a file of a few kilobytes can unpack to
+// gigabytes. An image beyond a limit is kept, but only as a download.
+const (
+	maxPixels = 40_000_000
+	// maxSide: decoders keep whole rows besides the image, so one very long
+	// row costs far more than its pixels.
+	maxSide = 16384
+	// maxDecodeMemory holds what one image needs while it is opened: what its
+	// pixels take, and its file twice, read and cleaned.
+	maxDecodeMemory = 300 * mb
+)
 
 // Reasons why an image is kept as Other.
 const (
-	ReasonPixels  = "too_many_pixels"
-	ReasonDamaged = "damaged" // or uses something the decoder does not know
+	ReasonPixels  = "too_many_pixels" // or too large to open for another cause
+	ReasonDamaged = "damaged"         // or uses something the decoder does not know
 )
 
 // checked is content as it is stored, with what was found out about it.
@@ -68,17 +76,21 @@ func (f format) matches(b []byte) bool {
 	return true
 }
 
+// imageFormat finds the image format content claims to be in.
+func imageFormat(b []byte) (format, bool) {
+	for _, f := range formats {
+		if f.matches(b) {
+			return f, true
+		}
+	}
+	return format{}, false
+}
+
 // check finds out what content is, from the content alone, and cleans what can
 // be cleaned. Whatever is not certainly an image or text stays as it is.
 func check(b []byte) checked {
-	for _, f := range formats {
-		if f.matches(b) {
-			c, reason := checkImage(f, b)
-			if reason != "" {
-				return checked{content: b, kind: Other, mediaType: f.mediaType, reason: reason}
-			}
-			return c
-		}
+	if f, ok := imageFormat(b); ok {
+		return checkImage(f, b)
 	}
 	if isText(b) {
 		clean, n := secret.Remove(b)
@@ -91,40 +103,46 @@ func check(b []byte) checked {
 	return checked{content: b, kind: Other, mediaType: mediaType}
 }
 
-func checkImage(f format, b []byte) (c checked, reason string) {
+func checkImage(f format, b []byte) (c checked) {
+	kept := checked{content: b, kind: Other, mediaType: f.mediaType, reason: ReasonDamaged}
 	// The decoders are not ours, and the file is somebody's.
 	defer func() {
 		if recover() != nil {
-			c, reason = checked{}, ReasonDamaged
+			c = kept
 		}
 	}()
 	size, err := f.config(b)
 	if err != nil || size.Width <= 0 || size.Height <= 0 {
-		return c, ReasonDamaged
+		return kept
 	}
-	if int64(size.Width)*int64(size.Height) > maxPixels {
-		return c, ReasonPixels
-	}
-	c = checked{content: b, kind: Image, mediaType: f.mediaType, width: size.Width, height: size.Height}
-	orientation := 1
+	large := int64(size.Width)*int64(size.Height) > maxPixels || max(size.Width, size.Height) > maxSide
+	content, orientation, clean := b, 1, false
 	if f.strip != nil {
-		if c.content, orientation, err = f.strip(b); err != nil {
-			return c, ReasonDamaged
+		if content, orientation, err = f.strip(b); err != nil {
+			if large {
+				kept.reason = ReasonPixels
+			}
+			return kept
 		}
-		c.clean = true
+		clean = true
+	}
+	if large || decodeMemory(f.mediaType, content, size)+2*int64(len(b)) > maxDecodeMemory {
+		// Cutting out metadata needs no decoding, so it is done all the same.
+		return checked{content: content, kind: Other, mediaType: f.mediaType, reason: ReasonPixels, clean: clean}
 	}
 	// What is stored is what was tried.
-	m, err := f.decode(c.content)
+	m, err := f.decode(content)
 	if err != nil {
-		return c, ReasonDamaged
+		return kept
 	}
-	if c.preview, err = preview(m, orientation, len(c.content)); err != nil {
-		return c, ReasonDamaged
+	c = checked{content: content, kind: Image, mediaType: f.mediaType, width: size.Width, height: size.Height, clean: clean}
+	if c.preview, err = preview(m, orientation, len(content)); err != nil {
+		return kept
 	}
 	if orientation >= 5 {
 		c.width, c.height = c.height, c.width
 	}
-	return c, ""
+	return c
 }
 
 // isText reports whether b is UTF-8 without the control characters that only

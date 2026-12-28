@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
+	"slices"
 )
 
 // The functions here cut metadata out of images without decoding or
@@ -23,7 +24,9 @@ func stripJPEG(b []byte) (out []byte, orientation int, err error) {
 	if len(b) < 4 || b[0] != 0xff || b[1] != 0xd8 {
 		return nil, 0, errFormat
 	}
-	var head, rest []byte
+	// What is kept goes into one buffer, so a large file is copied once.
+	out = append(make([]byte, 0, len(b)+64), 0xff, 0xd8)
+	head := len(out) // where the orientation goes
 	scans := 0
 	for i := 2; ; {
 		// Garbage and fill bytes between segments are skipped, as decoders do.
@@ -54,19 +57,20 @@ func stripJPEG(b []byte) (out []byte, orientation int, err error) {
 		data := b[i+2 : i+n]
 		i += n
 		switch {
-		case marker == 0xe0 && len(head) == 0 && len(data) >= 14 && bytes.HasPrefix(data, []byte("JFIF\x00")):
-			head = segment(head, marker, append(bytes.Clone(data[:12]), 0, 0)) // without its thumbnail
+		case marker == 0xe0 && len(out) == 2 && len(data) >= 14 && bytes.HasPrefix(data, []byte("JFIF\x00")):
+			out = segment(out, marker, append(bytes.Clone(data[:12]), 0, 0)) // without its thumbnail
+			head = len(out)
 		case marker == 0xe1 && bytes.HasPrefix(data, []byte("Exif\x00\x00")) && orientation == 0:
 			orientation = tiffOrientation(data[6:])
 		case marker == 0xe2 && bytes.HasPrefix(data, []byte("ICC_PROFILE\x00")):
-			rest = segment(rest, marker, data)
+			out = segment(out, marker, data)
 		case marker == 0xee && bytes.HasPrefix(data, []byte("Adobe")) && len(data) >= 12:
-			rest = segment(rest, marker, data[:12])
+			out = segment(out, marker, data[:12])
 		case marker == 0xda:
 			if scans++; scans > maxScans {
 				return nil, 0, errFormat
 			}
-			rest = segment(rest, marker, data)
+			out = segment(out, marker, data)
 			start := i
 			for i+1 < len(b) && (b[i] != 0xff || b[i+1] == 0 || b[i+1] >= 0xd0 && b[i+1] <= 0xd7) {
 				i++
@@ -74,17 +78,15 @@ func stripJPEG(b []byte) (out []byte, orientation int, err error) {
 			if i+1 >= len(b) {
 				return nil, 0, errFormat
 			}
-			rest = append(rest, b[start:i]...)
+			out = append(out, b[start:i]...)
 		case marker >= 0xc0 && marker <= 0xcf || marker >= 0xdb && marker <= 0xdd: // frame, tables, restart interval
-			rest = segment(rest, marker, data)
+			out = segment(out, marker, data)
 		}
 	}
-	out = make([]byte, 0, len(head)+len(rest)+64)
-	out = append(append(out, 0xff, 0xd8), head...)
+	out = append(out, 0xff, 0xd9)
 	if orientation > 1 {
-		out = segment(out, 0xe1, append([]byte("Exif\x00\x00"), orientationTIFF(orientation)...))
+		out = slices.Insert(out, head, segment(nil, 0xe1, append([]byte("Exif\x00\x00"), orientationTIFF(orientation)...))...)
 	}
-	out = append(append(out, rest...), 0xff, 0xd9)
 	return out, max(orientation, 1), nil
 }
 
@@ -99,7 +101,8 @@ func stripPNG(b []byte) (out []byte, orientation int, err error) {
 	if !bytes.HasPrefix(b, []byte(pngSignature)) {
 		return nil, 0, errFormat
 	}
-	var head, rest []byte
+	out = append(make([]byte, 0, len(b)+64), pngSignature...)
+	head := len(out) // where the orientation goes: after IHDR
 	for i := len(pngSignature); ; {
 		if i+12 > len(b) {
 			return nil, 0, errFormat
@@ -113,25 +116,24 @@ func stripPNG(b []byte) (out []byte, orientation int, err error) {
 		i = end
 		switch name {
 		case "IHDR":
-			head = append(head, chunk...)
+			out = append(out, chunk...)
+			head = len(out)
 		case "PLTE", "IDAT", "tRNS", "cHRM", "gAMA", "iCCP", "sBIT", "sRGB", "bKGD", "pHYs", "cICP", "mDCV", "cLLI", "acTL", "fcTL", "fdAT":
-			rest = append(rest, chunk...)
+			out = append(out, chunk...)
 		case "eXIf":
 			if orientation == 0 {
 				orientation = tiffOrientation(data)
 			}
 		}
 		if name == "IEND" {
-			rest = append(rest, chunk...)
+			out = append(out, chunk...)
 			break
 		}
 	}
-	out = make([]byte, 0, len(b)+64)
-	out = append(append(out, pngSignature...), head...)
 	if orientation > 1 {
-		out = pngChunk(out, "eXIf", orientationTIFF(orientation))
+		out = slices.Insert(out, head, pngChunk(nil, "eXIf", orientationTIFF(orientation))...)
 	}
-	return append(out, rest...), max(orientation, 1), nil
+	return out, max(orientation, 1), nil
 }
 
 func pngChunk(out []byte, name string, data []byte) []byte {

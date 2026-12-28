@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/aurimasniekis/go-x/keyring"
@@ -58,7 +60,7 @@ func (w world) limits(change func(*settings.FilesValues)) {
 
 func (w world) save(name, content string) files.File {
 	w.Helper()
-	f, err := w.Save(w.Context(), "sarah", name, strings.NewReader(content))
+	f, err := w.Save(w.Context(), "sarah", name, int64(len(content)), strings.NewReader(content))
 	if err != nil {
 		w.Fatal(err)
 	}
@@ -164,7 +166,7 @@ func TestSizeOfOneFile(t *testing.T) {
 	w.limits(func(v *settings.FilesValues) { v.FileMB = 1 })
 	big := strings.Repeat("a", 1<<20)
 	f := w.save("just.txt", big)
-	if _, err := w.Save(t.Context(), "sarah", "over.txt", strings.NewReader(big+"a")); refused(err) != files.ReasonTooLarge || !strings.Contains(err.Error(), "1 MB") {
+	if _, err := w.Save(t.Context(), "sarah", "over.txt", -1, strings.NewReader(big+"a")); refused(err) != files.ReasonTooLarge || !strings.Contains(err.Error(), "1 MB") {
 		t.Errorf("one byte too many: %v", err)
 	}
 	// A lower limit is for new files.
@@ -183,6 +185,75 @@ func TestSizeOfOneFile(t *testing.T) {
 	}
 }
 
+// sender is an upload that waits until it is let go.
+type sender struct {
+	asked, send chan struct{}
+	once        sync.Once
+	r           io.Reader
+}
+
+func newSender(content string) *sender {
+	return &sender{asked: make(chan struct{}), send: make(chan struct{}), r: strings.NewReader(content)}
+}
+
+func (s *sender) Read(p []byte) (int, error) {
+	s.once.Do(func() { close(s.asked); <-s.send })
+	return s.r.Read(p)
+}
+
+// Uploads share the memory for what they read: one that does not fit is not
+// read before there is room, and stops waiting with its request.
+func TestUploadsWaitForMemory(t *testing.T) {
+	w := setup(t)
+	w.limits(func(v *settings.FilesValues) { v.FileMB, v.PersonDailyMB = settings.MaxFileMB, 0 })
+	save := func(ctx context.Context, size int64, r io.Reader) chan error {
+		done := make(chan error, 1)
+		go func() {
+			_, err := w.Save(ctx, "sarah", "x", size, r)
+			done <- err
+		}()
+		return done
+	}
+	// The largest file there may be takes all the room, and gets through.
+	large := newSender("large")
+	first := save(t.Context(), settings.MaxFileMB<<20, large)
+	<-large.asked
+	// An upload of unknown size may be as large, so it waits too.
+	for _, size := range []int64{1, -1} {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		r := newSender("s")
+		if err := <-save(ctx, size, r); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("size %d: %v", size, err)
+		}
+		select {
+		case <-r.asked:
+			t.Errorf("size %d: it was read without room", size)
+		default:
+		}
+		cancel()
+	}
+	small := save(t.Context(), 1, strings.NewReader("s"))
+	close(large.send)
+	w.must(<-first)
+	w.must(<-small)
+}
+
+func TestAnnouncedSize(t *testing.T) {
+	w := setup(t)
+	if _, err := w.Save(t.Context(), "sarah", "x", 3, strings.NewReader("four")); err == nil {
+		t.Error("more than announced was accepted")
+	}
+	// Too large by what is announced is not read at all.
+	if _, err := w.Save(t.Context(), "sarah", "x", 21<<20, iotest.ErrReader(errors.New("read"))); refused(err) != files.ReasonTooLarge {
+		t.Errorf("too large: %v", err)
+	}
+	cut := io.MultiReader(strings.NewReader("half"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	if _, err := w.Save(t.Context(), "sarah", "x", 8, cut); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("a broken upload: %v", err)
+	}
+	w.want("nothing of these", nil)
+}
+
 // Many uploads at the same time never get past a limit together.
 func TestLimitsHoldInParallel(t *testing.T) {
 	for reason, limit := range map[string]func(*settings.FilesValues){
@@ -199,7 +270,7 @@ func TestLimitsHoldInParallel(t *testing.T) {
 				b := make([]byte, 300<<10)
 				_, _ = rand.Read(b)
 				wg.Go(func() {
-					_, err := w.Save(t.Context(), "sarah", "x.bin", bytes.NewReader(b))
+					_, err := w.Save(t.Context(), "sarah", "x.bin", -1, bytes.NewReader(b))
 					mu.Lock()
 					defer mu.Unlock()
 					switch {
@@ -216,7 +287,7 @@ func TestLimitsHoldInParallel(t *testing.T) {
 			if stored != 3 || other != 9 {
 				t.Errorf("%d stored and %d refused, want 3 and 9", stored, other)
 			}
-			_, err := w.Save(t.Context(), "max", "y.bin", bytes.NewReader(make([]byte, 300<<10)))
+			_, err := w.Save(t.Context(), "max", "y.bin", -1, bytes.NewReader(make([]byte, 300<<10)))
 			if want := map[string]string{files.ReasonFull: files.ReasonFull}[reason]; refused(err) != want {
 				t.Errorf("somebody else: %v", err)
 			}
@@ -232,7 +303,7 @@ func TestAttach(t *testing.T) {
 	w := setup(t)
 	w.limits(func(v *settings.FilesValues) { v.MessageFiles, v.TaskFiles = 2, 3 })
 	a, b, c, d := w.save("a", "a").ID, w.save("b", "b").ID, w.save("c", "c").ID, w.save("d", "d").ID
-	theirs, err := w.Save(t.Context(), "max", "x", strings.NewReader("x"))
+	theirs, err := w.Save(t.Context(), "max", "x", -1, strings.NewReader("x"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +468,7 @@ func TestBackupHoldsFiles(t *testing.T) {
 	}
 	content := make([]byte, 3<<20)
 	_, _ = rand.Read(content)
-	f, err := files.New(open(path)).Save(t.Context(), "sarah", "x.bin", bytes.NewReader(content))
+	f, err := files.New(open(path)).Save(t.Context(), "sarah", "x.bin", -1, bytes.NewReader(content))
 	if err != nil {
 		t.Fatal(err)
 	}

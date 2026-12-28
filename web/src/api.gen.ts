@@ -3354,7 +3354,7 @@ export interface components {
             notification_days: number;
             /**
              * Format: int64
-             * @description Content of the files of closed tasks; their names stay. Files of a conversation go with it. 0: keep forever
+             * @description Content of the files of closed tasks; their names stay. A file that a conversation still shows stays as long as the conversation. 0: keep forever
              */
             task_file_days: number;
             /**

@@ -444,7 +444,7 @@ func TestDeletionTakesTheFiles(t *testing.T) {
 	w := setup(t)
 	th := w.start(w.sarah, "look at this")
 	save := func(name string) string {
-		f, err := w.Files.Save(t.Context(), "sarah", name, strings.NewReader(name))
+		f, err := w.Files.Save(t.Context(), "sarah", name, -1, strings.NewReader(name))
 		if err != nil {
 			t.Fatal(err)
 		}

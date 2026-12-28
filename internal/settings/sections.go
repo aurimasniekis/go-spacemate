@@ -42,7 +42,7 @@ type RetentionValues struct {
 	ConversationDays  int `json:"conversation_days" minimum:"0" maximum:"36500" doc:"Conversations nobody continued; 0: keep forever"`
 	ThreadContextDays int `json:"thread_context_days" minimum:"0" maximum:"36500" doc:"Messages of others that were read as context, and summaries; 0: keep forever"`
 	NotificationDays  int `json:"notification_days" minimum:"0" maximum:"36500" doc:"Notifications and messages that were sent; 0: keep forever"`
-	TaskFileDays      int `json:"task_file_days" minimum:"0" maximum:"36500" doc:"Content of the files of closed tasks; their names stay. Files of a conversation go with it. 0: keep forever"`
+	TaskFileDays      int `json:"task_file_days" minimum:"0" maximum:"36500" doc:"Content of the files of closed tasks; their names stay. A file that a conversation still shows stays as long as the conversation. 0: keep forever"`
 }
 
 // Retention is the section of RetentionValues.
