@@ -30,7 +30,7 @@ export function DecisionDialog({ task: given, decision, onClose }: { task: Task;
 
 const Changed = () => (
   <Notice tone="warning" icon title="The task changed while you looked at it">
-    Close this, read the new version and decide again.
+    Copy what you typed if you want to keep it. Then close this, read the new version and decide again.
   </Notice>
 )
 

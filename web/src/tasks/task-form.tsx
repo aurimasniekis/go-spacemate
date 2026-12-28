@@ -29,6 +29,14 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
   // The text and its version stay as they were when the dialog opened, so that
   // saving cannot undo a newer change.
   const [task] = React.useState(given)
+  // The answer to a save of a closed dialog does nothing to what is open now.
+  const open = React.useRef(true)
+  React.useEffect(() => {
+    open.current = true
+    return () => {
+      open.current = false
+    }
+  }, [])
   const save = useAppMutation({
     mutationFn: (v: Values): Promise<Task> =>
       task ? api.put('/tasks/{id}', { path: { id: task.id }, body: inputOf(v), ifMatch: task.etag }) : api.post('/spaces/{id}/tasks', { path: { id: v.space }, body: inputOf(v) }),
@@ -40,6 +48,7 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
     defaultValues: valuesOf(task, space ?? (spaces.length === 1 ? spaces[0]!.slug : '')),
     ...serverSubmit(async (values: Values) => {
       const saved = await save.mutateAsync(values)
+      if (!open.current) return
       onSaved?.(saved)
       onClose()
     }, ['title', 'description', 'type', 'priority', 'labels', 'acceptance_criteria']),

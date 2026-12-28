@@ -77,11 +77,15 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
   const spaces = useQuery(spacesQuery)
   const navigate = useNavigate()
   const list = (spaces.data?.items ?? []).filter((s) => s.enabled)
-  const [chosen, setChosen] = React.useState(given)
+  // The ID of the chosen space: its name and address may change.
+  const [chosen, setChosen] = React.useState<string>()
   const [text, setText] = React.useState(given ? 'I want to propose a task: ' : '')
-  const space = list.find((s) => s.slug === chosen) ?? list[0]
-  // Once shown, the choice stays, however the list of spaces changes.
-  if (space && !chosen) setChosen(space.slug)
+  // The first choice is the space of the address, else the first one. After it
+  // nothing but the person chooses another.
+  const first = given ? list.find((s) => s.slug === given) : list[0]
+  if (!chosen && first) setChosen(first.id)
+  const space = chosen ? list.find((s) => s.id === chosen) : first
+  const missing = !!spaces.data && !space
   const start = useAppMutation({
     mutationFn: () => api.post('/conversations', { body: { space_id: space!.id, text } }),
     invalidate: [['conversations']],
@@ -100,9 +104,14 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
         </Text>
         <label className="flex items-center gap-2 text-secondary">
           Space
-          <NativeSelect value={space?.slug ?? ''} onChange={(e) => setChosen(e.target.value)}>
+          <NativeSelect value={space?.id ?? ''} onChange={(e) => setChosen(e.target.value)}>
+            {missing && (
+              <option value="" disabled>
+                Choose a space
+              </option>
+            )}
             {list.map((s) => (
-              <option key={s.id} value={s.slug}>
+              <option key={s.id} value={s.id}>
                 {s.name}
               </option>
             ))}
@@ -115,13 +124,18 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
             </Button>
           ))}
         </div>
+        {missing && (
+          <Notice tone="warning" icon title="Choose a space">
+            The space of this conversation is not available. Your text is still here; choose another space to send it.
+          </Notice>
+        )}
         {start.isError && (
           <Notice tone="danger" icon title="The question was not sent">
             {errorMessage(start.error)}
           </Notice>
         )}
       </div>
-      <MessageBox text={text} onText={setText} busy={start.isPending} onSend={() => space && start.mutate(undefined, { onSuccess: (c) => void navigate({ to: '/conversations/$id', params: { id: c.id } }) })} />
+      <MessageBox text={text} onText={setText} busy={start.isPending} disabled={!space} onSend={() => space && start.mutate(undefined, { onSuccess: (c) => void navigate({ to: '/conversations/$id', params: { id: c.id } }) })} />
     </div>
   )
 }

@@ -15,6 +15,7 @@ import { DecisionDialog, type Decision } from '@/tasks/decide'
 import { columns, DeliveryBadge, Labels, options, priorities, PriorityLabel, SpaceMark, StateBadge, states, TypeLabel, types, undecided } from '@/tasks/meta'
 import { changed, spacesQuery, taskPath, taskQuery, tasksQuery, type Task, type TaskState } from '@/tasks/queries'
 import { TaskDialog } from '@/tasks/task-form'
+import { StaleTask } from '@/tasks/stale'
 import { describe, TaskActions, TaskBody, TaskFacts } from '@/tasks/task-view'
 
 const stateNames = Object.keys(states) as TaskState[]
@@ -22,8 +23,13 @@ const stateNames = Object.keys(states) as TaskState[]
 export const Route = createFileRoute('/_app/spaces/$slug/')({
   // Everything the page shows is in the address, so a view can be shared.
   validateSearch: searchParams({ view: asOneOf(['board', 'list']), q: asText, type: asOneOf(Object.keys(types) as Task['type'][]), priority: asOneOf(Object.keys(priorities) as Task['priority'][]), state: asOneOf(stateNames), mine: asBoolean, cursor: asText, task: asText }),
-  component: SpacePage,
+  component: OneSpace,
 })
+
+// A board keeps nothing of another space.
+function OneSpace() {
+  return <SpacePage key={Route.useParams().slug} />
+}
 
 function SpacePage() {
   const { slug } = Route.useParams()
@@ -125,9 +131,7 @@ function SpaceBoard({ filter, review, onOpen }: { filter: Filters; review: boole
   // A move that opens a dialog is only settled there: until then the promise of the card is open, and a refusal puts it back.
   const settle = React.useRef<(ok: boolean) => void>(undefined)
   const ready = useAppMutation({ mutationFn: (t: Task) => api.post('/tasks/{id}/ready', { path: { id: t.id }, body: { revision: t.revision, version: t.version } }), success: 'It is ready for review.', invalidate: changed })
-  if (q.isError) return <Notice tone="danger" icon title="The board could not be loaded">{errorMessage(q.error)}</Notice>
-  if (!q.data) return <Skeleton className="h-96" />
-  const tasks = q.data.items ?? []
+  const tasks = q.data?.items ?? []
   const move = ({ card, to }: { card: Task; to: string }) => {
     if (to === card.state) return undefined
     if (!undecided.includes(card.state)) return Promise.reject(new Error('SpaceMan decides how this task goes on'))
@@ -140,21 +144,29 @@ function SpaceBoard({ filter, review, onOpen }: { filter: Filters; review: boole
   }
   return (
     <>
-      {q.data.next_cursor && (
+      {q.isError && (
+        <Notice tone="danger" icon title={q.data ? 'The board could not be loaded again' : 'The board could not be loaded'} className="mb-3">
+          {errorMessage(q.error)}
+        </Notice>
+      )}
+      {!q.data && !q.isError && <Skeleton className="h-96" />}
+      {q.data?.next_cursor && (
         <Notice tone="info" className="mb-3">
           The board shows the {boardLimit} tasks that changed last. Use the list or a filter to find older ones.
         </Notice>
       )}
-      <Board
-        label="Tasks"
-        // They share the width, and scroll only when they would get too narrow.
-        classNames={{ column: 'md:w-auto md:min-w-44 md:flex-1' }}
-        columns={columns.map((id) => ({ id, title: states[id].label, cards: tasks.filter((t) => t.state === id), locked: !['needs_information', 'ready', 'accepted'].includes(id) }))}
-        cardId={(t) => t.id}
-        cardLabel={describe}
-        renderCard={(t) => <TaskCard task={t} onOpen={() => onOpen(t)} />}
-        onMove={review ? move : undefined}
-      />
+      {q.data && (
+        <Board
+          label="Tasks"
+          // They share the width, and scroll only when they would get too narrow.
+          classNames={{ column: 'md:w-auto md:min-w-44 md:flex-1' }}
+          columns={columns.map((id) => ({ id, title: states[id].label, cards: tasks.filter((t) => t.state === id), locked: !['needs_information', 'ready', 'accepted'].includes(id) }))}
+          cardId={(t) => t.id}
+          cardLabel={describe}
+          renderCard={(t) => <TaskCard task={t} onOpen={() => onOpen(t)} />}
+          onMove={review ? move : undefined}
+        />
+      )}
       {decision && (
         <DecisionDialog
           {...decision}
@@ -256,16 +268,17 @@ function TaskDrawer({ id, onClose }: { id: string; onClose: () => void }) {
           )
         }
       >
-        {q.isError ? (
-          <Notice tone="danger" icon title="The task could not be loaded">
-            {errorMessage(q.error)}
-          </Notice>
-        ) : t ? (
+        {t ? (
           <div key={t.id} className="grid gap-5">
+            {q.isError && <StaleTask error={q.error} />}
             <TaskActions task={t} />
             <TaskFacts task={t} />
             <TaskBody task={t} similar />
           </div>
+        ) : q.isError ? (
+          <Notice tone="danger" icon title="The task could not be loaded">
+            {errorMessage(q.error)}
+          </Notice>
         ) : (
           <Skeleton className="h-64" />
         )}

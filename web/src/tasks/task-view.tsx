@@ -176,7 +176,7 @@ function Delivery({ task }: { task: TaskDetail }) {
 
 function Discussion({ task }: { task: TaskDetail }) {
   const [text, setText] = React.useState('')
-  const send = useAppMutation({ mutationFn: () => api.post('/tasks/{id}/comments', { path: { id: task.id }, body: { body: text } }), success: 'Your comment was added.', invalidate: changed })
+  const send = useAppMutation({ mutationFn: (body: string) => api.post('/tasks/{id}/comments', { path: { id: task.id }, body: { body } }), success: 'Your comment was added.', invalidate: changed })
   const id = React.useId()
   return (
     <section aria-labelledby={id} className="grid grid-cols-1 gap-4">
@@ -198,7 +198,8 @@ function Discussion({ task }: { task: TaskDetail }) {
           className="grid justify-items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault()
-            if (text.trim()) send.mutate(undefined, { onSuccess: () => setText('') })
+            // What was written while it was on its way stays.
+            if (text.trim()) send.mutate(text, { onSuccess: () => setText((now) => (now === text ? '' : now)) })
           }}
         >
           <Textarea aria-label="Comment" placeholder={task.state === 'needs_information' && task.mine ? 'Answer the question' : 'Write a comment'} minRows={2} value={text} onChange={(e) => setText(e.target.value)} />

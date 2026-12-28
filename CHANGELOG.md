@@ -27,3 +27,7 @@ First version.
 - The demo knows time zone names on systems without time zone files
 - An open dialog or form keeps the record it was opened for, and does not save
   over a newer change; what was typed stays
+- A task, board or conversation that is shown stays, with a notice, when loading
+  it again fails
+- What is written while a comment or message is being sent is not cleared
+- Deleting a conversation goes back to the list

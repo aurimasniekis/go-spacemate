@@ -6,6 +6,7 @@ import { NavLink } from '@aurimasniekis/ts-x-ui/navigation'
 import { useConfirm } from '@aurimasniekis/ts-x-ui/notifications'
 import { useCan } from '@aurimasniekis/ts-x-ui/permissions'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { Bot, Lock, SendHorizontal, Square, Trash2 } from 'lucide-react'
 import { api } from '@/api'
 import { sources } from '@/tasks/meta'
@@ -24,8 +25,9 @@ export function ThreadView({ id, back }: { id: string; back?: React.ReactNode })
   const [inspected, setInspected] = React.useState<Thread>()
   const q = useQuery({ ...conversationQuery(id), enabled: !inspected })
   if (inspected) return <Shown thread={inspected} back={back} inspecting />
-  if (q.isError) return <Closed id={id} back={back} message={errorMessage(q.error)} onOpen={setInspected} />
-  return q.data ? <Shown thread={q.data} back={back} /> : <Spinner className="m-6" />
+  // A conversation that is shown, and what is typed in it, stays when only loading it again failed.
+  if (q.data) return <Shown thread={q.data} back={back} problem={q.isError ? errorMessage(q.error) : undefined} />
+  return q.isError ? <Closed id={id} back={back} message={errorMessage(q.error)} onOpen={setInspected} /> : <Spinner className="m-6" />
 }
 
 /** A private conversation of somebody else. Administrators may open it with a reason, which the audit log keeps. */
@@ -60,8 +62,9 @@ function Closed({ id, back, message, onOpen }: { id: string; back?: React.ReactN
   )
 }
 
-function Shown({ thread: t, back, inspecting }: { thread: Thread; back?: React.ReactNode; inspecting?: boolean }) {
+function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?: React.ReactNode; inspecting?: boolean; problem?: string }) {
   const client = useQueryClient()
+  const navigate = useNavigate()
   const refresh = () => void client.invalidateQueries({ queryKey: ['conversations'] })
   const draft = useAnswer(t.id, t.working && !inspecting, refresh)
   const end = React.useRef<HTMLDivElement>(null)
@@ -70,7 +73,7 @@ function Shown({ thread: t, back, inspecting }: { thread: Thread; back?: React.R
     end.current?.scrollIntoView({ block: 'nearest' })
   }, [count])
   const cancel = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/cancel', { path: { id: t.id } }), invalidate: [['conversations']] })
-  const remove = useAppMutation({ mutationFn: () => api.delete('/conversations/{id}', { path: { id: t.id } }), success: 'The conversation was deleted.', invalidate: [['conversations']] })
+  const remove = useAppMutation({ mutationFn: () => api.delete('/conversations/{id}', { path: { id: t.id } }), success: 'The conversation was deleted.', invalidate: [['conversations']], onSuccess: () => void navigate({ to: '/conversations' }) })
   const confirm = useConfirm()
   const people = new Set(t.messages?.filter((m) => m.kind === 'human').map((m) => m.author_id))
   const failed = t.requests?.at(-1)?.state === 'failed' ? t.requests.at(-1) : undefined
@@ -116,6 +119,11 @@ function Shown({ thread: t, back, inspecting }: { thread: Thread; back?: React.R
           )}
         </ol>
         <div className="mx-auto grid max-w-3xl gap-3 px-4 pb-4">
+          {problem && (
+            <Notice tone="danger" icon title="The conversation could not be loaded again">
+              {problem} What you see is what was loaded before.
+            </Notice>
+          )}
           {failed && (
             <Notice tone="danger" icon title="There is no answer">
               {failed.error || 'The assistant could not answer. Try again, or tell an administrator.'}
@@ -188,13 +196,14 @@ function Message({ m, external, request }: { m: NonNullable<Thread['messages']>[
 
 function Composer({ conversation, working, onStop }: { conversation: string; working: boolean; onStop: () => void }) {
   const [text, setText] = React.useState('')
-  const send = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/messages', { path: { id: conversation }, body: { text } }), invalidate: [['conversations']] })
-  return <MessageBox text={text} onText={setText} busy={send.isPending} working={working} onStop={onStop} onSend={() => send.mutate(undefined, { onSuccess: () => setText('') })} />
+  const send = useAppMutation({ mutationFn: (sent: string) => api.post('/conversations/{id}/messages', { path: { id: conversation }, body: { text: sent } }), invalidate: [['conversations']] })
+  // What was written while it was on its way stays.
+  return <MessageBox text={text} onText={setText} busy={send.isPending} working={working} onStop={onStop} onSend={() => send.mutate(text, { onSuccess: () => setText((now) => (now === text ? '' : now)) })} />
 }
 
 /** The box to write in: Enter sends, Shift and Enter starts a line. */
-export function MessageBox({ text, onText, busy, working, onSend, onStop }: { text: string; onText: (t: string) => void; busy?: boolean; working?: boolean; onSend: () => void; onStop?: () => void }) {
-  const go = () => text.trim() && !busy && onSend()
+export function MessageBox({ text, onText, busy, disabled, working, onSend, onStop }: { text: string; onText: (t: string) => void; busy?: boolean; disabled?: boolean; working?: boolean; onSend: () => void; onStop?: () => void }) {
+  const go = () => text.trim() && !busy && !disabled && onSend()
   return (
     <form
       className="border-t border-subtle p-3"
@@ -219,7 +228,7 @@ export function MessageBox({ text, onText, busy, working, onSend, onStop }: { te
           }}
         />
         {working && onStop && <IconButton label="Stop" icon={<Square />} onClick={onStop} />}
-        <Button type="submit" variant="primary" size="icon" aria-label="Send" loading={busy} disabled={!text.trim()}>
+        <Button type="submit" variant="primary" size="icon" aria-label="Send" loading={busy} disabled={disabled || !text.trim()}>
           <SendHorizontal aria-hidden="true" />
         </Button>
       </div>

@@ -18,8 +18,7 @@ export const Route = createFileRoute('/_app/settings/users')({
 const emailOf = (u: object) => (u as Partial<Schemas['IdentityUser']>).email ?? ''
 
 function Dialog(props: Pick<UserDialogProps, 'user' | 'onClose'>) {
-  // The dialog keeps the account it was opened for, also when a slower answer
-  // brings another one.
+  // The dialog keeps the account it was opened for.
   const [user] = React.useState(props.user)
   const [email, setEmail] = React.useState(user ? emailOf(user.data) : '')
   return (
