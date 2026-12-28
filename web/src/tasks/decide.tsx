@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Button, Dialog, Input, KVList, Notice, NativeSelect, Select, Skeleton, Text, Textarea, Field } from '@aurimasniekis/ts-x-ui'
-import { ApiError, errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { Markdown } from '@aurimasniekis/ts-x-ui/markdown'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Schemas } from '@/api'
@@ -11,13 +11,6 @@ export type Decision = 'approve' | 'edit' | 'question' | 'reject' | 'duplicate' 
 
 /** What the reviewer looked at: the server refuses a decision about anything else. */
 const seen = (t: Task) => ({ revision: t.revision, version: t.version })
-
-/**
- * Whether the dialog has to tell why it did not work. Not for a session that
- * ended: the dialog over the page asks to sign in again, and this notice would
- * still be there afterwards.
- */
-const failed = (error: unknown) => !!error && !(error instanceof ApiError && error.code === 'unauthenticated')
 
 /** DecisionDialog asks what a decision needs and carries it out. */
 export function DecisionDialog({ task: given, decision, onClose }: { task: Task; decision: Decision; onClose: (done: boolean) => void }) {
@@ -69,7 +62,7 @@ function ApproveDialog({ task, stale, edit, onClose }: { task: Task; stale: bool
       >
         <div className="grid gap-4">
           {stale && <Changed />}
-          {failed(approve.error) && (
+          {approve.isError && (
             <Notice tone="danger" icon title="Nothing was sent">
               {errorMessage(approve.error)}
             </Notice>
@@ -184,7 +177,7 @@ function OtherDialog({ task, stale, decision, onClose }: { task: Task; stale: bo
           }}
         >
           {outdated && <Changed />}
-          {failed(act.error) && (
+          {act.isError && (
             <Notice tone="danger" icon title="That did not work">
               {errorMessage(act.error)}
             </Notice>

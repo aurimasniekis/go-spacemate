@@ -1493,7 +1493,9 @@ export interface paths {
         get?: never;
         /**
          * Add a member or change their role
-         * @description Requires `spaces:manage`.
+         * @description Somebody who is not a member is added. Send If-Match: * when changing a role: refused with 412 if they are not a member. Leave it out to add.
+         *
+         *     Requires `spaces:manage`.
          */
         put: operations["set-space-member"];
         post?: never;
@@ -3190,7 +3192,7 @@ export interface components {
              */
             runs: number;
         };
-        "Set-space-memberRequest": {
+        SetMemberInputBody: {
             /** @enum {string} */
             role: "viewer" | "contributor" | "manager";
         };
@@ -6593,7 +6595,10 @@ export interface operations {
     "set-space-member": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Send * when changing a role: refused with 412 if they are not a member. Leave out to add. */
+                "If-Match"?: string;
+            };
             path: {
                 id: string;
                 user_id: string;
@@ -6602,7 +6607,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Set-space-memberRequest"];
+                "application/json": components["schemas"]["SetMemberInputBody"];
             };
         };
         responses: {

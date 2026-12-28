@@ -24,6 +24,41 @@ async function box(page: Page, title: string) {
   })
 }
 
+/** Waits for this many frames to be drawn. */
+const frames = (page: Page, count: number) =>
+  page.evaluate(
+    (n) =>
+      new Promise<void>((done) => {
+        const next = () => (n-- > 0 ? requestAnimationFrame(next) : done())
+        next()
+      }),
+    count,
+  )
+
+/**
+ * Notes in every frame where the elements are, by selector, as what is behind a
+ * dialog is hidden from roles. The returned function stops, and gives each
+ * different answer once.
+ */
+async function record(page: Page, selectors: string[]) {
+  const seen = await page.evaluateHandle((selectors) => {
+    const state = { places: new Set<string>(), on: true }
+    const note = () => {
+      if (!state.on) return
+      const boxes = selectors.map((s) => document.querySelector(s)!.getBoundingClientRect())
+      state.places.add(JSON.stringify(boxes.map((b) => [b.left, b.width])))
+      requestAnimationFrame(note)
+    }
+    note()
+    return state
+  }, selectors)
+  return () =>
+    seen.evaluate((state) => {
+      state.on = false
+      return [...state.places]
+    })
+}
+
 /** How far the page is wider than its window. Zero or less means no sideways scrolling. */
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
@@ -153,13 +188,16 @@ for (const width of sizes)
     await signIn(page, demo('admin'))
     await page.goto('/settings/users')
     await box(page, 'Users')
-    // By selector: what is behind a dialog is hidden from roles.
-    const where = () =>
-      Promise.all(['nav[aria-label="Settings"]', 'main h1'].map((s) => page.locator(s).evaluate((e) => ({ left: e.getBoundingClientRect().left, width: e.getBoundingClientRect().width }))))
-    const before = await where()
+    // Every frame counts: a jump that is over a moment later is still seen.
+    const stop = await record(page, ['nav[aria-label="Settings"]', 'main h1'])
     await page.getByRole('button', { name: 'New user' }).click()
-    await expect(page.getByRole('dialog')).toBeVisible()
-    expect(await where()).toEqual(before)
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await frames(page, 10)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toBeHidden()
+    await frames(page, 10)
+    expect(await stop(), 'places the page was in').toHaveLength(1)
   })
 
 // Phone: a long word in the title of the review page must wrap inside the phone.

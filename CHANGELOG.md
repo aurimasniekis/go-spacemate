@@ -17,11 +17,14 @@ First version.
 - A logo of its own, related to the SpaceMan logo; sign-in and setup show it
 - Long words wrap in task titles, in "Done when" and in the dialogs about a task
   instead of running out of the page
-- The interface uses ts-x-ui 0.3.0: every page has its scrollbar where
-  scrollbars take room, so centred pages do not jump sideways, and times are
-  shown in the time zone set under Settings, General
+- The interface uses ts-x-ui 0.4.0: every page has its scrollbar where
+  scrollbars take room, so centred pages do not jump sideways, also when a
+  dialog opens with reduced motion, and times are shown in the time zone set
+  under Settings, General
+- Renamed time zones are listed under their current names, such as
+  Asia/Kolkata; a zone saved under an earlier name stays as it is
 - When a session ends, a dialog asks to sign in again and keeps what was typed;
-  the dialog of a decision no longer says afterwards that it did not work
+  forms and dialogs no longer say afterwards that it did not work
 - Chat replies and the date the assistant is told use the time zone set under
   Settings, General; UTC when none is set
 - The demo knows time zone names on systems without time zone files
@@ -32,3 +35,5 @@ First version.
   again
 - What is written while a comment or message is being sent is not cleared
 - Deleting a conversation goes back to the list
+- A role change does not add a person who is not a member: the space settings
+  refresh the list and say so. In the API, send `If-Match: *` for the same
