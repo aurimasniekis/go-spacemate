@@ -48,7 +48,7 @@ const failReads = (page: Page, url: RegExp) =>
   )
 
 /** Keeps the next requests of this kind back until the returned function is called. */
-async function hold(page: Page, method: 'POST' | 'PUT', url: RegExp) {
+async function hold(page: Page, method: 'POST' | 'PUT' | 'DELETE', url: RegExp) {
   let release = () => {}
   const held = new Promise<void>((resolve) => (release = resolve))
   await page.route(url, async (route) => {
@@ -392,13 +392,69 @@ test('a message being written stays when loading the conversation again fails', 
   await expect(page.getByLabel('Message')).toHaveValue('And what comes next?')
 })
 
-test('a deleted conversation is closed', async ({ page, browser, server }) => {
-  const { id } = await converse(page, browser, server)
+const listed = (page: Page, id: string) => page.locator(`a[href="/conversations/${id}"]`)
+
+async function deleteShown(page: Page) {
   await page.getByRole('button', { name: 'Delete the conversation' }).click()
   await page.getByRole('button', { name: 'Delete', exact: true }).click()
+}
+
+test('a deleted conversation is closed, and going back does not show it', async ({ page, browser, server }) => {
+  const { id } = await converse(page, browser, server)
+  // To the list and back into it, so that there is a page to go back to.
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  await page.getByRole('link', { name: 'Conversations', exact: true }).first().click()
+  await listed(page, id).click()
+  await deleteShown(page)
 
   await expect(page).toHaveURL(/\/conversations$/)
-  await expect(page.locator(`a[href="/conversations/${id}"]`)).toHaveCount(0)
+  await expect(listed(page, id)).toHaveCount(0)
+  await page.goBack()
+  await expect(page).not.toHaveURL(new RegExp(id))
+  await expect(page.getByRole('button', { name: 'Delete the conversation' })).toHaveCount(0)
+})
+
+test('a late answer to deleting a conversation leaves the other one open', async ({ page, browser, server }) => {
+  const { id } = await converse(page, browser, server)
+  const other = (await (await send(page, 'POST', '/conversations', { space_id: await spaceID(page, 'orbit'), text: 'What is next?' })).json()) as { id: string }
+  const url = new RegExp(`/api/v1/conversations/${id}$`)
+  const release = await hold(page, 'DELETE', url)
+  await deleteShown(page)
+  await listed(page, other.id).click()
+  await page.getByLabel('Message').fill('And after that?')
+  release()
+
+  await expect(page.getByText('The conversation was deleted.')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(other.id))
+  await expect(page.getByLabel('Message')).toHaveValue('And after that?')
+})
+
+test('a conversation deleted elsewhere says so', async ({ page, browser, server }) => {
+  const { id } = await converse(page, browser, server)
+  await page.getByLabel('Message').fill('Are you still there?')
+  const second = await another(browser, server, 'tomas')
+  const res = await second.context().request.delete(`/api/v1/conversations/${id}`, { headers: await csrf(second) })
+  expect(res.ok(), await res.text()).toBe(true)
+
+  await expect(page.getByText('It was deleted, or you may no longer see it. Copy what you typed if you want to keep it.')).toBeVisible()
+  await expect(page.getByLabel('Message')).toHaveValue('Are you still there?')
+})
+
+test('a task that could not be loaded again can be tried again', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  const task = await propose(page, 'Fold a list')
+  await page.goto(`/spaces/orbit/tasks/${task.key}`)
+  await expect(page.getByRole('heading', { level: 1, name: task.title })).toBeVisible()
+
+  const url = new RegExp(`/api/v1/tasks/${task.key}$`)
+  await failReads(page, url)
+  await comment(await another(browser, server, 'mara'), task, 'Fold it how?')
+  await expect(page.getByText('No answer this time. What you see is what was loaded before.')).toBeVisible()
+
+  await page.unroute(url)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('The task could not be loaded again')).toHaveCount(0)
+  await expect(page.getByText('Fold it how?')).toBeVisible()
 })
 
 test('what is written while a message is sent stays', async ({ page, browser, server }) => {

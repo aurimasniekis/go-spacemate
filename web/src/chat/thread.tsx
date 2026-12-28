@@ -10,6 +10,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { Bot, Lock, SendHorizontal, Square, Trash2 } from 'lucide-react'
 import { api } from '@/api'
 import { sources } from '@/tasks/meta'
+import { Stale } from '@/tasks/stale'
 import { conversationQuery, type Thread } from './queries'
 import { useAnswer } from './stream'
 
@@ -26,7 +27,7 @@ export function ThreadView({ id, back }: { id: string; back?: React.ReactNode })
   const q = useQuery({ ...conversationQuery(id), enabled: !inspected })
   if (inspected) return <Shown thread={inspected} back={back} inspecting />
   // A conversation that is shown, and what is typed in it, stays when only loading it again failed.
-  if (q.data) return <Shown thread={q.data} back={back} problem={q.isError ? errorMessage(q.error) : undefined} />
+  if (q.data) return <Shown thread={q.data} back={back} problem={q.isError ? q : undefined} />
   return q.isError ? <Closed id={id} back={back} message={errorMessage(q.error)} onOpen={setInspected} /> : <Spinner className="m-6" />
 }
 
@@ -62,7 +63,7 @@ function Closed({ id, back, message, onOpen }: { id: string; back?: React.ReactN
   )
 }
 
-function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?: React.ReactNode; inspecting?: boolean; problem?: string }) {
+function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?: React.ReactNode; inspecting?: boolean; problem?: React.ComponentProps<typeof Stale>['query'] }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const refresh = () => void client.invalidateQueries({ queryKey: ['conversations'] })
@@ -73,7 +74,9 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
     end.current?.scrollIntoView({ block: 'nearest' })
   }, [count])
   const cancel = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/cancel', { path: { id: t.id } }), invalidate: [['conversations']] })
-  const remove = useAppMutation({ mutationFn: () => api.delete('/conversations/{id}', { path: { id: t.id } }), success: 'The conversation was deleted.', invalidate: [['conversations']], onSuccess: () => void navigate({ to: '/conversations' }) })
+  const remove = useAppMutation({ mutationFn: () => api.delete('/conversations/{id}', { path: { id: t.id } }), success: 'The conversation was deleted.', invalidate: [['conversations']], onSuccess: () => client.removeQueries({ queryKey: conversationQuery(t.id).queryKey }) })
+  // Only from the page of the deleted one: this is not called once it has been left.
+  const deleteIt = () => remove.mutate(undefined, { onSuccess: () => void navigate({ to: '/conversations', replace: true }) })
   const confirm = useConfirm()
   const people = new Set(t.messages?.filter((m) => m.kind === 'human').map((m) => m.author_id))
   const failed = t.requests?.at(-1)?.state === 'failed' ? t.requests.at(-1) : undefined
@@ -98,7 +101,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
           <IconButton
             label="Delete the conversation"
             icon={<Trash2 />}
-            onClick={async () => (await confirm({ title: 'Delete this conversation?', description: 'Its messages are gone for good. Tasks it proposed stay.', confirmLabel: 'Delete', tone: 'danger' })) && remove.mutate()}
+            onClick={async () => (await confirm({ title: 'Delete this conversation?', description: 'Its messages are gone for good. Tasks it proposed stay.', confirmLabel: 'Delete', tone: 'danger' })) && deleteIt()}
           />
         )}
       </header>
@@ -119,11 +122,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
           )}
         </ol>
         <div className="mx-auto grid max-w-3xl gap-3 px-4 pb-4">
-          {problem && (
-            <Notice tone="danger" icon title="The conversation could not be loaded again">
-              {problem} What you see is what was loaded before.
-            </Notice>
-          )}
+          {problem && <Stale title="The conversation could not be loaded again" query={problem} />}
           {failed && (
             <Notice tone="danger" icon title="There is no answer">
               {failed.error || 'The assistant could not answer. Try again, or tell an administrator.'}

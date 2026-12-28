@@ -270,7 +270,7 @@ function TaskDrawer({ id, onClose }: { id: string; onClose: () => void }) {
       >
         {t ? (
           <div key={t.id} className="grid gap-5">
-            {q.isError && <StaleTask error={q.error} />}
+            {q.isError && <StaleTask query={q} />}
             <TaskActions task={t} />
             <TaskFacts task={t} />
             <TaskBody task={t} similar />

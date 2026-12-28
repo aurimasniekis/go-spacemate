@@ -57,7 +57,7 @@ function TaskPage() {
         </div>
       }
     >
-      {q.isError && <StaleTask error={q.error} />}
+      {q.isError && <StaleTask query={q} />}
       <TaskBody task={t} similar />
     </DetailLayout>
   )

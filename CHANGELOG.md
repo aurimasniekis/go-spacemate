@@ -28,6 +28,7 @@ First version.
 - An open dialog or form keeps the record it was opened for, and does not save
   over a newer change; what was typed stays
 - A task, board or conversation that is shown stays, with a notice, when loading
-  it again fails
+  it again fails; for a task or conversation the notice has a button to try
+  again
 - What is written while a comment or message is being sent is not cleared
 - Deleting a conversation goes back to the list
