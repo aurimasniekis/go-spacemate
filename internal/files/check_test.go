@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -241,6 +242,40 @@ func TestTooManyPixels(t *testing.T) {
 	}
 }
 
+// What does not begin as its format demands, or has a part that nobody knows but
+// the picture needs, is neither opened nor changed.
+func TestUnusualStructure(t *testing.T) {
+	pic, jpg, webp := fixture(t, "camera.png"), fixture(t, "plain.jpg"), fixture(t, "lossless.webp")
+	ihdr := len(pngSignature) + 25
+	hidden := append(pngChunk([]byte(pngSignature), "cHRM", make([]byte, 32)), pic[len(pngSignature):]...)
+	twice := slices.Concat(pic[:ihdr], pic[len(pngSignature):])
+	unknown := append(pngChunk(bytes.Clone(pic[:ihdr]), "ABCD", nil), pic[ihdr:]...)
+	scan := bytes.Index(jpg, []byte{0xff, 0xda})
+	for name, in := range map[string][]byte{
+		"PNG, not the size first": hidden, "PNG with two sizes": twice, "PNG, unknown part": unknown,
+		"JPEG, unknown part":        slices.Concat(jpg[:scan], []byte{0xff, 0x01}, jpg[scan:]),
+		"WebP, not the image first": append(riffChunk(bytes.Clone(webp[:12]), "ALPH", []byte{0, 0}), webp[12:]...),
+	} {
+		if strings.HasPrefix(name, "WebP") {
+			binary.LittleEndian.PutUint32(in[4:], uint32(len(in)-8))
+		}
+		if c := check(in); c.kind != Other || c.clean || c.memory != 0 || !bytes.Equal(c.content, in) {
+			t.Errorf("%s: %s %q, clean %v", name, c.kind, c.reason, c.clean)
+		}
+	}
+}
+
+// Fill bytes before a restart marker are part of the picture.
+func TestRestartWithFillBytes(t *testing.T) {
+	scan := []byte{1, 2, 0xff, 0, 3, 0xff, 0xff, 0xd0, 4, 0xff, 0xff, 0xff, 0xd1, 5, 0xff, 0, 6}
+	in := append(frame(0xc0, 20000, 20000, 0x11), scan...)
+	in = append(append(in, 0xff), 0xff, 0xd9) // and one before the end
+	c := check(in)
+	if c.reason != ReasonPixels || !c.clean || !bytes.Contains(c.content, scan) || !bytes.HasSuffix(c.content, []byte{6, 0xff, 0xd9}) {
+		t.Errorf("%q, clean %v: % x", c.reason, c.clean, c.content)
+	}
+}
+
 func TestScanBomb(t *testing.T) {
 	b := fixture(t, "progressive.jpg")
 	end := bytes.LastIndex(b, []byte{0xff, 0xd9})
@@ -253,8 +288,12 @@ func TestScanBomb(t *testing.T) {
 
 func TestSecretsInText(t *testing.T) {
 	c := check([]byte("a=1\ntoken=ghp_abcdefghijklmnopqrstuvwxyz0123\nb=2 xoxb-1234567890-abc\n"))
-	if c.secrets != 2 || string(c.content) != "a=1\ntoken=[removed]\nb=2 [removed]\n" {
+	if c.secrets != 2 || !c.clean || string(c.content) != "a=1\ntoken=[removed]\nb=2 [removed]\n" {
 		t.Errorf("%d removed: %q", c.secrets, c.content)
+	}
+	// Whether this is a part of a key nobody can say.
+	if c := check([]byte("-----BEGIN PRIVATE KEY----- in a log\napp: q8Rz\n")); c.clean || c.kind != Text {
+		t.Errorf("%s, clean %v: %q", c.kind, c.clean, c.content)
 	}
 }
 

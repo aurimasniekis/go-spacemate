@@ -51,21 +51,28 @@ ones, but never those of open tasks.
 
 One file can be at most 100 MB, whatever you set. A file is in memory as a whole
 while it is checked and stored, and nothing else is saved while it is written.
-Storing 100 MB took about 400 MB of memory and 0.8 seconds on a server with an
-SSD. Uploads that arrive together share room for 100 MB; the others wait their
-turn.
+Storing 100 MB took up to about 450 MB of memory. It took less than a second on a
+server with an SSD, and about 10 seconds for a text full of credentials. Uploads
+that arrive together share room for 100 MB; the others wait their turn.
 
 An image needs memory for its pixels, not for its size. Images are opened one at
 a time, and only one that has at most 40 megapixels, no side longer than 16,384
 pixels and needs at most about 300 MB. Photos of up to 40 megapixels from phones
 fit. Large images with 16 bits for each colour, with four colours, or that are
-interlaced, progressive or transparent WebP reach the limit sooner. An image
-that is not opened is kept as a download; the metadata of JPEG, PNG and WebP is
-removed all the same.
+interlaced or progressive reach the limit sooner, and lossless or transparent
+WebP at about 8 to 10 megapixels. An image that is not opened is kept as a
+download; the metadata of JPEG, PNG and WebP is removed all the same. An image
+whose structure is damaged or unusual is kept as it is and not marked as checked.
+
+Credentials are removed from plain text. When data of a private key follows its
+first line and the last line is missing, everything up to the end of the text
+goes. When only the first line is there, only that goes; if a part of a key may
+be left, the text is not marked as checked.
 
 Give the server at least 1 GB of memory. In trials with files and images at the
-limits it needed up to about 550 MB. The assistant runs Claude Code, which needs
-memory of its own.
+limits, crafted ones too and sent together, it needed up to about 550 MB, and its
+limits add up to about 600 MB. The assistant runs Claude Code, which needs memory
+of its own.
 
 Other systems have limits of their own. A Telegram bot downloads at most 20 MB.
 SpaceMan takes 20 files with a task, and files of 25 MB unless its administrator

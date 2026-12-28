@@ -47,6 +47,9 @@ func stripJPEG(b []byte) (out []byte, orientation int, err error) {
 		if marker == 0 || marker >= 0xd0 && marker <= 0xd7 {
 			continue
 		}
+		if marker < 0xc0 || marker == 0xc8 || marker == 0xde || marker == 0xdf || marker >= 0xf0 && marker <= 0xfd {
+			return nil, 0, errFormat // nobody knows what would be lost with it
+		}
 		if i+2 > len(b) {
 			return nil, 0, errFormat
 		}
@@ -71,14 +74,12 @@ func stripJPEG(b []byte) (out []byte, orientation int, err error) {
 				return nil, 0, errFormat
 			}
 			out = segment(out, marker, data)
-			start := i
-			for i+1 < len(b) && (b[i] != 0xff || b[i+1] == 0 || b[i+1] >= 0xd0 && b[i+1] <= 0xd7) {
-				i++
-			}
-			if i+1 >= len(b) {
+			end := scanEnd(b, i)
+			if end < 0 {
 				return nil, 0, errFormat
 			}
-			out = append(out, b[start:i]...)
+			out = append(out, b[i:end]...)
+			i = end
 		case marker >= 0xc0 && marker <= 0xcf || marker >= 0xdb && marker <= 0xdd: // frame, tables, restart interval
 			out = segment(out, marker, data)
 		}
@@ -88,6 +89,29 @@ func stripJPEG(b []byte) (out []byte, orientation int, err error) {
 		out = slices.Insert(out, head, segment(nil, 0xe1, append([]byte("Exif\x00\x00"), orientationTIFF(orientation)...))...)
 	}
 	return out, max(orientation, 1), nil
+}
+
+// scanEnd finds the marker that ends the scan data at i, or returns -1. A
+// restart marker belongs to the data, also with fill bytes before it.
+func scanEnd(b []byte, i int) int {
+	for {
+		n := bytes.IndexByte(b[i:], 0xff)
+		if n < 0 {
+			return -1
+		}
+		i += n
+		next := i
+		for next < len(b) && b[next] == 0xff {
+			next++
+		}
+		if next == len(b) {
+			return -1
+		}
+		if b[next] != 0 && (b[next] < 0xd0 || b[next] > 0xd7) {
+			return i
+		}
+		i = next + 1
+	}
 }
 
 func segment(out []byte, marker byte, data []byte) []byte {
@@ -114,6 +138,9 @@ func stripPNG(b []byte) (out []byte, orientation int, err error) {
 		end := i + 12 + int(n)
 		chunk, name, data := b[i:end], string(b[i+4:i+8]), b[i+8:end-4]
 		i = end
+		if first := len(out) == len(pngSignature); first != (name == "IHDR") {
+			return nil, 0, errFormat // the size comes first, and once
+		}
 		switch name {
 		case "IHDR":
 			out = append(out, chunk...)
@@ -128,6 +155,9 @@ func stripPNG(b []byte) (out []byte, orientation int, err error) {
 		if name == "IEND" {
 			out = append(out, chunk...)
 			break
+		}
+		if name[0] >= 'A' && name[0] <= 'Z' && !slices.Contains([]string{"IHDR", "PLTE", "IDAT"}, name) {
+			return nil, 0, errFormat // the picture is not complete without it
 		}
 	}
 	if orientation > 1 {
@@ -161,6 +191,9 @@ func stripWebP(b []byte) (out []byte, orientation int, err error) {
 		}
 		data := b[i+8 : i+8+int(n)]
 		i += 8 + int(n+n&1)
+		if len(out) == 12 && !slices.Contains([]string{"VP8X", "VP8 ", "VP8L"}, name) {
+			return nil, 0, errFormat
+		}
 		switch name {
 		case "VP8X":
 			if len(data) < 10 || flags >= 0 {

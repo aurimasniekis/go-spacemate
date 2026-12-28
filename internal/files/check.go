@@ -24,9 +24,6 @@ const (
 	// maxSide: decoders keep whole rows besides the image, so one very long
 	// row costs far more than its pixels.
 	maxSide = 16384
-	// maxDecodeMemory holds what one image needs while it is opened: what its
-	// pixels take, and its file twice, read and cleaned.
-	maxDecodeMemory = 300 * mb
 )
 
 // Reasons why an image is kept as Other.
@@ -43,6 +40,7 @@ type checked struct {
 	width, height    int
 	clean            bool // looked for location data or credentials
 	secrets          int
+	memory           int64 // that opening it may have taken
 }
 
 type format struct {
@@ -87,14 +85,15 @@ func imageFormat(b []byte) (format, bool) {
 }
 
 // check finds out what content is, from the content alone, and cleans what can
-// be cleaned. Whatever is not certainly an image or text stays as it is.
+// be cleaned. Whatever is not certainly an image or text stays as it is. A text
+// is cleaned within b, which must not be used afterwards.
 func check(b []byte) checked {
 	if f, ok := imageFormat(b); ok {
 		return checkImage(f, b)
 	}
 	if isText(b) {
-		clean, n := secret.Remove(b)
-		return checked{content: clean, kind: Text, mediaType: "text/plain", clean: true, secrets: n}
+		clean, n, sure := secret.Remove(b)
+		return checked{content: clean, kind: Text, mediaType: "text/plain", clean: sure, secrets: n}
 	}
 	mediaType, _, _ := strings.Cut(http.DetectContentType(b), ";")
 	if strings.HasPrefix(mediaType, "text/") {
@@ -115,27 +114,33 @@ func checkImage(f format, b []byte) (c checked) {
 	if err != nil || size.Width <= 0 || size.Height <= 0 {
 		return kept
 	}
-	large := int64(size.Width)*int64(size.Height) > maxPixels || max(size.Width, size.Height) > maxSide
+	if tooLong(size) {
+		kept.reason = ReasonPixels
+	}
 	content, orientation, clean := b, 1, false
 	if f.strip != nil {
+		// Without a structure that is in order it is not opened: nobody can
+		// say what a decoder would make of it.
 		if content, orientation, err = f.strip(b); err != nil {
-			if large {
-				kept.reason = ReasonPixels
-			}
 			return kept
 		}
 		clean = true
+		if size, err = f.config(content); err != nil {
+			return kept
+		}
 	}
-	if large || decodeMemory(f.mediaType, content, size)+2*int64(len(b)) > maxDecodeMemory {
+	memory := decodeMemory(f.mediaType, content, size) + 2*int64(len(b))
+	if tooLong(size) || memory > maxDecodeMemory {
 		// Cutting out metadata needs no decoding, so it is done all the same.
 		return checked{content: content, kind: Other, mediaType: f.mediaType, reason: ReasonPixels, clean: clean}
 	}
+	kept.memory = memory + previewMemory
 	// What is stored is what was tried.
 	m, err := f.decode(content)
 	if err != nil {
 		return kept
 	}
-	c = checked{content: content, kind: Image, mediaType: f.mediaType, width: size.Width, height: size.Height, clean: clean}
+	c = checked{content: content, kind: Image, mediaType: f.mediaType, width: size.Width, height: size.Height, clean: clean, memory: kept.memory}
 	if c.preview, err = preview(m, orientation, len(content)); err != nil {
 		return kept
 	}
@@ -143,6 +148,10 @@ func checkImage(f format, b []byte) (c checked) {
 		c.width, c.height = c.height, c.width
 	}
 	return c
+}
+
+func tooLong(size image.Config) bool {
+	return int64(size.Width)*int64(size.Height) > maxPixels || max(size.Width, size.Height) > maxSide
 }
 
 // isText reports whether b is UTF-8 without the control characters that only

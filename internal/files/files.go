@@ -17,6 +17,7 @@ import (
 	"io"
 	"runtime/debug"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/aurimasniekis/go-x/apperr"
@@ -56,7 +57,7 @@ type File struct {
 	Height         int       `json:"height"`
 	State          string    `json:"state" enum:"waiting,stored,refused,failed,removed"`
 	Reason         string    `json:"reason" doc:"Why it was not taken, or why an image is only a download"`
-	Checked        bool      `json:"checked" doc:"Location data or credentials were looked for and removed. Only done for JPEG, PNG, WebP and plain text."`
+	Checked        bool      `json:"checked" doc:"Location data or credentials were looked for and removed. Only done for JPEG, PNG, WebP and plain text, and not said of a text that may still hold a part of a private key."`
 	SecretsRemoved int       `json:"secrets_removed" doc:"How many credentials were removed from the text"`
 	CreatedAt      time.Time `json:"created_at"`
 }
@@ -98,20 +99,17 @@ const mb = 1 << 20
 // Service stores files.
 type Service struct {
 	st *store.Store
-	// decoding lets one image at a time be decoded: a large one needs
-	// hundreds of megabytes for a moment.
-	decoding chan struct{}
-	// reading bounds the bytes of all uploads that are in memory together. A
-	// file of the largest size that can be set still fits.
-	reading *semaphore.Weighted
+	// These bound the memory, see memory.go. decoding lets one image at a time
+	// be opened and stored, and cleaning one text at a time be cleaned, so that
+	// a text does not wait for an image.
+	decoding, cleaning chan struct{}
+	reading            *semaphore.Weighted // bytes of all uploads in memory
+	unused             atomic.Int64        // bytes that wait for the garbage collector
 }
-
-// readingBytes is how much of uploads is held at the same time.
-const readingBytes = settings.MaxFileMB * mb
 
 // New returns the service.
 func New(st *store.Store) *Service {
-	return &Service{st: st, decoding: make(chan struct{}, 1), reading: semaphore.NewWeighted(readingBytes)}
+	return &Service{st: st, decoding: make(chan struct{}, 1), cleaning: make(chan struct{}, 1), reading: semaphore.NewWeighted(readingBytes)}
 }
 
 // Save stores what somebody uploads. Until it is used it belongs to by, an
@@ -119,9 +117,11 @@ func New(st *store.Store) *Service {
 // many bytes as r has, or -1 when nobody knows. The error is a *Refused when a
 // limit does not allow the file.
 //
-// Save waits while other uploads fill the memory set aside for them, and reads
-// nothing until then. The room is taken while r is read, so the caller must not
-// let a slow sender take for ever.
+// Save waits while other uploads fill the memory set aside for them, first come,
+// first served, and reads nothing until then. The room is taken for size bytes
+// before the first is read, and until the file is stored. So whoever announces
+// much and sends nothing keeps the others out: the caller must set a deadline
+// for r.
 func (s *Service) Save(ctx context.Context, by, name string, size int64, r io.Reader) (f File, err error) {
 	cfg, err := settings.Files.Get(ctx, s.st.Read())
 	if err != nil {
@@ -131,7 +131,6 @@ func (s *Service) Save(ctx context.Context, by, name string, size int64, r io.Re
 	if size > most {
 		return f, tooLarge(cfg)
 	}
-	expect := max(size, 0) // to make room for at once
 	if size < 0 {
 		size = most
 	}
@@ -140,53 +139,71 @@ func (s *Service) Save(ctx context.Context, by, name string, size int64, r io.Re
 	if err := s.reading.Acquire(ctx, held); err != nil {
 		return f, err
 	}
-	defer s.reading.Release(held)
-	f, n, err := s.save(ctx, cfg, by, name, size, expect, r)
-	if n > freeAbove {
-		// The next upload that waits for room would come on top of this one.
+	defer func() {
+		// First, or the next upload would come on top of this one.
+		s.used(held)
+		s.reading.Release(held)
+	}()
+	return s.save(ctx, cfg, by, name, size, r)
+}
+
+// used says that n bytes are not needed any more. The garbage collector would
+// let them pile up to as much as is in use, so they are given back in time.
+func (s *Service) used(n int64) {
+	if s.unused.Add(n) >= freeAbove {
+		s.unused.Store(0)
 		debug.FreeOSMemory()
 	}
-	return f, err
+}
+
+// slot waits until nobody else has the slot. free gives it back.
+func slot(ctx context.Context, c chan struct{}) (free func(), err error) {
+	select {
+	case c <- struct{}{}:
+		return func() { <-c }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func tooLarge(cfg settings.FilesValues) error {
 	return refuse(ReasonTooLarge, apperr.CodeTooLarge, "a file may have at most %d MB", cfg.FileMB)
 }
 
-// save reads, checks and stores a file of at most size bytes, of which expect
-// are announced, and also says how many it read.
-func (s *Service) save(ctx context.Context, cfg settings.FilesValues, by, name string, size, expect int64, r io.Reader) (f File, n int, err error) {
-	most := int64(cfg.FileMB) * mb
-	var buf bytes.Buffer
-	if expect > 0 {
-		buf.Grow(int(expect) + bytes.MinRead)
-	}
+// save reads, checks and stores a file of at most size bytes.
+func (s *Service) save(ctx context.Context, cfg settings.FilesValues, by, name string, size int64, r io.Reader) (f File, err error) {
+	// The buffer has its full size at once: growing would need up to three
+	// times as much. ReadFrom wants some room even at the end.
+	buf := bytes.NewBuffer(make([]byte, 0, size+1+max(slack, bytes.MinRead)))
 	if _, err := buf.ReadFrom(io.LimitReader(r, size+1)); err != nil {
-		return f, buf.Len(), err
+		return f, err
 	}
 	b := buf.Bytes()
 	switch {
-	case int64(len(b)) > most:
-		return f, len(b), tooLarge(cfg)
+	case int64(len(b)) > int64(cfg.FileMB)*mb:
+		return f, tooLarge(cfg)
 	case int64(len(b)) > size:
-		return f, len(b), apperr.New(apperr.CodeInvalid, "the file is larger than announced")
+		return f, apperr.New(apperr.CodeInvalid, "the file is larger than announced")
 	}
-	n = len(b)
 	// Asked now to save the work, and again below, where it counts.
-	if err := room(ctx, s.st.Read(), cfg, by, int64(n), 0, time.Now()); err != nil {
-		return f, n, err
+	if err := room(ctx, s.st.Read(), cfg, by, int64(len(b)), 0, time.Now()); err != nil {
+		return f, err
+	}
+	if _, ok := imageFormat(b); ok {
+		// Until it is stored, or the previews of many would add up.
+		free, err := slot(ctx, s.decoding)
+		if err != nil {
+			return f, err
+		}
+		defer free()
 	}
 	c, err := s.check(ctx, b)
 	if err != nil {
-		return f, n, err
-	}
-	if n > freeAbove {
-		// Storing needs room again, and nothing below uses what was read.
-		debug.FreeOSMemory()
+		return f, err
 	}
 	id, err := ulid.NewPrefixed("fil")
 	if err != nil {
-		return f, n, err
+		return f, err
 	}
 	sum := sha256.Sum256(c.content)
 	err = s.st.Tx(ctx, "files.save", func(tx *sqlitedb.Tx) error {
@@ -212,29 +229,23 @@ func (s *Service) save(ctx context.Context, cfg settings.FilesValues, by, name s
 		f, err = get(ctx, tx, id)
 		return err
 	})
-	return f, n, err
+	return f, err
 }
 
-// freeAbove is the size of a decoded image from which its memory is given back
-// before the next one starts.
-const freeAbove = 32 * mb
-
+// check checks what was read into b, and leaves the content in the same place.
+// For an image the caller has the slot.
 func (s *Service) check(ctx context.Context, b []byte) (checked, error) {
 	if _, ok := imageFormat(b); !ok {
+		free, err := slot(ctx, s.cleaning)
+		if err != nil {
+			return checked{}, err
+		}
+		defer free()
 		return check(b), nil
 	}
-	select {
-	case s.decoding <- struct{}{}:
-	case <-ctx.Done():
-		return checked{}, ctx.Err()
-	}
-	defer func() { <-s.decoding }()
 	c := check(b)
-	if int64(c.width)*int64(c.height) > freeAbove/8 || c.reason == ReasonDamaged {
-		// The garbage collector would let the next image come on top. A
-		// damaged one may have taken its memory too.
-		debug.FreeOSMemory()
-	}
+	c.content = append(b[:0], c.content...)
+	s.used(c.memory + int64(len(b)))
 	return c, nil
 }
 
