@@ -10,6 +10,7 @@ import { sources } from '@/tasks/meta'
 import { spacesQuery } from '@/tasks/queries'
 import { conversationQuery, conversationsQuery } from './queries'
 import { keepForBox, MessageBox, ThreadView } from './thread'
+import { unsentPart } from './unsent'
 
 /** The conversations beside the open one, or beside a new one. */
 export function Conversations({ id, space, draft }: { id?: string; space?: string; draft?: boolean }) {
@@ -71,8 +72,8 @@ export function Conversations({ id, space, draft }: { id?: string; space?: strin
   )
 }
 
-/** What of the box was not sent: what was sent does not come back with what was written around it. */
-const unsentPart = (now: string, sent: string) => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now.endsWith(sent) ? now.slice(0, -sent.length).trimEnd() : now)
+/** How long a sent message waits for the page of its conversation. */
+const readyWithin = 5_000
 
 const examples = ['What is being worked on right now?', 'Is something like this already proposed?', 'Help me write a proposal']
 
@@ -103,8 +104,12 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
       const c = await api.post('/conversations', { body: { space_id: space!.id, text: sent } })
       // This box stays, and stays busy, until the next page can be shown at
       // once: nothing typed meanwhile is lost. The message is sent, so a page
-      // that could not be readied is no error.
-      await Promise.allSettled([router.preloadRoute({ to: '/conversations/$id', params: { id: c.id } }), client.prefetchQuery(conversationQuery(c.id))])
+      // that could not be readied is no error. An answer that never comes does
+      // not keep the box busy without end.
+      const ready = Promise.allSettled([router.preloadRoute({ to: '/conversations/$id', params: { id: c.id } }), client.prefetchQuery(conversationQuery(c.id))])
+      let limit: number | undefined
+      await Promise.race([ready, new Promise<void>((done) => (limit = window.setTimeout(done, readyWithin)))])
+      window.clearTimeout(limit)
       return c
     },
     invalidate: [['conversations']],

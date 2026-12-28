@@ -83,9 +83,12 @@ function SpacePage({ space, last, loading, onDone }: { space?: Space; last?: Spa
   }, [done, onDone])
   const client = useQueryClient()
   React.useEffect(() => {
-    if (!gone || !drawer) return
-    // Once closed, its task is not to be read again, under this address or the next.
-    return () => client.removeQueries({ queryKey: taskQuery(drawer).queryKey, type: 'inactive' })
+    if (!gone) return
+    // Nothing loaded before is to be read again, under this address or the next:
+    // not the tasks of closed drawers, and the open one once it is closed.
+    const forget = () => client.removeQueries({ queryKey: ['tasks', 'one'], type: 'inactive' })
+    forget()
+    return forget
   }, [gone, drawer, client])
   const page = space ? (
     <ListLayout
