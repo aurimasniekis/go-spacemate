@@ -988,6 +988,56 @@ test('New gives an empty box while a first message gets no answer', async ({ pag
   await expect(box).toHaveValue('What is next?')
 })
 
+for (const by of ['New', 'another page', 'nothing'] as const) {
+  test(`a first message that fails after ${by} is reported once`, async ({ page }) => {
+    await signIn(page, demo('tomas'))
+    await page.goto('/conversations?draft=true')
+    let fail = () => {}
+    const held = new Promise<void>((resolve) => (fail = resolve))
+    await page.route(newConversation, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await held
+      await route.fulfill({ status: 400, contentType: 'application/problem+json', body: JSON.stringify({ status: 400, detail: 'No answer this time.' }) })
+    })
+    const box = page.getByLabel('Message')
+    await box.fill('Who deployed last?')
+    await box.press('Enter')
+    if (by === 'New') {
+      await page.getByRole('link', { name: 'New', exact: true }).click()
+      await expect(box).toHaveValue('')
+    }
+    if (by === 'another page') {
+      await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+      await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+    }
+    fail()
+
+    // The box says it itself while it is there.
+    await expect(page.getByText('The question was not sent')).toBeVisible()
+    await expect(page.getByText('No answer this time.')).toBeVisible()
+    await expect(page.getByText('The question was not sent')).toHaveCount(1)
+  })
+}
+
+test('text kept while the page was left does not come back once it has been taken', async ({ page }) => {
+  await page.clock.install()
+  await signIn(page, demo('tomas'))
+  await page.goto('/conversations?draft=true')
+  const box = page.getByLabel('Message')
+  await expect(box).toBeVisible()
+  const release = await hold(page, 'GET', pageCode)
+  await sendAndOutwait(page)
+  // As when the browser keeps the page to come back to: it is left and lives on.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+  release()
+  await expect(box).toHaveValue('And when?')
+  await box.fill('')
+
+  await page.reload()
+  await expect(page.getByRole('log')).toContainText('Who deployed last?')
+  await expect(box).toHaveValue('')
+})
+
 test('a first message does not wait for the list of conversations', async ({ page }) => {
   await signIn(page, demo('tomas'))
   const list = /\/api\/v1\/conversations(\?.*)?$/

@@ -210,8 +210,9 @@ try {
   // The browser keeps nothing: the text is lost only when the page is loaded again.
 }
 window.addEventListener('pagehide', () => {
-  if (!unsent.size) return
   try {
+    // A page that came back as it was left still has what it stored before.
+    if (!unsent.size) return sessionStorage.removeItem(storedAs)
     sessionStorage.setItem(storedAs, JSON.stringify([...unsent].map(([id, k]) => [id, k.text(), k.focus])))
   } catch {
     // As above.
