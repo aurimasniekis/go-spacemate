@@ -27,6 +27,10 @@ First version.
   forms and dialogs no longer say afterwards that it did not work
 - Chat replies and the date the assistant is told use the time zone set under
   Settings, General; UTC when none is set
+- A first message that fails after "New" or another page was opened is reported
+  as not sent
+- Text kept while a page was left does not come back a second time after going
+  Back to that page
 - A conversation deleted in another window is now reported as gone and
   leaves the list; before, an open page often did not hear of it
 - The demo knows time zone names on systems without time zone files

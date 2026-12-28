@@ -1,7 +1,8 @@
 import * as React from 'react'
 import { Button, EmptyState, NativeSelect, Notice, RelativeTime, Skeleton, Text } from '@aurimasniekis/ts-x-ui'
-import { errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { ApiError, errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { Page, SplitLayout } from '@aurimasniekis/ts-x-ui/layouts'
+import { announce } from '@aurimasniekis/ts-x-ui/notifications'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Lock, MessagesSquare, Plus } from 'lucide-react'
@@ -77,6 +78,8 @@ const readyWithin = 5_000
 
 const examples = ['What is being worked on right now?', 'Is something like this already proposed?', 'Help me write a proposal']
 
+const notSent = 'The question was not sent'
+
 /** The first message of a conversation. Coming back to it after a send, as with "New", gives an empty box. */
 function NewConversation(props: { space?: string; back?: React.ReactNode }) {
   const [round, again] = React.useReducer((n: number) => n + 1, 0)
@@ -105,6 +108,12 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
   if (!chosen && first) setChosen(first.id)
   const space = chosen ? list.find((s) => s.id === chosen) : first
   const missing = !!spaces.data && !space
+  // False once "New" or another page has taken the place of this box.
+  const here = React.useRef(false)
+  React.useEffect(() => {
+    here.current = true
+    return () => void (here.current = false)
+  }, [])
   const start = useAppMutation({
     mutationFn: async (sent: string) => {
       const c = await api.post('/conversations', { body: { space_id: space!.id, text: sent } })
@@ -121,6 +130,12 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
     // Not waited for: the list may take its time.
     onSuccess: () => void client.invalidateQueries({ queryKey: ['conversations'] }),
     silentErrors: true,
+    // Here, not with `mutate`, whose callbacks are not called once the box is
+    // gone. An ended session or another user is told about by itself.
+    onError: (e) => {
+      if (here.current || (e instanceof ApiError && (e.status === 401 || e.code === 'user_changed'))) return
+      announce(`${notSent}. ${errorMessage(e)}`, 'error')
+    },
   })
   // Also after the answer: this box is shown until the code of the next page has come.
   const sent = start.isPending || start.isSuccess
@@ -180,7 +195,7 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
           </Notice>
         )}
         {start.isError && (
-          <Notice tone="danger" icon title="The question was not sent">
+          <Notice tone="danger" icon title={notSent}>
             {errorMessage(start.error)}
           </Notice>
         )}
