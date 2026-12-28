@@ -77,7 +77,13 @@ const readyWithin = 5_000
 
 const examples = ['What is being worked on right now?', 'Is something like this already proposed?', 'Help me write a proposal']
 
-function NewConversation({ space: given, back }: { space?: string; back?: React.ReactNode }) {
+/** The first message of a conversation. Coming back to it after a send, as with "New", gives an empty box. */
+function NewConversation(props: { space?: string; back?: React.ReactNode }) {
+  const [round, again] = React.useReducer((n: number) => n + 1, 0)
+  return <FirstMessage key={round} {...props} onAgain={again} />
+}
+
+function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: React.ReactNode; onAgain: () => void }) {
   const spaces = useQuery(spacesQuery)
   const navigate = useNavigate()
   const router = useRouter()
@@ -112,9 +118,20 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
       window.clearTimeout(limit)
       return c
     },
-    invalidate: [['conversations']],
+    // Not waited for: the list may take its time.
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['conversations'] }),
     silentErrors: true,
   })
+  // Also after the answer: this box is shown until the code of the next page has come.
+  const sent = start.isPending || start.isSuccess
+  React.useEffect(() => {
+    if (!sent) return
+    // The address is that of a new conversation again, but this box belongs to
+    // the message that was sent.
+    return router.subscribe('onResolved', ({ toLocation }) => {
+      if (toLocation.pathname === '/conversations') onAgain()
+    })
+  }, [sent, router, onAgain])
   // This is not called once the page has been left, so nobody is pulled back.
   const send = (sent: string) =>
     start.mutate(sent, {
@@ -168,7 +185,7 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
           </Notice>
         )}
       </div>
-      <MessageBox ref={box} text={text} onText={write} busy={start.isPending} disabled={!space} onSend={() => space && send(text)} />
+      <MessageBox ref={box} text={text} onText={write} busy={sent} disabled={!space} onSend={() => space && send(text)} />
     </div>
   )
 }

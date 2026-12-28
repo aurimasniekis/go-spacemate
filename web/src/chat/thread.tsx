@@ -199,6 +199,25 @@ type Kept = { text: () => string; focus: boolean }
 // until the box of that conversation takes it.
 const unsent = new Map<string, Kept>()
 
+// The router loads the whole page again when the code of the next one is gone,
+// as after an update of the server. What waits here outlives that.
+const storedAs = 'unsent-messages'
+try {
+  const stored = JSON.parse(sessionStorage.getItem(storedAs) ?? '[]') as [string, string, boolean][]
+  sessionStorage.removeItem(storedAs)
+  for (const [id, text, focus] of stored) unsent.set(id, { text: () => text, focus })
+} catch {
+  // The browser keeps nothing: the text is lost only when the page is loaded again.
+}
+window.addEventListener('pagehide', () => {
+  if (!unsent.size) return
+  try {
+    sessionStorage.setItem(storedAs, JSON.stringify([...unsent].map(([id, k]) => [id, k.text(), k.focus])))
+  } catch {
+    // As above.
+  }
+})
+
 /** Hands what is written, and whether the box had the focus, to the message box of a conversation that is about to open. */
 export const keepForBox = (conversation: string, kept: Kept) => unsent.set(conversation, kept)
 

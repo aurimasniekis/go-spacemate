@@ -888,3 +888,150 @@ test('the box stays, and busy, until the page of a new conversation can be shown
   await expect(box).toHaveValue('And when?')
   expect(sends).toBe(1)
 })
+
+const pageCode = /\/assets\/.*\.js$/
+
+/** Sends a first message, writes on, and lets the time pass that it waits for the next page. */
+async function sendAndOutwait(page: Page) {
+  const box = page.getByLabel('Message')
+  await box.fill('Who deployed last?')
+  const answer = answered(page, 'POST', newConversation)
+  const code = page.waitForRequest(pageCode)
+  await box.press('Enter')
+  const { id } = (await (await answer).json()) as { id: string }
+  await code
+  await box.fill('Who deployed last? And when?')
+  await page.clock.fastForward(5_000)
+  await expect(page).toHaveURL(new RegExp(`/conversations/${id}$`))
+  return id
+}
+
+const countSends = (page: Page) => {
+  const sends: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && newConversation.test(r.url())) sends.push((r.postDataJSON() as { text: string }).text)
+  })
+  return sends
+}
+
+test('a first message is sent once when the code of the next page is late', async ({ page }) => {
+  await page.clock.install()
+  await signIn(page, demo('tomas'))
+  await page.goto('/conversations?draft=true')
+  const box = page.getByLabel('Message')
+  await expect(box).toBeVisible()
+  const release = await hold(page, 'GET', pageCode)
+  const sends = countSends(page)
+  await sendAndOutwait(page)
+
+  await box.press('Enter')
+  await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await expect(box).toHaveValue('Who deployed last? And when?')
+  release()
+  await expect(page.getByRole('log')).toContainText('Who deployed last?')
+  await expect(box).toHaveValue('And when?')
+  await expect(box).toBeFocused()
+  expect(sends).toEqual(['Who deployed last?'])
+})
+
+for (const by of ['New', 'the way back'] as const) {
+  test(`${by} gives an empty box while the code of the next page is late`, async ({ page }) => {
+    await page.clock.install()
+    await signIn(page, demo('tomas'))
+    await page.goto('/conversations?draft=true')
+    const box = page.getByLabel('Message')
+    await expect(box).toBeVisible()
+    const release = await hold(page, 'GET', pageCode)
+    const sends = countSends(page)
+    const first = await sendAndOutwait(page)
+
+    if (by === 'New') await page.getByRole('link', { name: 'New', exact: true }).click()
+    else await page.goBack()
+    await expect(page).toHaveURL(/draft=true$/)
+    await expect(box).toHaveValue('')
+    await box.fill('What is next?')
+    const answer = answered(page, 'POST', newConversation)
+    await box.press('Enter')
+    const { id } = (await (await answer).json()) as { id: string }
+    release()
+
+    await expect(page).toHaveURL(new RegExp(`/conversations/${id}$`))
+    await expect(page.getByRole('log')).toContainText('What is next?')
+    await expect(box).toHaveValue('')
+    expect(sends).toEqual(['Who deployed last?', 'What is next?'])
+    // What was written on waits in its own conversation.
+    await listed(page, first).click()
+    await expect(page.getByRole('log')).toContainText('Who deployed last?')
+    await expect(box).toHaveValue('And when?')
+  })
+}
+
+test('New gives an empty box while a first message gets no answer', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  await page.goto('/conversations?draft=true')
+  const box = page.getByLabel('Message')
+  const release = await hold(page, 'POST', newConversation)
+  await box.fill('Who deployed last?')
+  await box.press('Enter')
+  await box.fill('Who deployed last? And when?')
+  await page.getByRole('link', { name: 'New', exact: true }).click()
+  await expect(box).toHaveValue('')
+  await box.fill('What is next?')
+  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled()
+
+  const answer = answered(page, 'POST', newConversation)
+  release()
+  const { id } = (await (await answer).json()) as { id: string }
+  // The first one is in the list, and nobody is taken to it.
+  await expect(listed(page, id)).toBeVisible()
+  await expect(page).toHaveURL(/draft=true$/)
+  await expect(box).toHaveValue('What is next?')
+})
+
+test('a first message does not wait for the list of conversations', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  const list = /\/api\/v1\/conversations(\?.*)?$/
+  const loaded = answered(page, 'GET', list)
+  await page.goto('/conversations?draft=true')
+  await loaded
+  const box = page.getByLabel('Message')
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(list, async (route) => {
+    if (route.request().method() === 'GET') return // Never answered.
+    await held
+    await route.continue()
+  })
+  await box.fill('Who deployed last?')
+  await box.press('Enter')
+  await box.fill('Who deployed last? And when?')
+  release()
+  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/)
+  await expect(box).toHaveValue('And when?')
+  await expect(box).toBeFocused()
+})
+
+test('what is written on outlives the reload when the code of the next page is gone', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  await page.goto('/conversations?draft=true')
+  const box = page.getByLabel('Message')
+  await expect(box).toBeVisible()
+  // As after an update of the server, until the page is loaded again.
+  let gone = true
+  page.on('request', (r) => {
+    if (r.isNavigationRequest()) gone = false
+  })
+  await page.route(pageCode, (route) => (gone ? route.fulfill({ status: 404 }) : route.continue()))
+  const sends = countSends(page)
+  const release = await hold(page, 'POST', newConversation)
+  await box.fill('Who deployed last?')
+  await box.press('Enter')
+  await box.fill('Who deployed last? And when?')
+  release()
+
+  await expect(page.getByRole('log')).toContainText('Who deployed last?')
+  expect(gone).toBe(false)
+  await expect(box).toHaveValue('And when?')
+  await expect(box).toBeFocused()
+  expect(sends).toEqual(['Who deployed last?'])
+})
