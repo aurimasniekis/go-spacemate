@@ -104,6 +104,15 @@ test('nobody approves what changed meanwhile, and a token approves nothing', asy
   await script.dispose()
 })
 
+/** Answers the dialog that opens over the page when the session has ended. */
+async function signInAgain(page: Page, who: 'mara' | 'tomas') {
+  const again = page.getByRole('dialog', { name: 'Your session has ended' })
+  await again.getByLabel('Username').fill(who)
+  await again.getByLabel('Password', { exact: true }).fill(demo(who).password)
+  await again.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(again).toBeHidden()
+}
+
 // The dialog over the page asks to sign in again. Once that is done, the
 // decision must not still say that it failed.
 for (const [button, field, send] of [
@@ -123,11 +132,7 @@ for (const [button, field, send] of [
     await page.context().clearCookies()
     await submit.click()
 
-    const again = page.getByRole('dialog', { name: 'Your session has ended' })
-    await again.getByLabel('Username').fill('mara')
-    await again.getByLabel('Password', { exact: true }).fill(demo('mara').password)
-    await again.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await expect(again).toBeHidden()
+    await signInAgain(page, 'mara')
     await expect(dialog.getByLabel(field)).toHaveValue('Not now.')
     await expect(dialog.getByText(/That did not work|Nothing was sent/)).toHaveCount(0)
 
@@ -136,6 +141,35 @@ for (const [button, field, send] of [
     await expect(dialog).toBeHidden()
   })
 }
+
+test('a new task sent after the session ended keeps what was typed and shows no error', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  await page.goto('/spaces/orbit')
+  await page.getByRole('button', { name: 'New task' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New task' })
+  await dialog.getByLabel('Title').fill('Sort lists by hand')
+  await dialog.getByLabel('Description').fill('The order matters to me.')
+  // Ends the session with this request, not with one in the background.
+  await page.route('**/api/v1/spaces/*/tasks', async (route) => {
+    await page.context().clearCookies()
+    await route.continue()
+  }, { times: 1 })
+  await dialog.getByRole('button', { name: 'Propose' }).click()
+
+  await signInAgain(page, 'tomas')
+  // The form is ready again, so whatever it has to say is on it.
+  await expect(dialog.getByRole('button', { name: 'Propose' })).toBeEnabled()
+  await expect(dialog.getByText(/sign in/i)).toHaveCount(0)
+  await expect(dialog.getByLabel('Title')).toHaveValue('Sort lists by hand')
+  await expect(dialog.getByLabel('Description')).toHaveValue('The order matters to me.')
+  await expect(page.getByText('Your last action may not have been carried out')).toBeVisible()
+  await picture(page, 'product-signed-in-again')
+
+  // Nothing was sent by itself. Sending it again works.
+  await dialog.getByRole('button', { name: 'Propose' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('dialog', { name: /Sort lists by hand/ })).toBeVisible()
+})
 
 test('a question on the web is answered and becomes a proposal', async ({ page }) => {
   await signIn(page, demo('tomas'))
