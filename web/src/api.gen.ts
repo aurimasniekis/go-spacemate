@@ -1493,7 +1493,9 @@ export interface paths {
         get?: never;
         /**
          * Add a member or change their role
-         * @description Requires `spaces:manage`.
+         * @description Somebody who is not a member is added. To change a role and never add, send If-Match: *; it answers 412 if they are not a member.
+         *
+         *     Requires `spaces:manage`.
          */
         put: operations["set-space-member"];
         post?: never;
@@ -6593,7 +6595,10 @@ export interface operations {
     "set-space-member": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description *: change the role only if they are a member */
+                "If-Match"?: string;
+            };
             path: {
                 id: string;
                 user_id: string;

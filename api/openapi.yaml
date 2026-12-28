@@ -6708,7 +6708,10 @@ paths:
       x-mcp-class: destructive
       x-mcp-permission: spaces:manage
     put:
-      description: Requires `spaces:manage`.
+      description: |-
+        Somebody who is not a member is added. To change a role and never add, send If-Match: *; it answers 412 if they are not a member.
+
+        Requires `spaces:manage`.
       operationId: set-space-member
       parameters:
         - in: path
@@ -6720,6 +6723,12 @@ paths:
           name: user_id
           required: true
           schema:
+            type: string
+        - description: "*: change the role only if they are a member"
+          in: header
+          name: If-Match
+          schema:
+            description: "*: change the role only if they are a member"
             type: string
       requestBody:
         content:

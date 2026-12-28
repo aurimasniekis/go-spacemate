@@ -189,15 +189,17 @@ func (s *Service) operations(ops *httpapi.Operations) {
 		func(ctx context.Context, in *httpapi.ByID) (*httpapi.List[Member], error) {
 			return httpapi.ListOf(s.Members(ctx, in.ID))
 		})
-	httpapi.Add(ops, huma.Operation{OperationID: "set-space-member", Method: http.MethodPut, Path: "/spaces/{id}/members/{user_id}", Summary: "Add a member or change their role", Tags: tags}, manage,
+	httpapi.Add(ops, huma.Operation{OperationID: "set-space-member", Method: http.MethodPut, Path: "/spaces/{id}/members/{user_id}", Summary: "Add a member or change their role",
+		Description: "Somebody who is not a member is added. To change a role and never add, send If-Match: *; it answers 412 if they are not a member.", Tags: tags}, manage,
 		func(ctx context.Context, in *struct {
 			httpapi.ByID
-			UserID string `path:"user_id"`
-			Body   struct {
+			UserID  string `path:"user_id"`
+			IfMatch string `header:"If-Match" doc:"*: change the role only if they are a member"`
+			Body    struct {
 				Role string `json:"role" enum:"viewer,contributor,manager"`
 			}
 		}) (*struct{}, error) {
-			return nil, s.SetMember(ctx, in.ID, in.UserID, in.Body.Role)
+			return nil, s.setMember(ctx, in.ID, in.UserID, in.Body.Role, in.IfMatch)
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "remove-space-member", Method: http.MethodDelete, Path: "/spaces/{id}/members/{user_id}", Summary: "Remove a member", Tags: tags}, manage,
 		func(ctx context.Context, in *struct {

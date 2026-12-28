@@ -40,6 +40,13 @@ func (s *Service) Members(ctx context.Context, spaceID string) ([]Member, error)
 
 // SetMember adds a member or changes their role; an empty role removes them.
 func (s *Service) SetMember(ctx context.Context, spaceID, userID, role string) error {
+	return s.setMember(ctx, spaceID, userID, role, "")
+}
+
+// setMember is SetMember with the If-Match header of a request. With "*" it
+// only changes the role of a member, so that a list that is out of date does
+// not add somebody who was removed.
+func (s *Service) setMember(ctx context.Context, spaceID, userID, role, ifMatch string) error {
 	if role != "" && !slices.Contains([]string{RoleViewer, RoleContributor, RoleManager}, role) {
 		return apperr.New(apperr.CodeInvalid, "%q is not a role", role)
 	}
@@ -47,6 +54,19 @@ func (s *Service) SetMember(ctx context.Context, spaceID, userID, role string) e
 		sp, err := s.get(ctx, tx, spaceID)
 		if err != nil {
 			return err
+		}
+		if ifMatch != "" {
+			var current string // the role; empty: not a member
+			err := tx.QueryRowContext(ctx, `SELECT role FROM space_members WHERE space_id = ? AND user_id = ?`, sp.ID, userID).Scan(&current)
+			if errors.Is(err, sql.ErrNoRows) {
+				return apperr.New(apperr.CodePrecondition, "This person is not a member of the space. Add them to give them a role.")
+			}
+			if err != nil {
+				return err
+			}
+			if err := humakit.IfMatch(ifMatch, current); err != nil {
+				return err
+			}
 		}
 		if role == "" {
 			if ok, err := store.Changed(ctx, tx, `DELETE FROM space_members WHERE space_id = ? AND user_id = ?`, sp.ID, userID); err != nil || !ok {

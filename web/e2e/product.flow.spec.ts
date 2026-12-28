@@ -172,6 +172,34 @@ test('a private conversation stays private, and opening it leaves a trace', asyn
   await expect(page.getByRole('row', { name: /inspect/ }).first()).toBeVisible()
 })
 
+test('a role change does not add somebody who was removed meanwhile', async ({ page }) => {
+  // Without live updates the list stays as it was when it was opened.
+  await page.route('**/api/v1/events*', (route) => route.fulfill({ status: 204 }))
+  await signIn(page, demo('admin'))
+  // Harbor, so that no other test loses its people in Orbit.
+  const spaces = (await (await page.context().request.get('/api/v1/spaces')).json()) as { items: { id: string; slug: string }[] }
+  const members = `/api/v1/spaces/${spaces.items.find((s) => s.slug === 'harbor')!.id}/members`
+  await page.goto(`/settings/spaces/${members.split('/')[4]}`)
+  const role = page.getByRole('combobox', { name: /^Role of Mara/ })
+  await expect(role).toBeVisible()
+  const list = async () => ((await (await page.context().request.get(members)).json()) as { items: { user_id: string; name: string }[] }).items
+  const mara = (await list()).find((m) => m.name.startsWith('Mara'))!
+  expect((await page.context().request.delete(`${members}/${mara.user_id}`, { headers: await csrf(page) })).status()).toBe(204)
+
+  await role.selectOption('manager')
+  await expect(page.getByText('This person is not a member of the space. Add them to give them a role.')).toBeVisible()
+  await expect(role).toHaveCount(0)
+  expect((await list()).map((m) => m.user_id)).not.toContain(mara.user_id)
+  await picture(page, 'product-role-removed')
+
+  // Adding them on purpose still works, and so does changing the role then.
+  await page.getByRole('combobox', { name: 'Person' }).selectOption(mara.user_id)
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(role).toHaveValue('contributor')
+  await role.selectOption('viewer')
+  await expect(role).toHaveValue('viewer')
+})
+
 test('keys and words find tasks, and spaces of others do not show', async ({ page }) => {
   await signIn(page, demo('mara'))
   await page.getByRole('button', { name: /^Search/ }).click()
