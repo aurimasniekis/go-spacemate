@@ -174,7 +174,7 @@ test('a private conversation stays private, and opening it leaves a trace', asyn
 
 test('a role change does not add somebody who was removed meanwhile', async ({ page }) => {
   // Without live updates the list stays as it was when it was opened.
-  await page.route('**/api/v1/events*', (route) => route.fulfill({ status: 204 }))
+  await page.route('**/api/v1/changes*', (route) => route.fulfill({ status: 204 }))
   await signIn(page, demo('admin'))
   // Harbor, so that no other test loses its people in Orbit.
   const spaces = (await (await page.context().request.get('/api/v1/spaces')).json()) as { items: { id: string; slug: string }[] }

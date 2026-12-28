@@ -40,13 +40,13 @@ func (s *Service) Members(ctx context.Context, spaceID string) ([]Member, error)
 
 // SetMember adds a member or changes their role; an empty role removes them.
 func (s *Service) SetMember(ctx context.Context, spaceID, userID, role string) error {
-	return s.setMember(ctx, spaceID, userID, role, "")
+	return s.setMember(ctx, spaceID, userID, role, nil)
 }
 
-// setMember is SetMember with the If-Match header of a request. With "*" it
-// only changes the role of a member, so that a list that is out of date does
-// not add somebody who was removed.
-func (s *Service) setMember(ctx context.Context, spaceID, userID, role, ifMatch string) error {
+// setMember is SetMember with the If-Match header of a request, nil when it
+// was not sent. With "*" it only changes the role of a member, so that a list
+// that is out of date does not add somebody who was removed.
+func (s *Service) setMember(ctx context.Context, spaceID, userID, role string, ifMatch *string) error {
 	if role != "" && !slices.Contains([]string{RoleViewer, RoleContributor, RoleManager}, role) {
 		return apperr.New(apperr.CodeInvalid, "%q is not a role", role)
 	}
@@ -55,17 +55,22 @@ func (s *Service) setMember(ctx context.Context, spaceID, userID, role, ifMatch 
 		if err != nil {
 			return err
 		}
-		if ifMatch != "" {
-			var current string // the role; empty: not a member
-			err := tx.QueryRowContext(ctx, `SELECT role FROM space_members WHERE space_id = ? AND user_id = ?`, sp.ID, userID).Scan(&current)
-			if errors.Is(err, sql.ErrNoRows) {
+		if ifMatch != nil {
+			// Members have no entity tag, so only "*" can hold. An empty
+			// header is a mistake, not a wish to add.
+			switch strings.TrimSpace(*ifMatch) {
+			case "":
+				return apperr.New(apperr.CodePreconditionRequired, "If-Match is empty. Send * to change a role, or leave it out to add.")
+			case "*":
+			default:
+				return apperr.New(apperr.CodePrecondition, "Members have no entity tag. Send If-Match: * to change a role.")
+			}
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM space_members WHERE space_id = ? AND user_id = ?`, sp.ID, userID).Scan(&n); err != nil {
+				return err
+			}
+			if n == 0 {
 				return apperr.New(apperr.CodePrecondition, "This person is not a member of the space. Add them to give them a role.")
-			}
-			if err != nil {
-				return err
-			}
-			if err := humakit.IfMatch(ifMatch, current); err != nil {
-				return err
 			}
 		}
 		if role == "" {

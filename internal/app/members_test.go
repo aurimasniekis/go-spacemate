@@ -40,8 +40,14 @@ func TestRoleChangeDoesNotAdd(t *testing.T) {
 	// Without the header the route still changes a role.
 	admin.Want(http.StatusNoContent, "PUT", path, as("viewer"), nil)
 	role("viewer")
-	// Members have no entity tag that could match.
-	admin.Want(http.StatusPreconditionFailed, "PUT", path, as("manager"), nil, http.Header{"If-Match": {`"old"`}})
+	// Members have no entity tag that could match, so only "*" is accepted,
+	// and an empty header neither changes nor adds.
+	for header, status := range map[string]int{
+		`"old"`: http.StatusPreconditionFailed, "viewer": http.StatusPreconditionFailed, `x, *`: http.StatusPreconditionFailed,
+		"": http.StatusPreconditionRequired, "  ": http.StatusPreconditionRequired,
+	} {
+		admin.Want(status, "PUT", path, as("manager"), nil, http.Header{"If-Match": {header}})
+	}
 	role("viewer")
 
 	// The header gives nobody a right.
@@ -50,6 +56,7 @@ func TestRoleChangeDoesNotAdd(t *testing.T) {
 
 	admin.Want(http.StatusNoContent, "DELETE", path, nil, nil)
 	admin.Want(http.StatusPreconditionFailed, "PUT", path, as("manager"), nil, change)
+	admin.Want(http.StatusPreconditionRequired, "PUT", path, as("manager"), nil, http.Header{"If-Match": {""}})
 	role("")
 	admin.Want(http.StatusNoContent, "PUT", path, as("contributor"), nil)
 	role("contributor")

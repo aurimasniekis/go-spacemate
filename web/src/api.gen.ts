@@ -1493,7 +1493,7 @@ export interface paths {
         get?: never;
         /**
          * Add a member or change their role
-         * @description Somebody who is not a member is added. To change a role and never add, send If-Match: *; it answers 412 if they are not a member.
+         * @description Somebody who is not a member is added. Send If-Match: * when changing a role: refused with 412 if they are not a member. Leave it out to add.
          *
          *     Requires `spaces:manage`.
          */
@@ -3192,7 +3192,7 @@ export interface components {
              */
             runs: number;
         };
-        "Set-space-memberRequest": {
+        SetMemberInputBody: {
             /** @enum {string} */
             role: "viewer" | "contributor" | "manager";
         };
@@ -6596,7 +6596,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description *: change the role only if they are a member */
+                /** @description Send * when changing a role: refused with 412 if they are not a member. Leave out to add. */
                 "If-Match"?: string;
             };
             path: {
@@ -6607,7 +6607,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Set-space-memberRequest"];
+                "application/json": components["schemas"]["SetMemberInputBody"];
             };
         };
         responses: {

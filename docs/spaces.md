@@ -30,7 +30,7 @@ If somebody else removed a person while you had the list open, changing their
 role does not add them again: the list refreshes, and you can add them if you
 meant to. Through the API, `PUT /spaces/{id}/members/{user_id}` adds or changes;
 with the header `If-Match: *` it only changes, and answers 412 for somebody who
-is not a member.
+is not a member. Any other value of the header changes nothing.
 
 ## Disable or remove
 

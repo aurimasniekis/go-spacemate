@@ -2562,7 +2562,7 @@ components:
         - runs
         - failures
       type: object
-    Set-space-memberRequest:
+    SetMemberInputBody:
       additionalProperties: false
       properties:
         role:
@@ -6709,7 +6709,7 @@ paths:
       x-mcp-permission: spaces:manage
     put:
       description: |-
-        Somebody who is not a member is added. To change a role and never add, send If-Match: *; it answers 412 if they are not a member.
+        Somebody who is not a member is added. Send If-Match: * when changing a role: refused with 412 if they are not a member. Leave it out to add.
 
         Requires `spaces:manage`.
       operationId: set-space-member
@@ -6724,17 +6724,17 @@ paths:
           required: true
           schema:
             type: string
-        - description: "*: change the role only if they are a member"
+        - description: "Send * when changing a role: refused with 412 if they are not a member. Leave out to add."
           in: header
           name: If-Match
           schema:
-            description: "*: change the role only if they are a member"
+            description: "Send * when changing a role: refused with 412 if they are not a member. Leave out to add."
             type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/Set-space-memberRequest"
+              $ref: "#/components/schemas/SetMemberInputBody"
         required: true
       responses:
         "204":
