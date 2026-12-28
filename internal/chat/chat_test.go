@@ -183,7 +183,7 @@ func TestDeletionIsHeardOfByItsPersonOnly(t *testing.T) {
 
 	w.sarah.Want(204, "DELETE", "/api/v1/conversations/"+th.ID, nil, nil)
 	until(hers, `"type":"conversation","id":"`+th.ID+`","action":"deleted"`)
-	// Something both may hear of, to know how far the other stream is.
+	// Something the other may hear of, to know how far that stream is.
 	w.assistant(nil)
 	if got := until(others, `"type":"settings"`); strings.Contains(got, th.ID) {
 		t.Errorf("somebody else heard of it: %s", got)

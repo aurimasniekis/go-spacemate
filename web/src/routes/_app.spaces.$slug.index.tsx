@@ -13,7 +13,7 @@ import { ClipboardList, Columns3, Eye, List, MessageSquare, Plus } from 'lucide-
 import { api } from '@/api'
 import { DecisionDialog, type Decision } from '@/tasks/decide'
 import { columns, DeliveryBadge, Labels, options, priorities, PriorityLabel, SpaceMark, StateBadge, states, TypeLabel, types, undecided } from '@/tasks/meta'
-import { changed, spacesQuery, taskPath, taskQuery, tasksQuery, type Task, type TaskState } from '@/tasks/queries'
+import { changed, spacesQuery, taskPath, taskQuery, tasksQuery, type Space, type Task, type TaskState } from '@/tasks/queries'
 import { TaskDialog } from '@/tasks/task-form'
 import { StaleTask } from '@/tasks/stale'
 import { describe, TaskActions, TaskBody, TaskFacts } from '@/tasks/task-view'
@@ -26,17 +26,34 @@ export const Route = createFileRoute('/_app/spaces/$slug/')({
   component: OneSpace,
 })
 
-// A board keeps nothing of another space.
+// The page stays with its space by ID: the address of a space may change while it
+// is shown, and another space may take it over. A board keeps nothing of another space.
 function OneSpace() {
-  return <SpacePage key={Route.useParams().slug} />
-}
-
-function SpacePage() {
   const { slug } = Route.useParams()
-  const search = Route.useSearch()
   const navigate = Route.useNavigate()
   const spaces = useQuery(spacesQuery)
-  const space = spaces.data?.items?.find((s) => s.slug === slug)
+  const list = spaces.data?.items
+  // The space shown last, and the addresses it was shown under.
+  const [held, setHeld] = React.useState<{ space: Space; slugs: string[] }>()
+  const named = list?.find((s) => s.slug === slug)
+  // An earlier address, as Back finds it, means this space while no other has it.
+  const mine = held && (held.slugs.at(-1) === slug || (!named && held.slugs.includes(slug))) ? held.space : undefined
+  const space = mine ? list?.find((s) => s.id === mine.id) : named
+  const last = space ?? mine
+  if (last && (held?.space !== last || held.slugs.at(-1) !== slug))
+    setHeld({ space: last, slugs: [...(held?.space.id === last.id ? held.slugs.filter((s) => s !== slug) : []), slug] })
+  const moved = space && space.slug !== slug ? space.slug : undefined
+  React.useEffect(() => {
+    // What is open and typed stays, so an unsaved form does not hold this up.
+    if (moved) void navigate({ to: '/spaces/$slug', params: { slug: moved }, search: true, replace: true, ignoreBlocker: true })
+  }, [moved, navigate])
+  return <SpacePage key={last?.id ?? slug} space={space} last={last} loading={spaces.isPending} />
+}
+
+/** The board of `space`. `last` is what it was, when it is gone while shown. */
+function SpacePage({ space, last, loading }: { space?: Space; last?: Space; loading: boolean }) {
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
   const [creating, setCreating] = React.useState(false)
   const [text, setText] = React.useState(search.q ?? '')
   const words = useDebounced(text, 250)
@@ -47,11 +64,10 @@ function SpacePage() {
   }, [words])
   const mayPropose = !!space?.access.propose && space.enabled
   useShortcut('c', () => setCreating(true), { description: 'New task', scope: 'Board' }, mayPropose)
-  if (!space) return spaces.isPending ? <Skeleton className="m-6 h-64" /> : <EmptyState icon={ClipboardList} title="There is no such space" description="It does not exist, or you are not a member." />
   const view = search.view ?? 'board'
-  const filter = { space: slug, q: search.q, type: search.type, priority: search.priority, mine: search.mine }
+  const filter = { space: space?.id, q: search.q, type: search.type, priority: search.priority, mine: search.mine }
   const show = (t: Task) => void navigate({ search: (old) => ({ ...old, task: t.key }) })
-  return (
+  const page = space ? (
     <ListLayout
       // The columns need every bit of the screen.
       className="max-w-none"
@@ -103,9 +119,19 @@ function SpacePage() {
         </Notice>
       )}
       {view === 'board' ? <SpaceBoard filter={filter} review={space.access.review} onOpen={show} /> : <SpaceList filter={{ ...filter, state: search.state ? [search.state] : undefined, cursor: search.cursor }} onOpen={show} />}
-      {creating && <TaskDialog spaces={[space]} space={slug} onClose={() => setCreating(false)} onSaved={show} />}
-      {search.task && <TaskDrawer id={search.task} onClose={() => void navigate({ search: (old) => ({ ...old, task: undefined }) })} />}
     </ListLayout>
+  ) : loading ? (
+    <Skeleton className="m-6 h-64" />
+  ) : (
+    <EmptyState icon={ClipboardList} title="There is no such space" description="It does not exist, or you are not a member." />
+  )
+  // Beside the page, not in it: what is typed in them stays when the space goes.
+  return (
+    <>
+      {page}
+      {creating && last && <TaskDialog spaces={[last]} space={last.id} onClose={() => setCreating(false)} onSaved={show} />}
+      {search.task && last && <TaskDrawer id={search.task} onClose={() => void navigate({ search: (old) => ({ ...old, task: undefined }) })} />}
+    </>
   )
 }
 

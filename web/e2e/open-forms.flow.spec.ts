@@ -553,3 +553,123 @@ test('a new edit dialog keeps what is typed in it', async ({ page }) => {
   await expect(page.getByText(`${task.key} was saved.`)).toBeVisible()
   await expect(second.getByLabel('Title')).toHaveValue('Group the lists by owner')
 })
+
+/** Opens a page and waits until it hears of changes: what happens earlier can be missed. */
+async function watch(page: Page, url: string) {
+  const live = page.waitForResponse(/\/api\/v1\/changes/)
+  await page.goto(url)
+  await live
+}
+
+for (const sent of ['answered', 'left'] as const) {
+  test(`what is written on while a first message is ${sent === 'left' ? 'sent from a page that is left stays nowhere else' : 'sent goes to the new conversation'}`, async ({ page }) => {
+    await signIn(page, demo('tomas'))
+    await page.goto('/conversations?draft=true')
+    const url = /\/api\/v1\/conversations$/
+    const release = await hold(page, 'POST', url)
+    const box = page.getByLabel('Message')
+    await box.fill('Who deployed last?')
+    await box.press('Enter')
+    await box.fill('Who deployed last? And when?')
+    if (sent === 'left') await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+    const answer = answered(page, 'POST', url)
+    release()
+    const { id } = (await (await answer).json()) as { id: string }
+
+    if (sent === 'answered') {
+      await expect(page).toHaveURL(new RegExp(`/conversations/${id}$`))
+      await expect(box).toHaveValue('And when?')
+      // Once: it is not put there again.
+      await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+      await page.getByRole('link', { name: 'Conversations', exact: true }).first().click()
+      await listed(page, id).click()
+      await expect(box).toHaveValue('')
+    } else {
+      await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+      await page.getByRole('link', { name: 'Conversations', exact: true }).first().click()
+      await listed(page, id).click()
+      await expect(page.getByRole('log')).toContainText('Who deployed last?')
+      await expect(page).toHaveURL(new RegExp(`/conversations/${id}$`))
+      await expect(box).toHaveValue('')
+    }
+  })
+}
+
+test('a new task dialog stays with its board when the address of the space changes', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  await watch(page, '/spaces/harbor')
+  await page.getByRole('link', { name: 'Spaces', exact: true }).first().click()
+  await page.getByRole('main').getByRole('link', { name: /Orbit/ }).first().click()
+  await page.getByRole('button', { name: 'New task' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New task' })
+  await dialog.getByLabel('Title').fill('Kept over a new address')
+
+  const admin = await another(browser, server, 'admin')
+  const steps = await page.evaluate(() => history.length)
+  const restore = await changeSpace(admin, 'orbit', { slug: 'orbit-new' })
+
+  await expect(page).toHaveURL(/\/spaces\/orbit-new$/)
+  await expect(dialog.getByLabel('Title')).toHaveValue('Kept over a new address')
+  // The new address took the place of the old one in the history.
+  expect(await page.evaluate(() => history.length)).toBe(steps)
+  await dialog.getByRole('button', { name: 'Propose' }).click()
+  await expect(page.getByText(/ORB-\d+ waits for review/)).toBeVisible()
+  await restore()
+})
+
+test('a board and its drawer stay with their space when another one takes its address', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  const task = await propose(page, 'Keep the drawer open')
+  await watch(page, '/spaces/orbit')
+  await page.getByRole('link', { name: task.title }).click()
+  const drawer = page.getByRole('dialog', { name: `${task.key} ${task.title}` })
+  await drawer.getByLabel('Comment').fill('Still being written.')
+
+  const admin = await another(browser, server, 'admin')
+  const orbit = await changeSpace(admin, 'orbit', { slug: 'orbit-moved' })
+  await expect(page).toHaveURL(/\/spaces\/orbit-moved\?/)
+  const harbor = await changeSpace(admin, 'harbor', { slug: 'orbit' })
+
+  await expect(drawer.getByLabel('Comment')).toHaveValue('Still being written.')
+  // Back is the old address, which is another space's now; only the newest address counts.
+  await drawer.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Orbit' })).toBeVisible()
+  await expect(page.getByRole('link', { name: task.title })).toBeVisible()
+  await expect(page).toHaveURL(/\/spaces\/orbit-moved$/)
+  await harbor()
+  await orbit()
+})
+
+test('the address from before a change leads Back to the same board', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  const task = await propose(page, 'Go back after a new address')
+  await watch(page, '/spaces/orbit')
+  await page.getByRole('link', { name: task.title }).click()
+  await expect(page.getByRole('dialog').getByLabel('Comment')).toBeVisible()
+
+  const restore = await changeSpace(await another(browser, server, 'admin'), 'orbit', { slug: 'orbit-later' })
+  await expect(page).toHaveURL(/\/spaces\/orbit-later\?/)
+  await page.goBack()
+
+  await expect(page).toHaveURL(/\/spaces\/orbit-later$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Orbit' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await restore()
+})
+
+test('what was typed stays when the space of the board is not visible any more', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  await watch(page, '/spaces/orbit')
+  await page.getByRole('button', { name: 'New task' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New task' })
+  await dialog.getByLabel('Title').fill('Typed before the space went')
+
+  const admin = await another(browser, server, 'admin')
+  const url = `/spaces/${await spaceID(admin, 'orbit')}/members`
+  const member = (await get<{ items: { user_id: string; name: string; role: string }[] }>(admin, url)).items.find((m) => m.name === 'Tomas Berg')!
+  await admin.context().request.delete(`/api/v1${url}/${member.user_id}`, { headers: await csrf(admin) })
+
+  await expect(page.getByText('There is no such space')).toBeAttached()
+  await expect(dialog.getByLabel('Title')).toHaveValue('Typed before the space went')
+  await send(admin, 'PUT', `${url}/${member.user_id}`, { role: member.role })
+})

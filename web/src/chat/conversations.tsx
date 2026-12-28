@@ -9,7 +9,7 @@ import { api } from '@/api'
 import { sources } from '@/tasks/meta'
 import { spacesQuery } from '@/tasks/queries'
 import { conversationsQuery } from './queries'
-import { MessageBox, ThreadView } from './thread'
+import { keepForBox, MessageBox, ThreadView } from './thread'
 
 /** The conversations beside the open one, or beside a new one. */
 export function Conversations({ id, space, draft }: { id?: string; space?: string; draft?: boolean }) {
@@ -80,6 +80,12 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
   // The ID of the chosen space: its name and address may change.
   const [chosen, setChosen] = React.useState<string>()
   const [text, setText] = React.useState(given ? 'I want to propose a task: ' : '')
+  // As it is now, for when the answer to a send comes.
+  const written = React.useRef(text)
+  const write = (t: string) => {
+    written.current = t
+    setText(t)
+  }
   // The first choice is the space of the address, else the first one. After it
   // nothing but the person chooses another.
   const first = given ? list.find((s) => s.slug === given) : list[0]
@@ -87,10 +93,20 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
   const space = chosen ? list.find((s) => s.id === chosen) : first
   const missing = !!spaces.data && !space
   const start = useAppMutation({
-    mutationFn: () => api.post('/conversations', { body: { space_id: space!.id, text } }),
+    mutationFn: (sent: string) => api.post('/conversations', { body: { space_id: space!.id, text: sent } }),
     invalidate: [['conversations']],
     silentErrors: true,
   })
+  // This is not called once the page has been left, so nobody is pulled back.
+  const send = (sent: string) =>
+    start.mutate(sent, {
+      onSuccess: (c) => {
+        // What was sent does not come back with what was written after it.
+        const now = written.current
+        keepForBox(c.id, now.startsWith(sent) ? now.slice(sent.length).trimStart() : now)
+        void navigate({ to: '/conversations/$id', params: { id: c.id } })
+      },
+    })
   if (spaces.data && !list.length) return <EmptyState icon={MessagesSquare} title="No spaces yet" description="Conversations are about a space. Ask an administrator to add you to one." />
   return (
     <div className="flex h-full flex-col">
@@ -119,7 +135,7 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
         </label>
         <div className="flex flex-wrap justify-center gap-2">
           {examples.map((e) => (
-            <Button key={e} size="sm" onClick={() => setText(e)}>
+            <Button key={e} size="sm" onClick={() => write(e)}>
               {e}
             </Button>
           ))}
@@ -135,7 +151,7 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
           </Notice>
         )}
       </div>
-      <MessageBox text={text} onText={setText} busy={start.isPending} disabled={!space} onSend={() => space && start.mutate(undefined, { onSuccess: (c) => void navigate({ to: '/conversations/$id', params: { id: c.id } }) })} />
+      <MessageBox text={text} onText={write} busy={start.isPending} disabled={!space} onSend={() => space && send(text)} />
     </div>
   )
 }

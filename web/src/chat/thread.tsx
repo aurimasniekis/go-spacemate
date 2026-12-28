@@ -193,8 +193,16 @@ function Message({ m, external, request }: { m: NonNullable<Thread['messages']>[
   )
 }
 
+// What was written on while the first message of a conversation was on its way,
+// until the box of that conversation takes it.
+const unsent = new Map<string, string>()
+
+/** Puts `text` in the message box of a conversation that is about to open. */
+export const keepForBox = (conversation: string, text: string) => unsent.set(conversation, text)
+
 function Composer({ conversation, working, onStop }: { conversation: string; working: boolean; onStop: () => void }) {
-  const [text, setText] = React.useState('')
+  const [text, setText] = React.useState(() => unsent.get(conversation) ?? '')
+  React.useEffect(() => void unsent.delete(conversation), [conversation])
   const send = useAppMutation({ mutationFn: (sent: string) => api.post('/conversations/{id}/messages', { path: { id: conversation }, body: { text: sent } }), invalidate: [['conversations']] })
   // What was written while it was on its way stays.
   return <MessageBox text={text} onText={setText} busy={send.isPending} working={working} onStop={onStop} onSend={() => send.mutate(text, { onSuccess: () => setText((now) => (now === text ? '' : now)) })} />

@@ -15,7 +15,7 @@ what is stable and why. Everything is below `/api/v1`.
 | Lists | complete: `{items: []}`; paged: `{items: [], next_cursor?}` with `limit` and `cursor` |
 | Versions | `ETag` on resources that can be edited, `If-Match` on `PUT`; 412 when someone else was faster |
 | Secrets | never returned. `has_<secret>` says one is stored; leaving the field out keeps it; `clear_<secret>: true` removes it |
-| Live changes | SSE `GET /changes` (go-x `changefeed`): `position`, `change {seq,type,id,action}`, `gap`, `end` |
+| Live changes | SSE `GET /changes` (go-x `changefeed`): `position`, `change {seq,type,id,action,scope?}` (`scope`: the owner's user ID when something only the owner may see was deleted), `gap`, `end` |
 
 ## Endpoints
 
