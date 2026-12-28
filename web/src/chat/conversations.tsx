@@ -2,14 +2,15 @@ import * as React from 'react'
 import { Button, EmptyState, NativeSelect, Notice, RelativeTime, Skeleton, Text } from '@aurimasniekis/ts-x-ui'
 import { errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { Page, SplitLayout } from '@aurimasniekis/ts-x-ui/layouts'
-import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Lock, MessagesSquare, Plus } from 'lucide-react'
 import { api } from '@/api'
 import { sources } from '@/tasks/meta'
 import { spacesQuery } from '@/tasks/queries'
-import { conversationsQuery } from './queries'
-import { MessageBox, ThreadView } from './thread'
+import { conversationQuery, conversationsQuery } from './queries'
+import { keepForBox, MessageBox, ThreadView } from './thread'
+import { unsentPart } from './unsent'
 
 /** The conversations beside the open one, or beside a new one. */
 export function Conversations({ id, space, draft }: { id?: string; space?: string; draft?: boolean }) {
@@ -71,15 +72,33 @@ export function Conversations({ id, space, draft }: { id?: string; space?: strin
   )
 }
 
+/** How long a sent message waits for the page of its conversation. */
+const readyWithin = 5_000
+
 const examples = ['What is being worked on right now?', 'Is something like this already proposed?', 'Help me write a proposal']
 
-function NewConversation({ space: given, back }: { space?: string; back?: React.ReactNode }) {
+/** The first message of a conversation. Coming back to it after a send, as with "New", gives an empty box. */
+function NewConversation(props: { space?: string; back?: React.ReactNode }) {
+  const [round, again] = React.useReducer((n: number) => n + 1, 0)
+  return <FirstMessage key={round} {...props} onAgain={again} />
+}
+
+function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: React.ReactNode; onAgain: () => void }) {
   const spaces = useQuery(spacesQuery)
   const navigate = useNavigate()
+  const router = useRouter()
+  const client = useQueryClient()
+  const box = React.useRef<HTMLTextAreaElement>(null)
   const list = (spaces.data?.items ?? []).filter((s) => s.enabled)
   // The ID of the chosen space: its name and address may change.
   const [chosen, setChosen] = React.useState<string>()
   const [text, setText] = React.useState(given ? 'I want to propose a task: ' : '')
+  // As it is now, for when the answer to a send comes.
+  const written = React.useRef(text)
+  const write = (t: string) => {
+    written.current = t
+    setText(t)
+  }
   // The first choice is the space of the address, else the first one. After it
   // nothing but the person chooses another.
   const first = given ? list.find((s) => s.slug === given) : list[0]
@@ -87,10 +106,41 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
   const space = chosen ? list.find((s) => s.id === chosen) : first
   const missing = !!spaces.data && !space
   const start = useAppMutation({
-    mutationFn: () => api.post('/conversations', { body: { space_id: space!.id, text } }),
-    invalidate: [['conversations']],
+    mutationFn: async (sent: string) => {
+      const c = await api.post('/conversations', { body: { space_id: space!.id, text: sent } })
+      // This box stays, and stays busy, until the next page can be shown at
+      // once: nothing typed meanwhile is lost. The message is sent, so a page
+      // that could not be readied is no error. An answer that never comes does
+      // not keep the box busy without end.
+      const ready = Promise.allSettled([router.preloadRoute({ to: '/conversations/$id', params: { id: c.id } }), client.prefetchQuery(conversationQuery(c.id))])
+      let limit: number | undefined
+      await Promise.race([ready, new Promise<void>((done) => (limit = window.setTimeout(done, readyWithin)))])
+      window.clearTimeout(limit)
+      return c
+    },
+    // Not waited for: the list may take its time.
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['conversations'] }),
     silentErrors: true,
   })
+  // Also after the answer: this box is shown until the code of the next page has come.
+  const sent = start.isPending || start.isSuccess
+  React.useEffect(() => {
+    if (!sent) return
+    // The address is that of a new conversation again, but this box belongs to
+    // the message that was sent.
+    return router.subscribe('onResolved', ({ toLocation }) => {
+      if (toLocation.pathname === '/conversations') onAgain()
+    })
+  }, [sent, router, onAgain])
+  // This is not called once the page has been left, so nobody is pulled back.
+  const send = (sent: string) =>
+    start.mutate(sent, {
+      onSuccess: (c) => {
+        // Read when the next box takes it: typing may still go on here.
+        keepForBox(c.id, { text: () => unsentPart(written.current, sent), focus: document.activeElement === box.current })
+        void navigate({ to: '/conversations/$id', params: { id: c.id } })
+      },
+    })
   if (spaces.data && !list.length) return <EmptyState icon={MessagesSquare} title="No spaces yet" description="Conversations are about a space. Ask an administrator to add you to one." />
   return (
     <div className="flex h-full flex-col">
@@ -119,7 +169,7 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
         </label>
         <div className="flex flex-wrap justify-center gap-2">
           {examples.map((e) => (
-            <Button key={e} size="sm" onClick={() => setText(e)}>
+            <Button key={e} size="sm" onClick={() => write(e)}>
               {e}
             </Button>
           ))}
@@ -135,7 +185,7 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
           </Notice>
         )}
       </div>
-      <MessageBox text={text} onText={setText} busy={start.isPending} disabled={!space} onSend={() => space && start.mutate(undefined, { onSuccess: (c) => void navigate({ to: '/conversations/$id', params: { id: c.id } }) })} />
+      <MessageBox ref={box} text={text} onText={write} busy={sent} disabled={!space} onSend={() => space && send(text)} />
     </div>
   )
 }

@@ -27,7 +27,7 @@ First version.
   forms and dialogs no longer say afterwards that it did not work
 - Chat replies and the date the assistant is told use the time zone set under
   Settings, General; UTC when none is set
-- A conversation deleted in another window is now always reported as gone and
+- A conversation deleted in another window is now reported as gone and
   leaves the list; before, an open page often did not hear of it
 - The demo knows time zone names on systems without time zone files
 - An open dialog or form keeps the record it was opened for, and does not save
@@ -35,7 +35,10 @@ First version.
 - A task, board or conversation that is shown stays, with a notice, when loading
   it again fails; for a task or conversation the notice has a button to try
   again
-- What is written while a comment or message is being sent is not cleared
+- What is written while a comment or message is being sent is not cleared, also
+  when the message opens a new conversation
+- A board stays with its space when the address of the space changes: the
+  address follows, and an open dialog or drawer keeps what was typed
 - Deleting a conversation goes back to the list
 - A role change does not add a person who is not a member: the space settings
   refresh the list and say so. In the API, send `If-Match: *` for the same

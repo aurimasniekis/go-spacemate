@@ -9,7 +9,8 @@ export const affected: RealtimeProviderProps['affected'] = {
   settings: [['settings'], ['features'], ['connections']],
   webhook: [['webhooks'], ['webhook-deliveries']],
   task: [['tasks'], ['overview'], ['activity']],
-  space: [['spaces'], ['overview']],
+  // A task carries the name and address of its space.
+  space: [['spaces'], ['overview'], ['tasks']],
   channel: [['channels']],
   conversation: [['conversations']],
   notification: [['notifications']],
