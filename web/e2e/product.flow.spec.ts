@@ -149,7 +149,11 @@ test('a new task sent after the session ended keeps what was typed and shows no 
   const dialog = page.getByRole('dialog', { name: 'New task' })
   await dialog.getByLabel('Title').fill('Sort lists by hand')
   await dialog.getByLabel('Description').fill('The order matters to me.')
-  await page.context().clearCookies()
+  // Ends the session with this request, not with one in the background.
+  await page.route('**/api/v1/spaces/*/tasks', async (route) => {
+    await page.context().clearCookies()
+    await route.continue()
+  }, { times: 1 })
   await dialog.getByRole('button', { name: 'Propose' }).click()
 
   await signInAgain(page, 'tomas')

@@ -34,7 +34,6 @@ test('an open user dialog keeps the user it was opened for', async ({ page }) =>
   const answered = page.waitForResponse((r) => r.url().endsWith(`/users/${first}`))
   release()
   await (await answered).finished()
-  await page.waitForTimeout(500)
   await expect(dialog).toBeVisible()
   await expect(dialog.getByLabel('E-mail address')).toHaveValue('second@example.com')
   await dialog.getByLabel('Name', { exact: true }).fill('Second Renamed')
