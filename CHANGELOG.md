@@ -29,3 +29,5 @@ First version.
 - Chat replies and the date the assistant is told use the time zone set under
   Settings, General; UTC when none is set
 - The demo knows time zone names on systems without time zone files
+- A role change does not add a person who is not a member: the space settings
+  refresh the list and say so. In the API, send `If-Match: *` for the same

@@ -4,7 +4,7 @@ import { errorMessage, QueryBoundary, useAppMutation } from '@aurimasniekis/ts-x
 import { useConfirm } from '@aurimasniekis/ts-x-ui/notifications'
 import { useCan } from '@aurimasniekis/ts-x-ui/permissions'
 import { SectionForm, SettingsField, SettingsFields, SettingsList, SettingsPage, SettingsRow, SettingsSelectField, SettingsSwitchField, SettingsTextArea, SettingsTextField, type SettingsResource } from '@aurimasniekis/ts-x-ui/settings'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { Plus, Trash2, Users } from 'lucide-react'
 import { api, type Schemas } from '@/api'
@@ -143,10 +143,14 @@ function Members({ space }: { space: string }) {
   const mayList = useCan('users:manage')
   const users = useQuery({ queryKey: ['users', 'names'], queryFn: ({ signal }) => api.get('/users', { signal }), enabled: mayList })
   const [user, setUser] = React.useState('')
+  const qc = useQueryClient()
   const put = useAppMutation({
-    mutationFn: (v: { user: string; role: 'viewer' | 'contributor' | 'manager' }) => api.put('/spaces/{id}/members/{user_id}', { path: { ...path, user_id: v.user }, body: { role: v.role } }),
+    // A role change must not add somebody who was removed while this list was open.
+    mutationFn: (v: { user: string; role: 'viewer' | 'contributor' | 'manager'; change?: boolean }) =>
+      api.put('/spaces/{id}/members/{user_id}', { path: { ...path, user_id: v.user }, body: { role: v.role }, ifMatch: v.change ? '*' : undefined }),
     success: 'The members were changed.',
     invalidate: [['spaces']],
+    onError: () => void qc.invalidateQueries({ queryKey: ['spaces', 'members', space] }),
   })
   const remove = useAppMutation({ mutationFn: (id: string) => api.delete('/spaces/{id}/members/{user_id}', { path: { ...path, user_id: id } }), success: 'The member was removed.', invalidate: [['spaces']] })
   const others = users.data?.items?.filter((u) => !q.data?.items?.some((m) => m.user_id === u.id)) ?? []
@@ -161,7 +165,7 @@ function Members({ space }: { space: string }) {
                 title={m.name}
                 actions={
                   <>
-                    <NativeSelect aria-label={`Role of ${m.name}`} value={m.role} onChange={(e) => put.mutate({ user: m.user_id, role: e.target.value as typeof m.role })}>
+                    <NativeSelect aria-label={`Role of ${m.name}`} value={m.role} onChange={(e) => put.mutate({ user: m.user_id, role: e.target.value as typeof m.role, change: true })}>
                       {memberRoles.map((r) => (
                         <option key={r.value} value={r.value}>
                           {r.label}

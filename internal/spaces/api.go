@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -20,6 +21,31 @@ import (
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaceman"
 )
+
+type setMemberInput struct {
+	httpapi.ByID
+	UserID  string `path:"user_id"`
+	IfMatch string `header:"If-Match" doc:"Send * when changing a role: refused with 412 if they are not a member. Leave out to add."`
+	Body    struct {
+		Role string `json:"role" enum:"viewer,contributor,manager"`
+	}
+	sent bool // If-Match, which may be empty
+}
+
+// Resolve notes whether If-Match was sent: huma reads an empty header as none.
+func (in *setMemberInput) Resolve(ctx huma.Context) []error {
+	ctx.EachHeader(func(name, _ string) {
+		in.sent = in.sent || strings.EqualFold(name, "If-Match")
+	})
+	return nil
+}
+
+func (in *setMemberInput) precondition() *string {
+	if !in.sent {
+		return nil
+	}
+	return &in.IfMatch
+}
 
 // ByHand marks an operation that only people use, never an MCP client.
 func ByHand() map[string]any { return map[string]any{mcpserver.ExtClass: "excluded"} }
@@ -189,15 +215,10 @@ func (s *Service) operations(ops *httpapi.Operations) {
 		func(ctx context.Context, in *httpapi.ByID) (*httpapi.List[Member], error) {
 			return httpapi.ListOf(s.Members(ctx, in.ID))
 		})
-	httpapi.Add(ops, huma.Operation{OperationID: "set-space-member", Method: http.MethodPut, Path: "/spaces/{id}/members/{user_id}", Summary: "Add a member or change their role", Tags: tags}, manage,
-		func(ctx context.Context, in *struct {
-			httpapi.ByID
-			UserID string `path:"user_id"`
-			Body   struct {
-				Role string `json:"role" enum:"viewer,contributor,manager"`
-			}
-		}) (*struct{}, error) {
-			return nil, s.SetMember(ctx, in.ID, in.UserID, in.Body.Role)
+	httpapi.Add(ops, huma.Operation{OperationID: "set-space-member", Method: http.MethodPut, Path: "/spaces/{id}/members/{user_id}", Summary: "Add a member or change their role",
+		Description: "Somebody who is not a member is added. Send If-Match: * when changing a role: refused with 412 if they are not a member. Leave it out to add.", Tags: tags}, manage,
+		func(ctx context.Context, in *setMemberInput) (*struct{}, error) {
+			return nil, s.setMember(ctx, in.ID, in.UserID, in.Body.Role, in.precondition())
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "remove-space-member", Method: http.MethodDelete, Path: "/spaces/{id}/members/{user_id}", Summary: "Remove a member", Tags: tags}, manage,
 		func(ctx context.Context, in *struct {
