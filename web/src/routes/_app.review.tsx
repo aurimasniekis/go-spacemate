@@ -22,19 +22,22 @@ function ReviewQueue() {
   const list = q.data?.items ?? []
   const current = useQuery({ ...taskQuery(key ?? ''), enabled: !!key })
   const task = key ? current.data : undefined
-  const [decision, setDecision] = React.useState<Decision>()
+  // A decision dialog belongs to the proposal that was open when it was asked for.
+  const [asked, setAsked] = React.useState<{ on: string; decision: Decision }>()
+  if (asked && asked.on !== key) setAsked(undefined)
+  const ask = (decision: Decision) => key && setAsked({ on: key, decision })
   const at = list.findIndex((t) => t.key === key)
   const go = (to: number) => list[to] && void navigate({ search: (old) => ({ ...old, task: list[to]!.key }), replace: true })
   const scope = 'Review queue'
   useShortcut('j', () => go(at + 1), { description: 'Next proposal', scope })
   useShortcut('k', () => go(Math.max(at - 1, 0)), { description: 'Previous proposal', scope })
   const open = !!task && task.access.review && ['proposed', 'ready', 'needs_information'].includes(task.state)
-  useShortcut('a', () => setDecision('approve'), { description: 'Approve (asks first)', scope }, open)
-  useShortcut('i', () => setDecision('question'), { description: 'Ask for information', scope }, open)
-  useShortcut('x', () => setDecision('reject'), { description: 'Reject (asks first)', scope }, open)
+  useShortcut('a', () => ask('approve'), { description: 'Approve (asks first)', scope }, open)
+  useShortcut('i', () => ask('question'), { description: 'Ask for information', scope }, open)
+  useShortcut('x', () => ask('reject'), { description: 'Reject (asks first)', scope }, open)
   // What comes after a decided proposal; the list no longer has it.
   const decided = (done: boolean) => {
-    setDecision(undefined)
+    setAsked(undefined)
     if (done) void navigate({ search: (old) => ({ ...old, task: (list[at + 1] ?? list[at - 1])?.key }), replace: true })
   }
   return (
@@ -111,7 +114,8 @@ function ReviewQueue() {
             )}
             {current.isPending && <Skeleton className="h-64" />}
             {task && (
-              <>
+              // Nothing typed about one proposal goes along to the next.
+              <React.Fragment key={task.id}>
                 <div className="grid gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link to="/review" search={{ space }} className="text-accent-fg underline lg:hidden">
@@ -138,13 +142,13 @@ function ReviewQueue() {
                     <TaskBody task={task} similar />
                   </div>
                 </div>
-              </>
+              </React.Fragment>
             )}
           </div>
         )
       }
     />
-    {decision && task && <DecisionDialog task={task} decision={decision} onClose={decided} />}
+    {asked && asked.on === key && task && <DecisionDialog key={task.id} task={task} decision={asked.decision} onClose={decided} />}
     </>
   )
 }

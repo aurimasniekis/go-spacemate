@@ -23,11 +23,17 @@ First version.
   under Settings, General
 - Renamed time zones are listed under their current names, such as
   Asia/Kolkata; a zone saved under an earlier name stays as it is
-- An open dialog keeps the record it was opened for
 - When a session ends, a dialog asks to sign in again and keeps what was typed;
   forms and dialogs no longer say afterwards that it did not work
 - Chat replies and the date the assistant is told use the time zone set under
   Settings, General; UTC when none is set
 - The demo knows time zone names on systems without time zone files
+- An open dialog or form keeps the record it was opened for, and does not save
+  over a newer change; what was typed stays
+- A task, board or conversation that is shown stays, with a notice, when loading
+  it again fails; for a task or conversation the notice has a button to try
+  again
+- What is written while a comment or message is being sent is not cleared
+- Deleting a conversation goes back to the list
 - A role change does not add a person who is not a member: the space settings
   refresh the list and say so. In the API, send `If-Match: *` for the same

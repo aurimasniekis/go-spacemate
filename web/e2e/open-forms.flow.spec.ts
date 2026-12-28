@@ -1,0 +1,555 @@
+import type { Browser, Page } from '@playwright/test'
+import { csrf, demo, expect, signIn, test, type Server } from './fixtures'
+
+test.use({ serverName: 'open-forms', demo: true })
+test.describe.configure({ mode: 'parallel' })
+
+type Who = 'admin' | 'mara' | 'tomas'
+type Task = { id: string; key: string; title: string; state: string; revision: number; version: number; etag: string }
+
+async function another(browser: Browser, server: Server, who: Who): Promise<Page> {
+  const page = await (await browser.newContext({ baseURL: server.url })).newPage()
+  await signIn(page, demo(who))
+  return page
+}
+
+const get = async <T>(page: Page, url: string) => (await (await page.context().request.get(`/api/v1${url}`)).json()) as T
+
+async function send(page: Page, method: 'POST' | 'PUT', url: string, data: object, etag?: string) {
+  const res = await page.context().request.fetch(`/api/v1${url}`, { method, data, headers: { ...(await csrf(page)), ...(etag && { 'If-Match': etag }) } })
+  expect(res.ok(), await res.text()).toBe(true)
+  return res
+}
+
+const spaceID = async (page: Page, slug: string) => (await get<{ items: { id: string; slug: string }[] }>(page, '/spaces')).items.find((s) => s.slug === slug)!.id
+
+const spaceFields = ['upstream_id', 'slug', 'name', 'description', 'icon', 'color', 'task_prefix', 'enabled', 'participation', 'allow_proposals', 'inquiry_access', 'instructions', 'knowledge', 'notifications']
+
+/** An administrator changes a space. It returns how to change it back. */
+async function changeSpace(admin: Page, slug: string, change: object) {
+  const url = `/spaces/${await spaceID(admin, slug)}`
+  const put = async (patch: object) => {
+    const res = await admin.context().request.get(`/api/v1${url}`)
+    const space = (await res.json()) as Record<string, unknown>
+    const input = Object.fromEntries(spaceFields.map((f) => [f, space[f]]))
+    await send(admin, 'PUT', url, { ...input, ...patch }, res.headers()['etag'])
+    return input
+  }
+  const before = await put(change)
+  return async () => void (await put(before))
+}
+
+const comment = (page: Page, t: Task, body: string) => send(page, 'POST', `/tasks/${t.id}/comments`, { body })
+
+/** From here on, loading this again fails. */
+const failReads = (page: Page, url: RegExp) =>
+  page.route(url, (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ status: 400, contentType: 'application/problem+json', body: JSON.stringify({ status: 400, detail: 'No answer this time.' }) }) : route.continue(),
+  )
+
+/** Keeps the next requests of this kind back until the returned function is called. */
+async function hold(page: Page, method: 'POST' | 'PUT' | 'DELETE', url: RegExp) {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(url, async (route) => {
+    if (route.request().method() === method) await held
+    await route.continue()
+  })
+  return release
+}
+
+const answered = (page: Page, method: string, url: RegExp) => page.waitForResponse((r) => r.request().method() === method && url.test(r.url()))
+
+const proposal = (title: string) => ({ title, description: 'It would save time.', type: 'feature', priority: 'normal', labels: [], acceptance_criteria: [] })
+
+async function propose(page: Page, title: string) {
+  return (await (await send(page, 'POST', `/spaces/${await spaceID(page, 'orbit')}/tasks`, proposal(title))).json()) as Task
+}
+
+/** Somebody else rewords the proposal. */
+const reword = (page: Page, t: Task, title: string) => send(page, 'PUT', `/tasks/${t.id}`, proposal(title), t.etag)
+
+async function openEdit(page: Page, key: string) {
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menuitem', { name: 'Edit the proposal' }).click()
+  return page.getByRole('dialog', { name: `Edit ${key}` })
+}
+
+/** A proposal in the list of the review queue. */
+const queued = (page: Page, t: Task) => page.locator(`a[href="/review?task=${t.key}"]`)
+
+test('the edit dialog of a proposal saves nothing over a newer wording', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  const task = await propose(page, 'Sort lists by hand')
+  await page.goto(`/spaces/orbit/tasks/${task.key}`)
+  const dialog = await openEdit(page, task.key)
+  await dialog.getByLabel('Title').fill('Sort lists by dragging')
+
+  await reword(await another(browser, server, 'mara'), task, 'Sort lists by date')
+  await expect(page.getByText('Sort lists by date').first()).toBeAttached()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+
+  await expect(dialog.getByText('The task changed while you were editing')).toBeVisible()
+  await expect(dialog.getByText('its ETag no longer matches')).toBeVisible()
+  await expect(dialog.getByLabel('Title')).toHaveValue('Sort lists by dragging')
+  expect((await get<Task>(page, `/tasks/${task.id}`)).title).toBe('Sort lists by date')
+})
+
+test('a decision dialog decides nothing about a newer wording', async ({ page, browser, server }) => {
+  const tomas = await another(browser, server, 'tomas')
+  const task = await propose(tomas, 'Share a list by link')
+  await signIn(page, demo('mara'))
+  await page.goto(`/review?task=${task.key}`)
+  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('What do you need to know?').fill('With whom?')
+
+  await reword(tomas, task, 'Share a list with everybody')
+  await expect(page.getByText('Share a list with everybody').first()).toBeAttached()
+
+  await expect(dialog.getByText('The task changed while you looked at it')).toBeVisible()
+  await expect(dialog.getByText('Copy what you typed')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Ask', exact: true })).toBeDisabled()
+  await expect(dialog.getByLabel('What do you need to know?')).toHaveValue('With whom?')
+  expect((await get<Task>(page, `/tasks/${task.id}`)).state).toBe('proposed')
+})
+
+for (const by of ['button', 'shortcut'] as const) {
+  test(`a decision dialog opened by ${by} does not go along to another proposal`, async ({ page }) => {
+    await signIn(page, demo('mara'))
+    const first = await propose(page, `Pin a note, ${by}`)
+    const second = await propose(page, `Archive a note, ${by}`)
+    await page.goto(`/review?task=${first.key}`)
+    await expect(page.getByRole('heading', { level: 2, name: first.title })).toBeVisible()
+    await queued(page, second).click()
+    await expect(page.getByRole('heading', { level: 2, name: second.title })).toBeVisible()
+    if (by === 'button') await page.getByRole('button', { name: 'Reject', exact: true }).click()
+    else await page.keyboard.press('x')
+    await page.getByRole('dialog', { name: `Reject: ${second.key}` }).getByLabel('Why?').fill('Not this one.')
+
+    await page.goBack()
+    await expect(page).toHaveURL(new RegExp(`task=${first.key}$`))
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 2, name: first.title })).toBeVisible()
+    await page.goForward()
+    await expect(page.getByRole('heading', { level: 2, name: second.title })).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+}
+
+test('a comment being written stays with its proposal', async ({ page }) => {
+  await signIn(page, demo('mara'))
+  const first = await propose(page, 'Colour a note')
+  const second = await propose(page, 'Print a note')
+  const open = async (t: Task) => {
+    await queued(page, t).click()
+    await expect(page.getByRole('heading', { level: 2, name: t.title })).toBeVisible()
+  }
+  await page.goto(`/review?task=${first.key}`)
+  await open(second)
+  await open(first)
+  await page.getByLabel('Comment').fill('Only about colours.')
+  await open(second)
+  await expect(page.getByLabel('Comment')).toHaveValue('')
+})
+
+test('a comment being written on a task page stays with its task', async ({ page }) => {
+  await signIn(page, demo('mara'))
+  const first = await propose(page, 'Star a note')
+  const second = await propose(page, 'Hide a note')
+  // Without leaving the application: another task, on the same kind of page.
+  const open = async (t: Task) => {
+    await page.getByRole('button', { name: /^Search/ }).click()
+    const palette = page.getByRole('dialog', { name: 'Command palette' })
+    await palette.getByRole('combobox').fill(t.title)
+    await palette.getByRole('option', { name: new RegExp(t.title) }).click()
+    await expect(page.getByRole('heading', { level: 1, name: t.title })).toBeVisible()
+  }
+  await page.goto(`/spaces/orbit/tasks/${first.key}`)
+  await open(second)
+  await open(first)
+  await page.getByLabel('Comment').fill('Only about stars.')
+  await open(second)
+  await expect(page.getByLabel('Comment')).toHaveValue('')
+})
+
+test('a comment being written beside the board stays with its task', async ({ page }) => {
+  await signIn(page, demo('mara'))
+  const first = await propose(page, 'Lock a note')
+  const second = await propose(page, 'Merge two notes')
+  const drawer = (t: Task) => page.getByRole('dialog', { name: `${t.key} ${t.title}` })
+  await page.goto('/spaces/orbit')
+  for (const t of [first, second]) {
+    await page.getByRole('link', { name: t.title }).click()
+    await expect(drawer(t).getByLabel('Comment')).toBeVisible()
+    if (t === first) await drawer(t).getByRole('button', { name: 'Close' }).click()
+  }
+  await drawer(second).getByLabel('Comment').fill('Only about merging.')
+  // Back to the first task, two steps at once.
+  await page.evaluate(() => history.go(-2))
+  await expect(drawer(first).getByLabel('Comment')).toHaveValue('')
+})
+
+test('what was typed stays when somebody else moves the task', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  const task = await propose(page, 'Undo a deletion')
+  await page.goto(`/spaces/orbit/tasks/${task.key}`)
+  const dialog = await openEdit(page, task.key)
+  await dialog.getByLabel('Title').fill('Undo any deletion')
+
+  const admin = await another(browser, server, 'admin')
+  await send(admin, 'POST', `/tasks/${task.id}/move`, { revision: task.revision, version: task.version, space_id: await spaceID(admin, 'harbor') })
+
+  await expect(page).toHaveURL(/\/spaces\/harbor\/tasks\/HBR-\d+$/)
+  await expect(dialog.getByText('The task changed while you were editing')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByText('its ETag no longer matches')).toBeVisible()
+  await expect(dialog.getByLabel('Title')).toHaveValue('Undo any deletion')
+})
+
+test('changes to one space do not go along to another', async ({ page }) => {
+  await signIn(page, demo('admin'))
+  await page.goto('/settings/spaces')
+  const change = async (name: string) => {
+    await page.getByRole('link', { name: `Change ${name}` }).click()
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name)
+  }
+  await change('Harbor')
+  await page.getByRole('main').getByRole('link', { name: 'Spaces' }).first().click()
+  await change('Orbit')
+  await page.getByLabel('Name', { exact: true }).fill('Orbit renamed')
+  // Back to the page of the other space, two steps at once.
+  await page.evaluate(() => history.go(-2))
+  await page.getByRole('button', { name: 'Leave' }).click()
+
+  await expect(page).toHaveURL(new RegExp(await spaceID(page, 'harbor')))
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Harbor')
+  await expect(page.getByRole('group', { name: 'Unsaved changes' })).toHaveCount(0)
+})
+
+test('the user dialog keeps the account it was opened for', async ({ page }) => {
+  await signIn(page, demo('admin'))
+  await page.goto('/settings/users')
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route(/\/api\/v1\/users\/[^/]+$/, async (route) => {
+    await held
+    await route.continue()
+  })
+  const asked = page.waitForRequest(/\/api\/v1\/users\/[^/]+$/)
+  const table = page.getByRole('table', { name: 'Users' })
+  await table.getByRole('button', { name: 'Mara', exact: false }).first().click()
+  await asked
+  await page.getByRole('button', { name: 'New user' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New user' })
+  await dialog.getByLabel('Username').fill('noor')
+  const answered = page.waitForResponse(/\/api\/v1\/users\/[^/]+$/)
+  answer()
+  await answered
+
+  await expect(dialog.getByLabel('Username')).toHaveValue('noor')
+  await expect(dialog.getByRole('button', { name: 'Create user' })).toBeVisible()
+})
+
+test('a new conversation keeps the space it showed', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  await page.goto('/conversations?draft=true')
+  const choice = page.getByLabel('Space')
+  await expect(choice.locator('option:checked')).toHaveText('Harbor')
+  await page.getByLabel('Message').fill('Who deployed last?')
+
+  const admin = await another(browser, server, 'admin')
+  const restore = await changeSpace(admin, 'harbor', { name: 'Wharf' })
+
+  await expect(choice.locator('option', { hasText: 'Wharf' })).toBeAttached()
+  await expect(choice.locator('option:checked')).toHaveText('Wharf')
+  await restore()
+})
+
+test('a new conversation stays with its space when the address of the space changes', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  await page.goto('/conversations?draft=true')
+  const choice = page.getByLabel('Space')
+  await choice.selectOption({ label: 'Orbit' })
+  await page.getByLabel('Message').fill('Who reviews proposals?')
+
+  const admin = await another(browser, server, 'admin')
+  // The name changes too, so that the page shows when it has the new list.
+  const restore = await changeSpace(admin, 'orbit', { slug: 'orbit-two', name: 'Orbit Two' })
+
+  await expect(choice.locator('option', { hasText: 'Orbit Two' })).toBeAttached()
+  await expect(choice.locator('option:checked')).toHaveText('Orbit Two')
+  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled()
+  await restore()
+})
+
+test('a new conversation asks for a space when the chosen one is switched off', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  await page.goto('/conversations?draft=true')
+  const choice = page.getByLabel('Space')
+  await choice.selectOption({ label: 'Orbit' })
+  await page.getByLabel('Message').fill('What is planned?')
+
+  const admin = await another(browser, server, 'admin')
+  const restore = await changeSpace(admin, 'orbit', { enabled: false })
+
+  await expect(page.getByText('The space of this conversation is not available')).toBeVisible()
+  await expect(choice.locator('option:checked')).toHaveText('Choose a space')
+  await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await expect(page.getByLabel('Message')).toHaveValue('What is planned?')
+  await choice.selectOption({ label: 'Harbor' })
+  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled()
+  await restore()
+})
+
+test('a moved task opened under its old address shows its newest wording', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  const task = await propose(page, 'Archive old lists')
+  const old = `/spaces/orbit/tasks/${task.key}`
+  await page.goto(old)
+  await expect(page.getByRole('heading', { level: 1, name: task.title })).toBeVisible()
+
+  const admin = await another(browser, server, 'admin')
+  await send(admin, 'POST', `/tasks/${task.id}/move`, { revision: task.revision, version: task.version, space_id: await spaceID(admin, 'harbor') })
+  await expect(page).toHaveURL(/\/spaces\/harbor\/tasks\/HBR-\d+$/)
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  // The page has heard of the change once it asks for its own again.
+  const told = answered(page, 'GET', /\/api\/v1\/overview$/)
+  await reword(page, await get<Task>(page, `/tasks/${task.id}`), 'Archive finished lists')
+  await told
+  // Without leaving the application.
+  await page.evaluate((to) => history.pushState({}, '', to), old)
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Archive finished lists' })).toBeVisible()
+  const dialog = await openEdit(page, (await get<Task>(page, `/tasks/${task.id}`)).key)
+  await expect(dialog.getByLabel('Title')).toHaveValue('Archive finished lists')
+})
+
+test('an open edit dialog stays when loading its task again fails', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  const task = await propose(page, 'Name a list')
+  await page.goto(`/spaces/orbit/tasks/${task.key}`)
+  const dialog = await openEdit(page, task.key)
+  await dialog.getByLabel('Title').fill('Name and rename a list')
+
+  await failReads(page, new RegExp(`/api/v1/tasks/${task.key}$`))
+  await comment(await another(browser, server, 'mara'), task, 'For every list?')
+
+  await expect(page.getByText('The task could not be loaded again')).toBeAttached()
+  await expect(dialog.getByLabel('Title')).toHaveValue('Name and rename a list')
+})
+
+test('a comment being written beside the board stays when loading the task again fails', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  const task = await propose(page, 'Empty the bin')
+  await page.goto('/spaces/orbit')
+  await page.getByRole('link', { name: task.title }).click()
+  const drawer = page.getByRole('dialog', { name: `${task.key} ${task.title}` })
+  await drawer.getByLabel('Comment').fill('Once a week would do.')
+
+  await failReads(page, new RegExp(`/api/v1/tasks/${task.key}$`))
+  await comment(await another(browser, server, 'mara'), task, 'How often?')
+
+  await expect(drawer.getByText('The task could not be loaded again')).toBeVisible()
+  await expect(drawer.getByLabel('Comment')).toHaveValue('Once a week would do.')
+})
+
+test('a decision dialog on the board stays when loading the board again fails', async ({ page, browser, server }) => {
+  const tomas = await another(browser, server, 'tomas')
+  const task = await propose(tomas, 'Count the items')
+  await signIn(page, demo('mara'))
+  await page.goto('/spaces/orbit')
+  await page.getByRole('button', { name: `Move ${task.key} ${task.title}, Proposed to…` }).click()
+  await page.getByRole('menuitem', { name: 'Needs information' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('What do you need to know?').fill('Which items?')
+
+  await failReads(page, /\/api\/v1\/tasks\?/)
+  await propose(tomas, 'Sum the items')
+
+  await expect(page.getByText('The board could not be loaded again')).toBeAttached()
+  await expect(dialog.getByLabel('What do you need to know?')).toHaveValue('Which items?')
+})
+
+/** A conversation of Tomas, and Tomas in a second window who goes on with it. */
+async function converse(page: Page, browser: Browser, server: Server) {
+  await signIn(page, demo('tomas'))
+  const { id } = (await (await send(page, 'POST', '/conversations', { space_id: await spaceID(page, 'orbit'), text: 'What is new?' })).json()) as { id: string }
+  await page.goto(`/conversations/${id}`)
+  const second = await another(browser, server, 'tomas')
+  return { id, goOn: (text: string) => send(second, 'POST', `/conversations/${id}/messages`, { text }) }
+}
+
+test('a message being written stays when loading the conversation again fails', async ({ page, browser, server }) => {
+  const { id, goOn } = await converse(page, browser, server)
+  await page.getByLabel('Message').fill('And what comes next?')
+
+  await failReads(page, new RegExp(`/api/v1/conversations/${id}$`))
+  await goOn('Anything else?')
+
+  await expect(page.getByText('The conversation could not be loaded again')).toBeVisible()
+  await expect(page.getByLabel('Message')).toHaveValue('And what comes next?')
+})
+
+const listed = (page: Page, id: string) => page.locator(`a[href="/conversations/${id}"]`)
+
+async function deleteShown(page: Page) {
+  await page.getByRole('button', { name: 'Delete the conversation' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+}
+
+test('a deleted conversation is closed, and going back does not show it', async ({ page, browser, server }) => {
+  const { id } = await converse(page, browser, server)
+  // To the list and back into it, so that there is a page to go back to.
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  await page.getByRole('link', { name: 'Conversations', exact: true }).first().click()
+  await listed(page, id).click()
+  await deleteShown(page)
+
+  await expect(page).toHaveURL(/\/conversations$/)
+  await expect(listed(page, id)).toHaveCount(0)
+  await page.goBack()
+  await expect(page).not.toHaveURL(new RegExp(id))
+  await expect(page.getByRole('button', { name: 'Delete the conversation' })).toHaveCount(0)
+})
+
+test('no notice about the conversation while its own deletion is answered late', async ({ page, browser, server }) => {
+  const { id } = await converse(page, browser, server)
+  const url = new RegExp(`/api/v1/conversations/${id}$`)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  // The server deletes at once; only its answer is late.
+  await page.route(url, async (route) => {
+    if (route.request().method() !== 'DELETE') return route.continue()
+    const response = await route.fetch()
+    await held
+    await route.fulfill({ response })
+  })
+  const gone = page.waitForResponse((r) => r.request().method() === 'GET' && url.test(r.url()) && r.status() === 404)
+  await deleteShown(page)
+  // The page has heard of it: it read the conversation and the list again.
+  await (await gone).finished()
+  await expect(listed(page, id)).toHaveCount(0)
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+  await expect(page.getByText('The conversation could not be loaded again')).toHaveCount(0)
+  release()
+  await expect(page).toHaveURL(/\/conversations$/)
+})
+
+test('a late answer to deleting a conversation leaves the other one open', async ({ page, browser, server }) => {
+  const { id } = await converse(page, browser, server)
+  const other = (await (await send(page, 'POST', '/conversations', { space_id: await spaceID(page, 'orbit'), text: 'What is next?' })).json()) as { id: string }
+  const url = new RegExp(`/api/v1/conversations/${id}$`)
+  const release = await hold(page, 'DELETE', url)
+  await deleteShown(page)
+  await listed(page, other.id).click()
+  await page.getByLabel('Message').fill('And after that?')
+  release()
+
+  await expect(page.getByText('The conversation was deleted.')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(other.id))
+  await expect(page.getByLabel('Message')).toHaveValue('And after that?')
+})
+
+test('a conversation deleted elsewhere says so', async ({ page, browser, server }) => {
+  const { id } = await converse(page, browser, server)
+  await page.getByLabel('Message').fill('Are you still there?')
+  const second = await another(browser, server, 'tomas')
+  const res = await second.context().request.delete(`/api/v1/conversations/${id}`, { headers: await csrf(second) })
+  expect(res.ok(), await res.text()).toBe(true)
+
+  await expect(page.getByText('It was deleted, or you may no longer see it. Copy what you typed if you want to keep it.')).toBeVisible()
+  await expect(page.getByLabel('Message')).toHaveValue('Are you still there?')
+})
+
+test('a task that could not be loaded again can be tried again', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  const task = await propose(page, 'Fold a list')
+  await page.goto(`/spaces/orbit/tasks/${task.key}`)
+  await expect(page.getByRole('heading', { level: 1, name: task.title })).toBeVisible()
+
+  const url = new RegExp(`/api/v1/tasks/${task.key}$`)
+  await failReads(page, url)
+  await comment(await another(browser, server, 'mara'), task, 'Fold it how?')
+  await expect(page.getByText('No answer this time. What you see is what was loaded before.')).toBeVisible()
+
+  await page.unroute(url)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('The task could not be loaded again')).toHaveCount(0)
+  await expect(page.getByText('Fold it how?')).toBeVisible()
+})
+
+test('what is written while a message is sent stays', async ({ page, browser, server }) => {
+  const { id } = await converse(page, browser, server)
+  const url = new RegExp(`/api/v1/conversations/${id}/messages$`)
+  const release = await hold(page, 'POST', url)
+  const box = page.getByLabel('Message')
+  await box.fill('And last week?')
+  await box.press('Enter')
+  await box.fill('And the week before?')
+  const sent = answered(page, 'POST', url)
+  release()
+  await sent
+
+  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled()
+  await expect(box).toHaveValue('And the week before?')
+})
+
+test('what is written while a comment is sent stays', async ({ page }) => {
+  await signIn(page, demo('mara'))
+  const task = await propose(page, 'Number the lists')
+  const url = new RegExp(`/api/v1/tasks/${task.id}/comments$`)
+  await page.goto(`/spaces/orbit/tasks/${task.key}`)
+  const release = await hold(page, 'POST', url)
+  const box = page.getByLabel('Comment', { exact: true })
+  await box.fill('Start at one.')
+  await page.getByRole('button', { name: 'Comment', exact: true }).click()
+  await box.fill('Or at zero?')
+  const sent = answered(page, 'POST', url)
+  release()
+  await sent
+
+  await expect(page.getByText('Your comment was added.')).toBeVisible()
+  await expect(box).toHaveValue('Or at zero?')
+})
+
+test('a new task dialog is left behind with its board', async ({ page }) => {
+  await signIn(page, demo('mara'))
+  const toSpace = async (name: string) => {
+    await page.getByRole('link', { name: 'Spaces', exact: true }).first().click()
+    await page.getByRole('main').getByRole('link', { name: new RegExp(name) }).first().click()
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+  }
+  await page.goto('/spaces/harbor')
+  await toSpace('Orbit')
+  await page.getByRole('button', { name: 'New task' }).click()
+  await page.getByRole('dialog', { name: 'New task' }).getByLabel('Title').fill('Only for this board')
+  // Back to the other board, two steps at once.
+  await page.evaluate(() => history.go(-2))
+  await page.getByRole('button', { name: 'Leave' }).click()
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Harbor' })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('a new edit dialog keeps what is typed in it', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  const task = await propose(page, 'Group the lists')
+  const url = new RegExp(`/api/v1/tasks/${task.id}$`)
+  await page.goto(`/spaces/orbit/tasks/${task.key}`)
+  const release = await hold(page, 'PUT', url)
+  const first = await openEdit(page, task.key)
+  await first.getByLabel('Title').fill('Group the lists by colour')
+  await first.getByRole('button', { name: 'Save' }).click()
+  await first.getByRole('button', { name: 'Cancel' }).click()
+  const second = await openEdit(page, task.key)
+  await second.getByLabel('Title').fill('Group the lists by owner')
+  const saved = answered(page, 'PUT', url)
+  release()
+  await saved
+
+  await expect(page.getByText(`${task.key} was saved.`)).toBeVisible()
+  await expect(second.getByLabel('Title')).toHaveValue('Group the lists by owner')
+})
