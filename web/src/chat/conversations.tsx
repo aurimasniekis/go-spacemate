@@ -80,6 +80,8 @@ function NewConversation({ space: given, back }: { space?: string; back?: React.
   const [chosen, setChosen] = React.useState(given)
   const [text, setText] = React.useState(given ? 'I want to propose a task: ' : '')
   const space = list.find((s) => s.slug === chosen) ?? list[0]
+  // Once shown, the choice stays, however the list of spaces changes.
+  if (space && !chosen) setChosen(space.slug)
   const start = useAppMutation({
     mutationFn: () => api.post('/conversations', { body: { space_id: space!.id, text } }),
     invalidate: [['conversations']],

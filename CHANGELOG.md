@@ -25,3 +25,5 @@ First version.
 - Chat replies and the date the assistant is told use the time zone set under
   Settings, General; UTC when none is set
 - The demo knows time zone names on systems without time zone files
+- An open dialog or form keeps the record it was opened for, and does not save
+  over a newer change; what was typed stays

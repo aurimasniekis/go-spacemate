@@ -20,15 +20,21 @@ const seen = (t: Task) => ({ revision: t.revision, version: t.version })
 const failed = (error: unknown) => !!error && !(error instanceof ApiError && error.code === 'unauthenticated')
 
 /** DecisionDialog asks what a decision needs and carries it out. */
-export function DecisionDialog({ task, decision, onClose }: { task: Task; decision: Decision; onClose: (done: boolean) => void }) {
-  if (decision === 'approve' || decision === 'edit') return <ApproveDialog task={task} edit={decision === 'edit'} onClose={onClose} />
-  return <OtherDialog task={task} decision={decision} onClose={onClose} />
-}
-
-function ApproveDialog({ task: given, edit, onClose }: { task: Task; edit: boolean; onClose: (done: boolean) => void }) {
-  // What is approved is what was shown, also when it changes meanwhile.
+export function DecisionDialog({ task: given, decision, onClose }: { task: Task; decision: Decision; onClose: (done: boolean) => void }) {
+  // What is decided is what was shown, also when it changes meanwhile.
   const [task] = React.useState(given)
   const stale = given.revision !== task.revision || given.version !== task.version
+  if (decision === 'approve' || decision === 'edit') return <ApproveDialog task={task} stale={stale} edit={decision === 'edit'} onClose={onClose} />
+  return <OtherDialog task={task} stale={stale} decision={decision} onClose={onClose} />
+}
+
+const Changed = () => (
+  <Notice tone="warning" icon title="The task changed while you looked at it">
+    Close this, read the new version and decide again.
+  </Notice>
+)
+
+function ApproveDialog({ task, stale, edit, onClose }: { task: Task; stale: boolean; edit: boolean; onClose: (done: boolean) => void }) {
   const preview = useQuery({ queryKey: ['tasks', 'approval', task.id, task.version], queryFn: ({ signal }) => api.get('/tasks/{id}/approval', { path: { id: task.id }, signal }), staleTime: Infinity })
   const [priority, setPriority] = React.useState(task.priority)
   const [comment, setComment] = React.useState('')
@@ -62,11 +68,7 @@ function ApproveDialog({ task: given, edit, onClose }: { task: Task; edit: boole
         }
       >
         <div className="grid gap-4">
-          {stale && (
-            <Notice tone="warning" icon title="The task changed while you looked at it">
-              Close this, read the new version and decide again.
-            </Notice>
-          )}
+          {stale && <Changed />}
           {failed(approve.error) && (
             <Notice tone="danger" icon title="Nothing was sent">
               {errorMessage(approve.error)}
@@ -131,7 +133,7 @@ const texts = {
   move: { title: 'Move to another space', label: 'Space', button: 'Move', done: 'The task moved.', hint: 'It gets a new key and is reviewed again there. Discussion that the other space may not see stays behind.' },
 }
 
-function OtherDialog({ task, decision, onClose }: { task: Task; decision: keyof typeof texts; onClose: (done: boolean) => void }) {
+function OtherDialog({ task, stale, decision, onClose }: { task: Task; stale: boolean; decision: keyof typeof texts; onClose: (done: boolean) => void }) {
   const t = texts[decision]
   const [text, setText] = React.useState('')
   const spaces = useQuery({ ...spacesQuery, enabled: decision === 'move' })
@@ -153,6 +155,8 @@ function OtherDialog({ task, decision, onClose }: { task: Task; decision: keyof 
     invalidate: changed,
     silentErrors: true,
   })
+  // The dialog's own decision changes the task too.
+  const outdated = stale && !act.isPending && !act.isSuccess
   return (
     <Dialog open onOpenChange={(open) => !open && onClose(false)}>
       <Dialog.Content
@@ -164,7 +168,7 @@ function OtherDialog({ task, decision, onClose }: { task: Task; decision: keyof 
             <Button variant="ghost" onClick={() => onClose(false)}>
               Cancel
             </Button>
-            <Button variant={decision === 'reject' ? 'danger' : 'primary'} type="submit" form="decision" loading={act.isPending} disabled={!text.trim() && decision !== 'reject'}>
+            <Button variant={decision === 'reject' ? 'danger' : 'primary'} type="submit" form="decision" loading={act.isPending} disabled={outdated || (!text.trim() && decision !== 'reject')}>
               {t.button}
             </Button>
           </>
@@ -175,9 +179,11 @@ function OtherDialog({ task, decision, onClose }: { task: Task; decision: keyof 
           className="grid gap-4"
           onSubmit={(e) => {
             e.preventDefault()
+            if (outdated) return
             act.mutate(undefined, { onSuccess: () => onClose(true) })
           }}
         >
+          {outdated && <Changed />}
           {failed(act.error) && (
             <Notice tone="danger" icon title="That did not work">
               {errorMessage(act.error)}

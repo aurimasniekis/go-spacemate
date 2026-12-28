@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { Button, Dialog, Notice, Text } from '@aurimasniekis/ts-x-ui'
 import { useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { serverSubmit, useAppForm } from '@aurimasniekis/ts-x-ui/forms'
@@ -24,7 +25,10 @@ export function valuesOf(task?: Task, space = ''): Values {
 export const inputOf = ({ space: _space, ...v }: Values): Schemas['BoardInput'] => ({ ...v, acceptance_criteria: lines(v.acceptance_criteria) })
 
 /** Proposes a task, or rewords a proposal nobody decided about. */
-export function TaskDialog({ task, space, spaces, onClose, onSaved }: { task?: Task; space?: string; spaces: Space[]; onClose: () => void; onSaved?: (t: Task) => void }) {
+export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { task?: Task; space?: string; spaces: Space[]; onClose: () => void; onSaved?: (t: Task) => void }) {
+  // The text and its version stay as they were when the dialog opened, so that
+  // saving cannot undo a newer change.
+  const [task] = React.useState(given)
   const save = useAppMutation({
     mutationFn: (v: Values): Promise<Task> =>
       task ? api.put('/tasks/{id}', { path: { id: task.id }, body: inputOf(v), ifMatch: task.etag }) : api.post('/spaces/{id}/tasks', { path: { id: v.space }, body: inputOf(v) }),
@@ -40,6 +44,7 @@ export function TaskDialog({ task, space, spaces, onClose, onSaved }: { task?: T
       onClose()
     }, ['title', 'description', 'type', 'priority', 'labels', 'acceptance_criteria']),
   })
+  const stale = !save.isPending && !save.isSuccess && given?.etag !== task?.etag
   const dirty = useStore(form.store, (s) => !s.isDefaultValue && !s.isSubmitting && !s.isSubmitted)
   const values = useStore(form.store, (s) => s.values)
   return (
@@ -60,6 +65,11 @@ export function TaskDialog({ task, space, spaces, onClose, onSaved }: { task?: T
         <UnsavedChangesGuard when={dirty} />
         <form.AppForm>
           <form.FormRoot id="task-form">
+            {stale && (
+              <Notice tone="warning" icon title="The task changed while you were editing">
+                Your text cannot be saved over it. Copy what you want to keep, close this and edit again.
+              </Notice>
+            )}
             <form.FormErrors />
             {!task && spaces.length > 1 && <form.AppField name="space">{(f) => <f.SelectField label="Space" required placeholder="Choose a space" options={spaces.map((s) => ({ value: s.slug, label: s.name }))} />}</form.AppField>}
             {!task && <AssistantHint space={values.space} />}

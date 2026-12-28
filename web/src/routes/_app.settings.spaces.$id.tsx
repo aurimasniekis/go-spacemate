@@ -11,7 +11,13 @@ import { api, type Schemas } from '@/api'
 import { FormSection } from '@/form-section'
 import { accessLevels, memberRoles, type SpaceInput } from '@/spaces/meta'
 
-export const Route = createFileRoute('/_app/settings/spaces/$id')({ component: SpaceSettings })
+export const Route = createFileRoute('/_app/settings/spaces/$id')({ component: SpaceSettingsPage })
+
+// What was changed for one space never goes along to another.
+function SpaceSettingsPage() {
+  const { id } = Route.useParams()
+  return <SpaceSettings key={id} id={id} />
+}
 
 type Space = Schemas['SpacesSpace']
 
@@ -29,8 +35,7 @@ const inputOf = (s: Space): SpaceInput => ({
   allow_proposals: s.allow_proposals, inquiry_access: s.inquiry_access, instructions: s.instructions, knowledge: s.knowledge, notifications: s.notifications,
 })
 
-function SpaceSettings() {
-  const { id } = Route.useParams()
+function SpaceSettings({ id }: { id: string }) {
   const navigate = Route.useNavigate()
   const queryKey = ['spaces', 'settings', id]
   const query = useQuery({ queryKey, queryFn: ({ signal }) => api.getVersioned('/spaces/{id}', { path: { id }, signal }) })

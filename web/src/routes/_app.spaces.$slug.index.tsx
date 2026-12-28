@@ -261,7 +261,7 @@ function TaskDrawer({ id, onClose }: { id: string; onClose: () => void }) {
             {errorMessage(q.error)}
           </Notice>
         ) : t ? (
-          <div className="grid gap-5">
+          <div key={t.id} className="grid gap-5">
             <TaskActions task={t} />
             <TaskFacts task={t} />
             <TaskBody task={t} similar />
