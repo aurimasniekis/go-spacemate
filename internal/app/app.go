@@ -351,6 +351,10 @@ func (a *App) routes(info buildinfo.Info) error {
 			perm, known := kinds[c.Type]
 			p, ok := webapi.PrincipalFrom(ctx)
 			see := visible[c.Type]
+			if see != nil && c.Action == changefeed.Deleted {
+				// There is nothing left to ask see about.
+				see = func(context.Context, string) bool { return c.Scope == p.UserID }
+			}
 			return known && ok && p.Can(perm) && (see == nil || see(ctx, c.ID))
 		}),
 		changefeed.WithGuard(a.streamGuard)))))

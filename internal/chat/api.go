@@ -443,7 +443,7 @@ func (s *Service) operations(ops *httpapi.Operations) {
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "delete-conversation", Method: http.MethodDelete, Path: "/conversations/{id}", Summary: "Delete my conversation", Description: "Tasks proposed in it stay.", Tags: tags, Extensions: byHand()}, use,
 		func(ctx context.Context, in *httpapi.ByID) (*struct{}, error) {
-			_, c, err := s.opened(ctx, in.ID)
+			a, c, err := s.opened(ctx, in.ID)
 			if err == nil && !c.Mine {
 				err = apperr.New(apperr.CodeForbidden, "this is not your conversation")
 			}
@@ -457,7 +457,7 @@ func (s *Service) operations(ops *httpapi.Operations) {
 				if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id = ?`, c.ID); err != nil {
 					return err
 				}
-				return s.st.Record(ctx, tx, store.Change{Kind: "conversation", Action: "delete", ID: c.ID})
+				return s.st.Record(ctx, tx, store.Change{Kind: "conversation", Action: "delete", ID: c.ID, Owner: a.UserID})
 			})
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "inspect-conversation", Method: http.MethodPost, Path: "/conversations/{id}/inspect", Summary: "Read anybody's conversation to find a fault",
