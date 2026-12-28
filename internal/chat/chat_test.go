@@ -3,6 +3,7 @@ package chat_test
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -186,6 +187,69 @@ func TestDeletionIsHeardOfByItsPersonOnly(t *testing.T) {
 	// Something the other may hear of, to know how far that stream is.
 	w.assistant(nil)
 	if got := until(others, `"type":"settings"`); strings.Contains(got, th.ID) {
+		t.Errorf("somebody else heard of it: %s", got)
+	}
+}
+
+// A page asks for the changes of the last seconds when it connects. Who hears of
+// what is the same for those as for new ones.
+func TestReplayedDeletionIsHeardOfByItsPersonOnly(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	th := w.start(w.sarah, "what is new?")
+	w.sarah.Want(204, "DELETE", "/api/v1/conversations/"+th.ID, nil, nil)
+
+	// replay opens a stream that looks back over all of the above and returns
+	// what it sends up to the newest change there was. news makes a change that
+	// c hears of, which is how to know that the replay is over.
+	replay := func(c *apptest.Client, news func()) (got string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		t.Cleanup(cancel)
+		res := c.Do(ctx, "GET", "/api/v1/changes?live=1&within=300", nil, nil)
+		t.Cleanup(func() { _ = res.Body.Close() })
+		var event string
+		var latest int64
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			if name, ok := strings.CutPrefix(sc.Text(), "event: "); ok {
+				event = name
+				continue
+			}
+			data, ok := strings.CutPrefix(sc.Text(), "data: ")
+			if !ok {
+				continue
+			}
+			var d struct {
+				Seq    int64 `json:"seq"`
+				Within int64 `json:"within"`
+				Latest int64 `json:"latest"`
+			}
+			if err := json.Unmarshal([]byte(data), &d); err != nil {
+				t.Fatalf("data of %s: %s: %v", event, data, err)
+			}
+			switch event {
+			case "position":
+				if d.Within != 300 {
+					t.Fatalf("the server did not look back: %s", data)
+				}
+				latest = d.Latest
+				news()
+			case "change":
+				if d.Seq > latest {
+					return got
+				}
+				got += data + "\n"
+			}
+		}
+		t.Fatalf("the stream ended: %q, %v", got, sc.Err())
+		return got
+	}
+
+	if got := replay(w.sarah, func() { w.start(w.sarah, "and now?") }); !strings.Contains(got, `"type":"conversation","id":"`+th.ID+`","action":"deleted"`) {
+		t.Errorf("its person did not hear of the deletion: %s", got)
+	}
+	if got := replay(w.admin, func() { w.assistant(nil) }); strings.Contains(got, th.ID) {
 		t.Errorf("somebody else heard of it: %s", got)
 	}
 }

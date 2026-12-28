@@ -15,7 +15,7 @@ require (
 	github.com/aurimasniekis/go-x/auth/token v0.5.0
 	github.com/aurimasniekis/go-x/auth/webapi v0.3.0
 	github.com/aurimasniekis/go-x/buildinfo v0.1.0
-	github.com/aurimasniekis/go-x/changefeed v0.2.0
+	github.com/aurimasniekis/go-x/changefeed v0.4.0
 	github.com/aurimasniekis/go-x/claude/headless v0.5.1
 	github.com/aurimasniekis/go-x/cli v0.2.0
 	github.com/aurimasniekis/go-x/config v0.2.0
@@ -37,7 +37,7 @@ require (
 	github.com/aurimasniekis/go-x/sqlitedb v0.3.0
 	github.com/aurimasniekis/go-x/sqlkeystore v0.2.0
 	github.com/aurimasniekis/go-x/sqlmigrate v0.3.0
-	github.com/aurimasniekis/go-x/sse v0.1.0
+	github.com/aurimasniekis/go-x/sse v0.1.1
 	github.com/aurimasniekis/go-x/telegram/bot v0.1.1
 	github.com/aurimasniekis/go-x/telegram/markdown v0.1.1
 	github.com/aurimasniekis/go-x/ulid v0.3.0

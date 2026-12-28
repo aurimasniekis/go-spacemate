@@ -17,7 +17,7 @@ First version.
 - A logo of its own, related to the SpaceMan logo; sign-in and setup show it
 - Long words wrap in task titles, in "Done when" and in the dialogs about a task
   instead of running out of the page
-- The interface uses ts-x-ui 0.4.0: every page has its scrollbar where
+- The interface uses ts-x-ui 0.5.0: every page has its scrollbar where
   scrollbars take room, so centred pages do not jump sideways, also when a
   dialog opens with reduced motion, and times are shown in the time zone set
   under Settings, General
@@ -34,6 +34,11 @@ First version.
 - A conversation deleted in another window is now reported as gone and
   leaves the list; before, an open page often did not hear of it
 - The demo knows time zone names on systems without time zone files
+- A toast is above an open dialog and can be used there; before, the dialog
+  covered it. While a dialog is open, toasts are at the top
+- A change made before a page's first live connection now reaches the page;
+  before, it could stay unseen until the next change or a reload
+- A half-typed number is not sent: the field says to complete it or clear it
 - An open dialog or form keeps the record it was opened for, and does not save
   over a newer change; what was typed stays
 - A task, board or conversation that is shown stays, with a notice, when loading

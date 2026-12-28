@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Button, Dialog, EmptyState, Field, Input, NativeSelect, Notice, Skeleton } from '@aurimasniekis/ts-x-ui'
+import { Button, Dialog, EmptyState, Field, holdIncomplete, NativeSelect, Notice, NumberInput, Skeleton } from '@aurimasniekis/ts-x-ui'
 import { errorMessage, QueryBoundary, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { CheckboxGroup } from '@aurimasniekis/ts-x-ui'
 import { NavLink } from '@aurimasniekis/ts-x-ui/navigation'
@@ -72,6 +72,12 @@ function PolicyDialog({ token, onClose }: { token: Token; onClose: () => void })
     silentErrors: true,
   })
   const v = q.data && { ...q.data, ...draft }
+  const fields = React.useRef<HTMLDivElement>(null)
+  const send = () => {
+    // Half a number is not sent: the field still holds the last whole one.
+    if (!v || !fields.current || holdIncomplete(fields.current)) return
+    save.mutate({ space_ids: v.space_ids, inquiry_access: v.inquiry_access, requests_per_hour: v.requests_per_hour ?? 0 }, { onSuccess: onClose })
+  }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Content
@@ -81,7 +87,7 @@ function PolicyDialog({ token, onClose }: { token: Token; onClose: () => void })
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={!v} loading={save.isPending} onClick={() => v && save.mutate({ space_ids: v.space_ids, inquiry_access: v.inquiry_access, requests_per_hour: v.requests_per_hour }, { onSuccess: onClose })}>
+            <Button variant="primary" disabled={!v} loading={save.isPending} onClick={send}>
               Save
             </Button>
           </>
@@ -93,7 +99,7 @@ function PolicyDialog({ token, onClose }: { token: Token; onClose: () => void })
           </Notice>
         )}
         {v ? (
-          <div className="grid gap-4">
+          <div ref={fields} className="grid gap-4">
             <fieldset className="grid gap-2">
               <legend className="mb-1 font-medium">Spaces</legend>
               <CheckboxGroup label="Spaces" options={(spaces.data?.items ?? []).map((s) => ({ value: s.id, label: s.name }))} value={v.space_ids ?? []} onValueChange={(space_ids) => setDraft({ ...draft, space_ids })} />
@@ -111,7 +117,7 @@ function PolicyDialog({ token, onClose }: { token: Token; onClose: () => void })
               )}
             </Field>
             <Field label="Questions and proposals in an hour" hint="0: no limit">
-              {(p) => <Input {...p} type="number" min={0} value={v.requests_per_hour} onChange={(e) => setDraft({ ...draft, requests_per_hour: Math.max(0, Number(e.target.value)) })} />}
+              {(p) => <NumberInput {...p} integer value={v.requests_per_hour} onValueChange={(n) => setDraft({ ...draft, requests_per_hour: n === undefined ? undefined : Math.max(0, n) })} />}
             </Field>
           </div>
         ) : (

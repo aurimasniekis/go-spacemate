@@ -554,13 +554,6 @@ test('a new edit dialog keeps what is typed in it', async ({ page }) => {
   await expect(second.getByLabel('Title')).toHaveValue('Group the lists by owner')
 })
 
-/** Opens a page and waits until it hears of changes: what happens earlier can be missed. */
-async function watch(page: Page, url: string) {
-  const live = page.waitForResponse(/\/api\/v1\/changes/)
-  await page.goto(url)
-  await live
-}
-
 for (const sent of ['answered', 'left'] as const) {
   test(`what is written on while a first message is ${sent === 'left' ? 'sent from a page that is left stays nowhere else' : 'sent goes to the new conversation'}`, async ({ page }) => {
     await signIn(page, demo('tomas'))
@@ -597,7 +590,7 @@ for (const sent of ['answered', 'left'] as const) {
 
 test('a new task dialog stays with its board when the address of the space changes', async ({ page, browser, server }) => {
   await signIn(page, demo('tomas'))
-  await watch(page, '/spaces/harbor')
+  await page.goto('/spaces/harbor')
   await page.getByRole('link', { name: 'Spaces', exact: true }).first().click()
   await page.getByRole('main').getByRole('link', { name: /Orbit/ }).first().click()
   await page.getByRole('button', { name: 'New task' }).click()
@@ -620,7 +613,7 @@ test('a new task dialog stays with its board when the address of the space chang
 test('a board and its drawer stay with their space when another one takes its address', async ({ page, browser, server }) => {
   await signIn(page, demo('tomas'))
   const task = await propose(page, 'Keep the drawer open')
-  await watch(page, '/spaces/orbit')
+  await page.goto('/spaces/orbit')
   await page.getByRole('link', { name: task.title }).click()
   const drawer = page.getByRole('dialog', { name: `${task.key} ${task.title}` })
   await drawer.getByLabel('Comment').fill('Still being written.')
@@ -644,7 +637,7 @@ test('a board and its drawer stay with their space when another one takes its ad
 test('the address from before a change leads Back to the same board', async ({ page, browser, server }) => {
   await signIn(page, demo('tomas'))
   const task = await propose(page, 'Go back after a new address')
-  await watch(page, '/spaces/orbit')
+  await page.goto('/spaces/orbit')
   await page.getByRole('link', { name: task.title }).click()
   await expect(page.getByRole('dialog').getByLabel('Comment')).toBeVisible()
 
@@ -662,7 +655,7 @@ test('the address from before a change leads Back to the same board', async ({ p
 
 test('what was typed stays when the space of the board is not visible any more', async ({ page, browser, server }) => {
   await signIn(page, demo('tomas'))
-  await watch(page, '/spaces/orbit')
+  await page.goto('/spaces/orbit')
   await page.getByRole('button', { name: 'New task' }).click()
   const dialog = page.getByRole('dialog', { name: 'New task' })
   await dialog.getByLabel('Title').fill('Typed before the space went')
@@ -688,7 +681,7 @@ async function remove(admin: Page, slug: string, name: string) {
 
 test('a board follows when two spaces change their address before the page hears of either', async ({ page, browser, server }) => {
   await signIn(page, demo('tomas'))
-  await watch(page, '/spaces/orbit')
+  await page.goto('/spaces/orbit')
   await page.getByRole('button', { name: 'New task' }).click()
   const dialog = page.getByRole('dialog', { name: 'New task' })
   await dialog.getByLabel('Title').fill('Kept over two new addresses')
@@ -717,7 +710,7 @@ test('no drawer shows a task of a space that went when another one takes its add
   await signIn(page, demo('tomas'))
   const first = await propose(page, 'Close an early drawer')
   const last = await propose(page, 'Close the last drawer')
-  await watch(page, '/spaces/orbit')
+  await page.goto('/spaces/orbit')
   const drawer = (t: Task) => page.getByRole('dialog', { name: `${t.key} ${t.title}` })
   await page.getByRole('link', { name: first.title }).click()
   await expect(drawer(first).getByLabel('Comment')).toBeVisible()
@@ -749,7 +742,7 @@ test('no drawer shows a task of a space that went when another one takes its add
 
 test('a space that went leaves its address to the one that takes it', async ({ page, browser, server }) => {
   await signIn(page, demo('tomas'))
-  await watch(page, '/spaces/orbit')
+  await page.goto('/spaces/orbit')
   await expect(page.getByRole('heading', { level: 1, name: 'Orbit' })).toBeVisible()
 
   const admin = await another(browser, server, 'admin')
