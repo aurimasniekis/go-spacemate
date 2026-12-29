@@ -52,7 +52,8 @@ First version.
   not get them yet
 - The assistant sees up to 5 pictures of a request and its discussion, reads plain
   text files, and knows the name, type and size of all others. Its proposals get
-  the files of the request, and it can add files to an open proposal
+  the files of the request, and it can add files to an open proposal. SpaceMate
+  itself names the files of a proposal under the answer
 - Files from Slack: with a mention, a direct message, a thread and the shortcut.
   The Slack app needs the new permission `files:read`; everything else works
   without it

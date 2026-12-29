@@ -41,7 +41,8 @@ as on the web.
 
 In a direct message a picture alone is enough, and an album is one request.
 SpaceMate waits 2 seconds for the next picture of it. One that comes later still
-stays with the message, for your next request.
+stays with the message, for your next request. A caption that comes after the
+answer has started gets an answer of its own.
 
 In a group with privacy mode on, Telegram only sends the picture that has the
 mention or the command, not the others of an album. Send several pictures in a

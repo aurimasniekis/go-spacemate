@@ -64,7 +64,8 @@ under the answer with the reason. The [limits](configuration.md#files) are the
 same as on the web.
 
 The files of the request go with a task made from it, also with the shortcut
-when the assistant is turned off. `/spacemate` cannot have files, because Slack
+when the assistant is turned off. SpaceMate names the files of the task under its
+answer, or says how many there are. `/spacemate` cannot have files, because Slack
 does not send them with a command.
 
 An app that was installed earlier needs the permission `files:read`: add it under

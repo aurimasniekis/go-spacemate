@@ -453,6 +453,20 @@ func (s *Service) storeContext(ctx context.Context, conversation, platform, pays
 		if h.Missing != "" {
 			return nil
 		}
+		// A request that waits may be about a message this one does not see,
+		// such as a shortcut on a later one: it stays.
+		rows, err := tx.QueryContext(ctx, `SELECT request FROM invocations WHERE conversation_id = ? AND state = 'queued'`, conversation)
+		waiting, err := store.Collect(rows, err, func(r *sql.Rows) (in string, err error) { err = r.Scan(&in); return in, err })
+		if err != nil {
+			return err
+		}
+		for _, raw := range waiting {
+			var in Incoming
+			if err := json.Unmarshal([]byte(raw), &in); err != nil {
+				return err
+			}
+			ids = append(ids, asked(in)...)
+		}
 		list, err := json.Marshal(ids)
 		if err != nil {
 			return err
@@ -497,14 +511,14 @@ func (s *Service) converse(ctx context.Context, inv invocation, cfg settings.Ass
 		keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		r := s.fallback(keep, p, inv.in, why)
-		if made := sess.madeText(); made != "" {
+		if made := sess.madeText(keep); made != "" {
 			r.text = why + "\n\n" + made
 		}
 		r.state, r.err, r.note, r.used = "failed", err, note, a
 		return r
 	}
 	text := clean(a.Text, cfg.MaxAnswerChars)
-	return reply{text: text + sess.footer(text), state: "done", note: note, used: a}
+	return reply{text: text + sess.footer(ctx, text), state: "done", note: note, used: a}
 }
 
 func hash(parts ...string) string {

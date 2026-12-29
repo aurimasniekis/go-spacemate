@@ -273,72 +273,78 @@ func (s *Service) Accept(ctx context.Context, in Incoming) (id string, err error
 			}
 			return nil
 		}
-		requester, pays := in.Actor.UserID, in.Actor.UserID
-		var identity string
-		if in.Platform != Web {
-			who, err := s.spaces.Meet(ctx, tx, in.Person)
-			if err != nil {
-				return err
-			}
-			requester, identity, pays = who.ID, who.ID, payer(who.Actor())
-			if !in.Private {
-				if err := s.spaces.Discovered(ctx, tx, in.Platform, in.Installation, in.ChannelID, in.TopicID, in.ChannelName); err != nil {
-					return err
-				}
-			}
-			if in.Private {
-				in.Actor = who.Actor()
-			}
-		}
-		var space string
-		if conv, space, err = s.conversation(ctx, tx, in, identity); err != nil {
-			return err
-		}
-		if over, err := s.over(ctx, tx, requester, space); err != nil {
-			return err
-		} else if over && in.Command == "" {
-			in.Command = limited
-		}
-		for _, m := range in.Supplied {
-			if err := supply(ctx, tx, conv, in.Platform, pays, m); err != nil {
-				return err
-			}
-		}
-		if err := saveMessage(ctx, tx, conv, "trigger", in.Message); err != nil {
-			return err
-		}
-		if err := announce(ctx, tx, conv, in.Platform, pays, in.Message); err != nil {
-			return err
-		}
-		if len(in.Files) > 0 {
-			var seq int64
-			if err := tx.QueryRowContext(ctx, `SELECT seq FROM conversation_messages WHERE conversation_id = ? AND external_id = ?`, conv, in.Message.ID).Scan(&seq); err != nil {
-				return err
-			}
-			if err := files.ToMessage(ctx, tx, seq, in.Actor.UserID, in.Files); err != nil {
-				return err
-			}
-		}
-		request, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		due := tx.Now()
-		if in.Album {
-			due = due.Add(albumWait)
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO invocations (id, seq, dedupe_key, conversation_id, requester, space_id, request, state, next_attempt_at, created_at)
-			VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM invocations), ?, ?, ?, ?, ?, 'queued', ?, ?)`, id, in.Key, conv, requester, space, string(request), due.UnixMilli(), tx.NowMillis()); err != nil {
-			return err
-		}
-		tx.AfterCommit(func() { kick(s.wake) })
-		return s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: conv})
+		conv, err = s.add(ctx, tx, id, &in)
+		return err
 	})
 	if err == nil && id != "" && in.Command == "cancel" && in.Private {
 		// Now: the command itself waits behind what it should stop.
 		_, err = s.cancel(ctx, conv, id)
 	}
 	return id, err
+}
+
+// add stores a new request and its message, and returns its conversation.
+func (s *Service) add(ctx context.Context, tx *sqlitedb.Tx, id string, in *Incoming) (string, error) {
+	requester, pays := in.Actor.UserID, in.Actor.UserID
+	var identity string
+	if in.Platform != Web {
+		who, err := s.spaces.Meet(ctx, tx, in.Person)
+		if err != nil {
+			return "", err
+		}
+		requester, identity, pays = who.ID, who.ID, payer(who.Actor())
+		if !in.Private {
+			if err := s.spaces.Discovered(ctx, tx, in.Platform, in.Installation, in.ChannelID, in.TopicID, in.ChannelName); err != nil {
+				return "", err
+			}
+		}
+		if in.Private {
+			in.Actor = who.Actor()
+		}
+	}
+	conv, space, err := s.conversation(ctx, tx, *in, identity)
+	if err != nil {
+		return "", err
+	}
+	if over, err := s.over(ctx, tx, requester, space); err != nil {
+		return "", err
+	} else if over && in.Command == "" {
+		in.Command = limited
+	}
+	for _, m := range in.Supplied {
+		if err := supply(ctx, tx, conv, in.Platform, pays, m); err != nil {
+			return "", err
+		}
+	}
+	if err := saveMessage(ctx, tx, conv, "trigger", in.Message); err != nil {
+		return "", err
+	}
+	if err := announce(ctx, tx, conv, in.Platform, pays, in.Message); err != nil {
+		return "", err
+	}
+	if len(in.Files) > 0 {
+		var seq int64
+		if err := tx.QueryRowContext(ctx, `SELECT seq FROM conversation_messages WHERE conversation_id = ? AND external_id = ?`, conv, in.Message.ID).Scan(&seq); err != nil {
+			return "", err
+		}
+		if err := files.ToMessage(ctx, tx, seq, in.Actor.UserID, in.Files); err != nil {
+			return "", err
+		}
+	}
+	request, err := json.Marshal(in)
+	if err != nil {
+		return "", err
+	}
+	due := tx.Now()
+	if in.Album {
+		due = due.Add(albumWait)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO invocations (id, seq, dedupe_key, conversation_id, requester, space_id, request, state, next_attempt_at, created_at)
+		VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM invocations), ?, ?, ?, ?, ?, 'queued', ?, ?)`, id, in.Key, conv, requester, space, string(request), due.UnixMilli(), tx.NowMillis()); err != nil {
+		return "", err
+	}
+	tx.AfterCommit(func() { kick(s.wake) })
+	return conv, s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: conv})
 }
 
 // over reports whether the person or the space used up its hour.

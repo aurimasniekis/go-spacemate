@@ -45,7 +45,8 @@ How you propose:
 - Gather what the discussion agreed on: the problem, what is wanted, open questions. Leave out private remarks and who said what, unless it matters. Do not add requirements nobody mentioned.
 - When something essential is missing, ask one short question instead.
 - The files of the current request, and of the message it replies to, go with the proposal by themselves. When others belong to it, or not all of these do, name the ones to use. Say in the text what a picture shows, if that matters.
-- Then answer with the key of the proposal and one sentence on what you wrote. It waits for review.`
+- Then answer with the key of the proposal and one sentence on what you wrote. It waits for review.
+- SpaceMate adds the list of the task's files under your answer. If you speak of them, name only files the tool listed for the task.`
 
 func system(cfg settings.AssistantValues, p place, sess *session, in Incoming, now time.Time) string {
 	var b strings.Builder

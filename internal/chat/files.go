@@ -96,7 +96,7 @@ func (s *Service) join(ctx context.Context, tx *sqlitedb.Tx, in Incoming) error 
 	if err != nil {
 		return err
 	}
-	piece := in.Message.ID
+	piece, text, late := in.Message.ID, in.Message.Text, in
 	in.Message.ID = first.Message.ID
 	if err := announce(ctx, tx, conv, in.Platform, payer(who.Actor()), in.Message); err != nil {
 		return err
@@ -107,9 +107,16 @@ func (s *Service) join(ctx context.Context, tx *sqlitedb.Tx, in Incoming) error 
 	}
 	switch {
 	case state == "queued":
-		// The text may be with any of them.
-		if first.Message.Text == OnlyFiles && in.Message.Text != OnlyFiles {
-			first.Message.Text, first.Command, first.Args = in.Message.Text, in.Command, in.Args
+		// A caption may be with any of them, and more than one may have one.
+		if text != OnlyFiles && !strings.Contains(first.Message.Text, text) {
+			if first.Message.Text == OnlyFiles {
+				first.Message.Text, first.Args = text, in.Args
+				if first.Command != limited { // a caption does not lift the limit
+					first.Command = in.Command
+				}
+			} else {
+				first.Message.Text, first.Args = first.Message.Text+"\n"+text, strings.TrimPrefix(first.Args+"\n"+text, "\n")
+			}
 			b, err := json.Marshal(first)
 			if err != nil {
 				return err
@@ -125,8 +132,9 @@ func (s *Service) join(ctx context.Context, tx *sqlitedb.Tx, in Incoming) error 
 			return err
 		}
 	case has > had:
-		first.Command, first.Key = lateFiles, first.Key+":late:"+piece
-		b, err := json.Marshal(first)
+		only := first
+		only.Command, only.Key = lateFiles, first.Key+":late:"+piece
+		b, err := json.Marshal(only)
 		if err != nil {
 			return err
 		}
@@ -135,8 +143,27 @@ func (s *Service) join(ctx context.Context, tx *sqlitedb.Tx, in Incoming) error 
 		}
 		// Nobody asked for it, so it does not count for anybody's hour.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO invocations (id, seq, dedupe_key, conversation_id, requester, space_id, request, state, next_attempt_at, created_at)
-			VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM invocations), ?, ?, '', '', ?, 'queued', ?, ?)`, id, first.Key, conv, string(b), tx.NowMillis(), tx.NowMillis()); err != nil {
+			VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM invocations), ?, ?, '', '', ?, 'queued', ?, ?)`, id, only.Key, conv, string(b), tx.NowMillis(), tx.NowMillis()); err != nil {
 			return err
+		}
+	}
+	// The answer has started without this caption: it is a request of its own,
+	// a reply to the album, whose files are then its files too.
+	if state != "queued" && piece != first.Message.ID && text != OnlyFiles && !strings.Contains(first.Message.Text, text) {
+		late.Key, late.Album = first.Key+":caption:"+piece, false
+		late.Message.ReplyTo, late.Message.Attached = first.Message.ID, nil
+		var known bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM invocations WHERE dedupe_key = ?)`, late.Key).Scan(&known); err != nil {
+			return err
+		}
+		if !known {
+			next, err := ulid.NewPrefixed("inv")
+			if err != nil {
+				return err
+			}
+			if _, err := s.add(ctx, tx, next, &late); err != nil {
+				return err
+			}
 		}
 	}
 	tx.AfterCommit(func() { kick(s.wake) })
@@ -263,8 +290,7 @@ func (s *Service) notTaken(ctx context.Context, list []files.File) string {
 	out := []string{}
 	for _, f := range list {
 		if f.State == files.Refuse || f.State == files.Failed {
-			// As code, so that a name cannot be a link or a mention.
-			out = append(out, "`"+strings.ReplaceAll(f.Name, "`", "'")+"` ("+why(f.Reason, cfg)+")")
+			out = append(out, inert(f.Name)+" ("+why(f.Reason, cfg)+")")
 		}
 	}
 	if len(out) == 0 {
@@ -274,6 +300,34 @@ func (s *Service) notTaken(ctx context.Context, list []files.File) string {
 		out = append(out[:most], fmt.Sprintf("and %d more", n))
 	}
 	return "Not taken along: " + strings.Join(out, ", ") + "."
+}
+
+// inert writes a file name as code, so that it cannot be a link, a mention or
+// formatting.
+func inert(name string) string {
+	return "`" + strings.ReplaceAll(name, "`", "'") + "`"
+}
+
+// filesLine says which files a task has, from what is stored: what the model or
+// the person said about them may be wrong.
+func (s *Service) filesLine(ctx context.Context, task string) string {
+	const most = 3
+	list, err := files.OfTask(ctx, s.st.Read(), task)
+	if err != nil {
+		s.log.Error("read the files of a task", "task", task, "error", err)
+		return ""
+	}
+	if len(list) == 0 {
+		return "No files."
+	}
+	if len(list) > most {
+		return fmt.Sprintf("Files: %d.", len(list))
+	}
+	names := []string{}
+	for _, f := range list {
+		names = append(names, inert(f.Name))
+	}
+	return "Files: " + strings.Join(names, ", ") + "."
 }
 
 // why is a reason in words.

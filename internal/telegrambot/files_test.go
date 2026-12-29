@@ -116,6 +116,52 @@ func TestAlbum(t *testing.T) {
 	}
 }
 
+// A caption on a later picture does not lift the hourly limit.
+func TestAlbumKeepsTheLimit(t *testing.T) {
+	t.Parallel()
+	w := setup(t, nil)
+	ann := w.linked()
+	w.admin.Put(200, "/api/v1/settings/assistant", map[string]any{"enabled": true, "binary": "", "auth": "host_login", "model": "", "system_prompt": "", "timeout_seconds": 60, "max_turns": 10, "max_cost_usd": 1,
+		"concurrency": 4, "max_context_chars": 60000, "max_answer_chars": 12000, "person_hourly_limit": 1, "space_hourly_limit": 0, "summarize_long_talks": true}, nil)
+	for i, caption := range []string{"", "what are these?"} {
+		m := w.message(ann, 1, "")
+		m.MediaGroupID, m.Photo, m.Caption = "a", w.photo(10+i), caption
+		w.push(m)
+	}
+	if got := w.said(1, 2).Text; !strings.Contains(got, "asked a lot") || len(w.brain.Turns()) != 0 {
+		t.Errorf("%q, %d turns", got, len(w.brain.Turns()))
+	}
+}
+
+// No caption is lost: two before the answer are one request, one that comes
+// after it has started is a request of its own, about the album.
+func TestAlbumCaptions(t *testing.T) {
+	t.Parallel()
+	w := setup(t, nil)
+	ann := w.linked()
+	piece := func(size int, caption string) *bot.Message {
+		m := w.message(ann, 1, "")
+		m.MediaGroupID, m.Photo, m.Caption = "a", w.photo(size), caption
+		w.push(m)
+		return m
+	}
+	piece(10, "the first")
+	piece(11, "the second")
+	w.said(1, 2)
+	if prompt := w.brain.Last().Prompt; !strings.Contains(prompt, "the first\\nthe second") {
+		t.Errorf("before the answer: %s", prompt)
+	}
+	late := piece(12, "the late one")
+	w.tg.PushUpdate(bot.Update{Message: late}) // Telegram sends it again
+	w.said(1, 3)
+	time.Sleep(200 * time.Millisecond)
+	turn := w.brain.Last()
+	_, request, _ := strings.Cut(turn.Prompt, "The current request")
+	if len(w.brain.Turns()) != 2 || len(w.tg.Messages(1)) != 3 || !strings.Contains(request, "the late one") || len(turn.Images) != 3 {
+		t.Errorf("%d turns, %d pictures: %s", len(w.brain.Turns()), len(turn.Images), turn.Prompt)
+	}
+}
+
 func TestKindsOfFiles(t *testing.T) {
 	t.Parallel()
 	w := setup(t, nil)

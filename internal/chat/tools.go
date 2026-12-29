@@ -48,6 +48,7 @@ type session struct {
 	calls   int
 	made    []board.Task // proposed during this request
 	earlier []board.Task // proposed when it was tried before
+	added   []board.Task // proposals that got more files
 	read    []string     // documents
 }
 
@@ -70,26 +71,36 @@ func (s *Service) session(ctx context.Context, inv invocation, p place, h Histor
 }
 
 // madeText names what this request proposed.
-func (x *session) madeText() string {
+func (x *session) madeText(ctx context.Context) string {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	out := []string{}
 	for _, t := range append(slices.Clone(x.earlier), x.made...) {
-		out = append(out, fmt.Sprintf("I proposed [%s](%s): %s", t.Key, x.s.board.Link(t), t.Title))
+		out = append(out, fmt.Sprintf("I proposed [%s](%s): %s\n%s", t.Key, x.s.board.Link(t), t.Title, x.s.filesLine(ctx, t.ID)))
 	}
 	return strings.Join(out, "\n")
 }
 
 // footer adds what the answer must have whatever the model wrote: links to
-// proposals it made, and the documents it really read.
-func (x *session) footer(answer string) string {
+// proposals it made with their files, and the documents it really read.
+func (x *session) footer(ctx context.Context, answer string) string {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	var b strings.Builder
+	named := map[string]bool{}
 	for _, t := range append(slices.Clone(x.earlier), x.made...) {
 		link := x.s.board.Link(t)
 		if !strings.Contains(answer, link) {
-			b.WriteString("\n\n[" + t.Key + "](" + link + ") waits for review.")
+			b.WriteString("\n\n[" + t.Key + "](" + link + ") waits for review. " + x.s.filesLine(ctx, t.ID))
+		} else {
+			b.WriteString("\n\n" + t.Key + ": " + x.s.filesLine(ctx, t.ID))
+		}
+		named[t.ID] = true
+	}
+	for _, t := range x.added {
+		if !named[t.ID] {
+			b.WriteString("\n\n[" + t.Key + "](" + x.s.board.Link(t) + "): " + x.s.filesLine(ctx, t.ID))
+			named[t.ID] = true
 		}
 	}
 	if len(x.read) > 0 {
@@ -514,6 +525,9 @@ func (x *session) proposalTools(srv *mcp.Server) {
 		if err != nil {
 			return nil, err
 		}
+		x.mu.Lock()
+		x.added = append(x.added, t)
+		x.mu.Unlock()
 		return x.whole(ctx, t)
 	})
 	type comment struct {

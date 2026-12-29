@@ -226,7 +226,7 @@ func (s *Service) quickTask(ctx context.Context, inv invocation, p place) reply 
 	if err != nil {
 		return s.trouble(err)
 	}
-	r := said("Proposed [%s](%s): %s. It waits for review.", t.Key, s.board.Link(t), t.Title)
+	r := said("Proposed [%s](%s): %s. It waits for review. %s", t.Key, s.board.Link(t), t.Title, s.filesLine(ctx, t.ID))
 	r.left = s.notTaken(ctx, attached)
 	return r
 }
