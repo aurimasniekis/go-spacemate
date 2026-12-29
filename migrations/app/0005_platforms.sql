@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
     session_id   TEXT NOT NULL,
     resume_url   TEXT NOT NULL,
     sequence     INTEGER NOT NULL,
+    intents      INTEGER NOT NULL,
     updated_at   INTEGER NOT NULL,
     PRIMARY KEY (platform, installation)
 ) STRICT;

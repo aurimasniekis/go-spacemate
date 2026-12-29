@@ -15,7 +15,7 @@ import (
 func TestRemove(t *testing.T) {
 	long := strings.Repeat("a1", 20)
 	for name, in := range map[string]string{
-		"slack": "xoxb-" + long, "claude": "sk-ant-" + long, "github": "ghp_" + long, "telegram": "123456789:" + long, "spacemate": "spacemate_at_" + long,
+		"slack": "xoxb-" + long, "claude": "sk-ant-" + long, "github": "ghp_" + long, "telegram": "123456789:" + long, "discord": "M" + long[:25] + "." + long[:6] + "." + long, "spacemate": "spacemate_at_" + long,
 		"key": "-----BEGIN PRIVATE KEY-----\n" + long + "\n-----END PRIVATE KEY-----", "half a key": "-----BEGIN RSA PRIVATE KEY-----\n" + long,
 	} {
 		if got, n, sure := secret.Remove([]byte("before " + in)); n != 1 || !sure || string(got) != "before "+secret.Removed {

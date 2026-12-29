@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	tokens = `\b(spaceman_(at|rt)_[\w-]{8,}|spacemate_at_[\w-]{8,}|xox[abeprs]-[\w-]{8,}|xapp-[\w-]{8,}|sk-ant-[\w-]{8,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|[0-9]{6,}:[A-Za-z0-9_-]{30,})\b`
+	tokens = `\b(spaceman_(at|rt)_[\w-]{8,}|spacemate_at_[\w-]{8,}|xox[abeprs]-[\w-]{8,}|xapp-[\w-]{8,}|sk-ant-[\w-]{8,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|[0-9]{6,}:[A-Za-z0-9_-]{30,}|(?-i:[MNO])[\w-]{23,27}\.[\w-]{6}\.[\w-]{27,})\b`
 	// The words of these lines may have something else than spaces between them,
 	// as in an address, where a space is %20.
 	begin = `-----BEGIN[^-\r\n]*PRIVATE[^-\r\n]{1,6}KEY[^-\r\n]{0,12}-----`

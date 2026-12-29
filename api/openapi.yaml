@@ -3023,6 +3023,25 @@ components:
         - space_hourly_limit
         - summarize_long_talks
       type: object
+    SettingsDiscordValues:
+      additionalProperties: false
+      properties:
+        clear_token:
+          type: boolean
+          writeOnly: true
+        enabled:
+          type: boolean
+        has_token:
+          readOnly: true
+          type: boolean
+        token:
+          description: Token of the bot, from the page Bot of Discord's developer portal; leave out to keep the stored one
+          maxLength: 200
+          type: string
+          writeOnly: true
+      required:
+        - enabled
+      type: object
     SettingsFilesValues:
       additionalProperties: false
       properties:
@@ -5294,7 +5313,7 @@ paths:
       security:
         - session: []
         - token: []
-      summary: How Slack and Telegram are doing
+      summary: How Slack, Telegram and Discord are doing
       tags:
         - Channels
       x-mcp-class: excluded
@@ -6242,6 +6261,82 @@ paths:
         - session: []
         - token: []
       summary: Change the assistant settings
+      tags:
+        - Settings
+      x-mcp-class: write
+      x-mcp-permission: settings:manage
+  /settings/discord:
+    get:
+      description: |-
+        Secrets (token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:read`.
+      operationId: get-settings-discord
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsDiscordValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Discord settings
+      tags:
+        - Settings
+      x-mcp-class: read
+      x-mcp-permission: settings:read
+    put:
+      description: |-
+        Secrets (token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:manage`.
+      operationId: update-settings-discord
+      parameters:
+        - description: Entity tag of the resource version this update is based on
+          in: header
+          name: If-Match
+          schema:
+            description: Entity tag of the resource version this update is based on
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsDiscordValues"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsDiscordValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Change the discord settings
       tags:
         - Settings
       x-mcp-class: write

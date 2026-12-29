@@ -23,9 +23,9 @@ import (
 	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
-// platforms is the part of the server that talks to Slack and Telegram.
+// platforms is the part of the server that talks to the chat platforms.
 func (a *App) platforms() modules.Module {
-	links := []*chat.Connection{a.Slack.Connection, a.Telegram.Connection}
+	links := []*chat.Connection{a.Slack.Connection, a.Telegram.Connection, a.Discord.Connection}
 	check := func(c *chat.Connection) health.Check {
 		return health.Check{Name: c.Status().Platform, Func: func(context.Context) error {
 			if st := c.Status(); st.State == chat.Failing {
@@ -44,7 +44,8 @@ func (a *App) platforms() modules.Module {
 		Operations: func(ops *httpapi.Operations) {
 			httpapi.AddSettings(ops, a.Store, settings.Slack, a.Slack.Reconfigured)
 			httpapi.AddSettings(ops, a.Store, settings.Telegram, a.Telegram.Reconfigured)
-			httpapi.Add(ops, huma.Operation{OperationID: "list-chat-connections", Method: http.MethodGet, Path: "/chat-connections", Summary: "How Slack and Telegram are doing",
+			httpapi.AddSettings(ops, a.Store, settings.Discord, a.Discord.Reconfigured)
+			httpapi.Add(ops, huma.Operation{OperationID: "list-chat-connections", Method: http.MethodGet, Path: "/chat-connections", Summary: "How Slack, Telegram and Discord are doing",
 				Tags: []string{"Channels"}, Extensions: spaces.ByHand()}, httpapi.Can(identity.SettingsRead),
 				func(context.Context, *struct{}) (*httpapi.List[chat.ConnectionStatus], error) {
 					list := []chat.ConnectionStatus{}
@@ -54,14 +55,14 @@ func (a *App) platforms() modules.Module {
 					return httpapi.ListOf(list, nil)
 				})
 		},
-		Settings: []settings.Raw{settings.Slack, settings.Telegram},
-		Changed:  map[string]func(){settings.Slack.Name(): a.Slack.Reconfigured, settings.Telegram.Name(): a.Telegram.Reconfigured},
-		Workers:  []func(context.Context){a.Slack.Run, a.Telegram.Run},
+		Settings: []settings.Raw{settings.Slack, settings.Telegram, settings.Discord},
+		Changed:  map[string]func(){settings.Slack.Name(): a.Slack.Reconfigured, settings.Telegram.Name(): a.Telegram.Reconfigured, settings.Discord.Name(): a.Discord.Reconfigured},
+		Workers:  []func(context.Context){a.Slack.Run, a.Telegram.Run, a.Discord.Run},
 		Jobs:     []scheduler.Job{{Name: "spaceman-health", Description: "Looks whether SpaceMan answers.", Every: time.Minute, Run: a.checkSpaceMan}},
 		Checks:   checks,
 		Events: []publish.EventType{
-			{Name: "integration.failed", Description: "The connection to Slack or Telegram broke."},
-			{Name: "integration.recovered", Description: "The connection to Slack or Telegram works again."},
+			{Name: "integration.failed", Description: "The connection to a chat platform broke."},
+			{Name: "integration.recovered", Description: "The connection to a chat platform works again."},
 			{Name: "spaceman.degraded", Description: "SpaceMan does not answer. Approved tasks wait."},
 			{Name: "spaceman.recovered", Description: "SpaceMan answers again."},
 		},

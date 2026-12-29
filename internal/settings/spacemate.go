@@ -147,3 +147,26 @@ var Telegram = Define("telegram", "Telegram", func() TelegramValues { return Tel
 	func(s *TelegramValues) []Secret {
 		return []Secret{{"token", &s.Token, &s.ClearToken, &s.HasToken}}
 	})
+
+// DiscordValues are the connection to a Discord bot, over the gateway.
+type DiscordValues struct {
+	Enabled bool `json:"enabled"`
+
+	Token      string `json:"token,omitempty" writeOnly:"true" maxLength:"200" doc:"Token of the bot, from the page Bot of Discord's developer portal; leave out to keep the stored one"`
+	ClearToken bool   `json:"clear_token,omitempty" writeOnly:"true"`
+	HasToken   bool   `json:"has_token" required:"false" readOnly:"true"`
+}
+
+var discordToken = regexp.MustCompile(`^[\w-]{18,}\.[\w-]{5,}\.[\w-]{20,}$`)
+
+// Discord is the section of DiscordValues.
+//
+//nolint:gochecknoglobals // read-only definition
+var Discord = Define("discord", "Discord", func() DiscordValues { return DiscordValues{} },
+	func(s *DiscordValues, v *apperr.Validation) {
+		s.Token = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(s.Token), "Bot "))
+		v.Check(s.Token == "" || discordToken.MatchString(s.Token), "token", "is not a bot token; it has three parts with dots between them")
+	},
+	func(s *DiscordValues) []Secret {
+		return []Secret{{"token", &s.Token, &s.ClearToken, &s.HasToken}}
+	})

@@ -1,0 +1,206 @@
+package discordbot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/aurimasniekis/go-spacemate/internal/chat"
+	"github.com/aurimasniekis/go-spacemate/internal/discord"
+)
+
+const hidden = "Discord does not show the bot what others wrote, because its " + ContentIntent + " is off"
+
+// said turns a message into one of a discussion. ok is false when it has nothing
+// to say, or Discord does not show it: see unseen.
+func (b *Bot) said(ctx context.Context, c *connected, guild string, m discord.Message) (out chat.Message, ok bool) {
+	out = chat.Message{ID: m.ID, AuthorID: m.Author.ID, AuthorName: m.Author.Name(), Kind: chat.Human, At: discord.Time(m.ID), Attached: attached(m)}
+	if m.Referenced != nil && m.Type == discord.Reply {
+		out.ReplyTo = m.Referenced.ID
+	}
+	switch {
+	case m.Author.ID == c.bot:
+		out.Kind, out.AuthorName = chat.Assistant, "SpaceMate"
+	case m.Author.Bot || m.WebhookID != "":
+		out.Kind = chat.Bot
+	}
+	if !slices.Contains([]int{discord.Default, discord.Reply, discord.CommandAnswer, discord.ShortcutAnswer}, m.Type) || c.unseen(m) {
+		return out, false
+	}
+	m.GuildID = guild
+	switch out.Text = b.text(ctx, c, m, m.Content); {
+	case out.Text != "":
+	case len(out.Attached) > 0:
+		out.Text = chat.OnlyFiles
+	default:
+		out.Text = "(something without text, such as a sticker or a poll)"
+	}
+	return out, true
+}
+
+// unseen reports whether Discord keeps the content of a message from the bot.
+func (c *connected) unseen(m discord.Message) bool {
+	return !c.reads && m.Empty() && m.Author.ID != c.bot
+}
+
+// History reads the thread of a request up to and including it, page by page.
+func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, err error) {
+	c, err := b.current()
+	if err != nil {
+		return h, err
+	}
+	until := in.Until
+	if until == "" {
+		until = in.Message.ID
+	}
+	came := func(id string) bool { // with the request, so it is known all the same
+		return id == in.Message.ID || slices.ContainsFunc(in.Supplied, func(o chat.Message) bool { return o.ID == id })
+	}
+	if !c.reads && in.Message.ReplyTo != "" && !came(in.Message.ReplyTo) {
+		h.Missing = hidden
+	}
+	guild := ""
+	add := func(m discord.Message) {
+		if discord.Compare(m.ID, until) > 0 || slices.ContainsFunc(h.Messages, func(o chat.Message) bool { return o.ID == m.ID }) {
+			return
+		}
+		if c.unseen(m) {
+			if !came(m.ID) {
+				h.Missing = hidden
+			}
+			return
+		}
+		if one, ok := b.said(ctx, c, guild, m); ok {
+			h.Messages = append(h.Messages, one)
+		}
+	}
+	defer func() { h.Messages = arrange(h.Messages, in) }()
+
+	if in.Private {
+		list, err := c.api.Messages(ctx, in.ChannelID, discord.After(until), recent)
+		if err != nil {
+			return h, err
+		}
+		for _, m := range list {
+			if discord.Time(m.ID).After(in.Message.At.Add(-rolling)) {
+				add(m)
+			}
+		}
+		return h, nil
+	}
+	if in.ThreadID == until {
+		return h, nil // it starts the thread
+	}
+	if ch, ok, err := b.channel(ctx, c, in.ThreadID); err == nil && ok {
+		guild = ch.GuildID
+	}
+	before, started, empty := discord.After(until), false, true
+	for range maxPages {
+		list, err := c.api.Messages(ctx, in.ThreadID, before, discord.PageSize)
+		if err != nil {
+			return h, err
+		}
+		for _, m := range list {
+			empty = false
+			if m.Type == discord.ThreadStarter {
+				if started = true; m.Referenced != nil {
+					first(*m.Referenced, add)
+				}
+				continue
+			}
+			add(m)
+		}
+		if len(list) < discord.PageSize {
+			if empty { // Discord says that with an empty list and not with an error
+				h.Missing = "the thread could not be read; the bot may lack the permission Read Message History"
+				return h, nil
+			}
+			return h, b.start(ctx, c, in, started, &h, add)
+		}
+		before = list[len(list)-1].ID
+	}
+	h.Missing = fmt.Sprintf("the thread has more than %d messages", maxPages*discord.PageSize)
+	return h, nil
+}
+
+// start adds the message a thread was started from. It is not in the thread but
+// in its channel.
+func (b *Bot) start(ctx context.Context, c *connected, in chat.Incoming, started bool, h *chat.History, add func(discord.Message)) error {
+	if slices.ContainsFunc(h.Messages, func(m chat.Message) bool { return m.ID == in.ThreadID }) {
+		return nil
+	}
+	m, err := c.api.Message(ctx, in.ChannelID, in.ThreadID)
+	switch {
+	case err == nil:
+		first(m, add)
+	case started:
+		h.Missing = "the first message of the thread is not there"
+	case discord.Is(err, discord.UnknownMessage, discord.WrongChannel):
+		// The thread was made without a message.
+	default:
+		return errors.New("the first message of the thread could not be read")
+	}
+	return nil
+}
+
+// first adds the first message of a thread, with the one it replies to.
+func first(m discord.Message, add func(discord.Message)) {
+	if m.Referenced != nil && m.Type == discord.Reply {
+		add(*m.Referenced)
+	}
+	add(m)
+}
+
+// arrange puts the messages in order, with the request as it was sent and what
+// came with it.
+func arrange(list []chat.Message, in chat.Incoming) []chat.Message {
+	for _, m := range append(slices.Clone(in.Supplied), in.Message) {
+		i := slices.IndexFunc(list, func(o chat.Message) bool { return o.ID == m.ID })
+		if i < 0 {
+			list = append(list, m)
+			continue
+		}
+		if with := list[i].Attached; len(with) > 0 {
+			m.Attached = with // its addresses are newer
+		}
+		list[i] = m
+	}
+	slices.SortStableFunc(list, func(a, b chat.Message) int { return discord.Compare(a.ID, b.ID) })
+	// A long answer is several messages, and is stored under the ID of the first.
+	out := list[:0]
+	for _, m := range list {
+		if n := len(out); n > 0 && m.Kind == chat.Assistant && out[n-1].Kind == chat.Assistant {
+			out[n-1].Text += "\n" + m.Text
+			out[n-1].Attached = append(out[n-1].Attached, m.Attached...)
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// Working shows that the bot is typing until ctx ends. After a command Discord
+// shows that by itself.
+func (b *Bot) Working(ctx context.Context, in chat.Incoming) {
+	c, err := b.current()
+	if err != nil || in.To.Interaction != "" {
+		return
+	}
+	channel := in.ChannelID
+	if in.ThreadID != "" && in.ThreadID != in.Message.ID {
+		channel = in.ThreadID
+	}
+	go func() {
+		for ctx.Err() == nil {
+			if c.api.Typing(ctx, channel) != nil {
+				return
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(typing):
+			}
+		}
+	}()
+}
