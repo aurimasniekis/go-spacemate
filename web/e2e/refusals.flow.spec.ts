@@ -154,6 +154,114 @@ test('a first message that fails after somebody else signed in says nothing to t
   await answerAndWait(page, url, release)
 })
 
+const conversations = /\/api\/v1\/conversations$/
+
+/** A save of a task form, or a first message, which is closed or left before the answer. */
+const leftBehind = {
+  proposal: {
+    url: proposals,
+    told: '“Sort notes by hand” was not proposed. Propose it again.',
+    // The next page asks for something and is refused.
+    async endSession(page: Page) {
+      await page.context().clearCookies()
+      await page.getByRole('link', { name: 'Activity', exact: true }).first().click()
+    },
+    async send(page: Page) {
+      const dialog = await newTask(page, 'Sort notes by hand')
+      await dialog.getByLabel('Title').press('Enter')
+      await expect(dialog.getByLabel('Title')).toBeDisabled()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+    },
+  },
+  message: {
+    url: conversations,
+    told: 'The question was not sent.',
+    // The page is looked at again, and the session is read: it names nobody.
+    async endSession(page: Page) {
+      await page.context().clearCookies()
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+    },
+    async send(page: Page) {
+      await page.goto('/conversations?draft=true')
+      const box = page.getByLabel('Message')
+      await box.fill('Who deployed last?')
+      await box.press('Enter')
+      await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+      await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+    },
+  },
+}
+
+// The change stream would be the first to notice, at a time of its own.
+const noStream = (page: Page) => page.route('**/api/v1/changes*', (route) => route.fulfill({ status: 204 }))
+
+for (const [what, { url, told, send, endSession }] of Object.entries(leftBehind)) {
+  for (const who of ['tomas', 'mara'] as const) {
+    const same = who === 'tomas'
+    test(`a ${what} that fails while nobody is signed in is ${same ? 'told to the sender once signed in again' : 'not told to somebody else'}`, async ({ page }) => {
+      await signIn(page, demo('tomas'))
+      await noStream(page)
+      let release = () => {}
+      const wait = new Promise<void>((resolve) => (release = resolve))
+      await page.route(url, async (route) => {
+        if (route.request().method() !== 'POST') return route.continue()
+        await wait
+        await route.fulfill(problem(400, { detail: 'No answer this time.' }))
+      })
+      await send(page)
+      await endSession(page)
+      const ended = page.getByRole('dialog', { name: 'Your session has ended' })
+      await expect(ended).toBeVisible()
+      const answered = page.waitForResponse((r) => url.test(r.url()) && r.request().method() === 'POST')
+      release()
+      await (await answered).finished()
+      const toasts = page.locator('[data-sonner-toast]')
+      // Kept, not shown to whoever sits at the page: counted once, after a while.
+      await page.waitForTimeout(1000)
+      expect(await toasts.filter({ hasText: told }).count()).toBe(0)
+      await ended.getByLabel('Username').fill(who)
+      await ended.getByLabel('Password', { exact: true }).fill(demo(who).password)
+      await ended.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await expect(ended).toBeHidden()
+      if (same) {
+        await expect(toasts.filter({ hasText: told })).toContainText(`${told} No answer this time.`)
+        return
+      }
+      await expect(page.getByText('Mara Lind').first()).toBeVisible()
+      // Nothing to wait for: what is tested is that nothing comes.
+      await page.waitForTimeout(1000)
+      expect((await toasts.allTextContents()).filter((t) => t.includes(told) || t.includes('No answer'))).toEqual([])
+    })
+  }
+}
+
+test('a proposal refused because the session had ended is named once signed in again', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  await noStream(page)
+  let release = () => {}
+  const wait = new Promise<void>((resolve) => (release = resolve))
+  await page.route(proposals, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    await wait
+    await route.fulfill(problem(401, { code: 'unauthenticated', detail: 'sign in first' }))
+  })
+  await leftBehind.proposal.send(page)
+  await page.context().clearCookies()
+  release()
+  const ended = page.getByRole('dialog', { name: 'Your session has ended' })
+  await expect(ended).toBeVisible()
+  await page.waitForTimeout(1000)
+  expect(await page.locator('[data-sonner-toast]').filter({ hasText: leftBehind.proposal.told }).count()).toBe(0)
+  await ended.getByLabel('Username').fill('tomas')
+  await ended.getByLabel('Password', { exact: true }).fill(demo('tomas').password)
+  await ended.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(ended).toBeHidden()
+  const toast = page.locator('[data-sonner-toast]').filter({ hasText: leftBehind.proposal.told })
+  await expect(toast).toHaveCount(1)
+  await expect(toast).not.toContainText('sign in first')
+})
+
 test('a proposal sent with the button that fails gives the button the focus back', async ({ page }) => {
   await signIn(page, demo('tomas'))
   const dialog = await newTask(page, 'Sort notes')

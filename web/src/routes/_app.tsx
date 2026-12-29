@@ -11,6 +11,7 @@ import { api } from '@/api'
 import { affected } from '@/live'
 import { navigation } from '@/navigation'
 import { settings } from '@/settings'
+import { useSessionWatch } from '@/sender'
 import { states } from '@/tasks/meta'
 import { Notifications } from '@/tasks/notifications'
 import { overviewQuery, taskPath } from '@/tasks/queries'
@@ -27,6 +28,7 @@ export const Route = createFileRoute('/_app')({
 })
 
 function Frame() {
+  useSessionWatch()
   const reads = useCan('tasks:read')
   const overview = useQuery({ ...overviewQuery, enabled: reads })
   const waiting = overview.data?.to_review ?? 0

@@ -100,11 +100,12 @@ func content(t *testing.T, db *sql.DB, columns map[string][]string) map[string][
 	return out
 }
 
-// schema is every table, index and trigger but the rebuilt tables themselves.
+// schema is every table, index and trigger but the rebuilt tables themselves,
+// and webhooks, which a later migration adds columns to.
 func schema(t *testing.T, db *sql.DB) []string {
 	t.Helper()
 	return slices.DeleteFunc(texts(t.Context(), t, db, `SELECT type, name, tbl_name, coalesce(sql, '') FROM sqlite_master ORDER BY type, name`), func(s string) bool {
-		return slices.ContainsFunc(rebuilt, func(n string) bool { return strings.HasPrefix(s, "type=table|name="+n+"|") })
+		return slices.ContainsFunc(append(slices.Clone(rebuilt), "webhooks"), func(n string) bool { return strings.HasPrefix(s, "type=table|name="+n+"|") })
 	})
 }
 
@@ -195,8 +196,10 @@ func TestMigrationToPlatforms(t *testing.T) {
 			t.Errorf("after %s the search finds %v", when, found)
 		}
 		if when == "the upgrade" {
-			// As if the server had stopped before the version was recorded.
-			if _, err := s.Write().ExecContext(t.Context(), `DELETE FROM app_migrations WHERE version = 5`); err != nil {
+			// As if the server had stopped before the version was recorded, and
+			// so before any later migration.
+			if _, err := s.Write().ExecContext(t.Context(), `DELETE FROM app_migrations WHERE version >= 5;
+				ALTER TABLE webhooks DROP COLUMN created_by_id; ALTER TABLE webhooks DROP COLUMN created_by_name`); err != nil {
 				t.Fatal(err)
 			}
 		} else {

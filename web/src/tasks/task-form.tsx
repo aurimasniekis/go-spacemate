@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Button, Dialog, Notice, Text } from '@aurimasniekis/ts-x-ui'
-import { errorMessage } from '@aurimasniekis/ts-x-ui/api'
+import { ApiError, errorMessage } from '@aurimasniekis/ts-x-ui/api'
 import { serverSubmit, useAppForm } from '@aurimasniekis/ts-x-ui/forms'
 import { useDebounced } from '@aurimasniekis/ts-x-ui/hooks'
 import { NavLink, UnsavedChangesGuard } from '@aurimasniekis/ts-x-ui/navigation'
@@ -65,7 +65,10 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
       const say = sender()
       const saved = await save.mutateAsync(values).catch((e: unknown) => {
         // The dialog was closed meanwhile, and the text with it: only a toast can still say so.
-        if (!open.current) say(task ? `${task.key} was not saved. Edit it again. ${errorMessage(e)}` : `“${short(values.title)}” was not proposed. Propose it again. ${errorMessage(e)}`, 'error')
+        // That the session had ended is nothing to say once it has not.
+        const ended = e instanceof ApiError && e.status === 401
+        const why = ended ? '' : ` ${errorMessage(e)}`
+        if (!open.current) say(task ? `${task.key} was not saved. Edit it again.${why}` : `“${short(values.title)}” was not proposed. Propose it again.${why}`, 'error', ended)
         throw e
       })
       if (!open.current) return

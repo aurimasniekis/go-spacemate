@@ -11,6 +11,10 @@ are looked up again for every request, so a change counts at once.
 | Reviewer | also review in the spaces they manage |
 | Administrator | everything in every space, users and settings |
 
+Disabling or deleting an account does not stop the webhooks it added: they keep
+sending. The dialog lists them, and you can change or remove them under Settings,
+Webhooks.
+
 ## In a space
 
 | | Viewer | Contributor | Manager | Administrator |

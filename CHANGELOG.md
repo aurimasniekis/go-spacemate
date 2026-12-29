@@ -13,6 +13,8 @@ First version.
 - Activity and the Review queue use the whole width, and switching between
   settings pages no longer shifts them
 - MCP server, webhooks, Pulse events and Terraform resources
+- A webhook says who added it, and the dialogs that disable or delete an account
+  list its webhooks, which keep sending
 - Demo with a pretended SpaceMan and Slack
 - A logo of its own, related to the SpaceMan logo; sign-in and setup show it
 - Long words wrap in task titles, in "Done when" and in the dialogs about a task

@@ -103,6 +103,8 @@ func migrate(ctx context.Context, db *sqlitedb.DB, log *slog.Logger, sets []migr
 		{"key", func() error { return sqlkeystore.Install(ctx, db) }},
 		{"change feed", func() error { return changefeed.Install(ctx, db.Write()) }},
 		{"outbox", func() error { return outbox.Install(ctx, db.Write()) }},
+		// Before the migrations, which may read it: auditchain.New comes after them.
+		{"audit log", func() error { return auditchain.Install(ctx, db.Write()) }},
 	} {
 		if err := in.install(); err != nil {
 			return fmt.Errorf("install %s tables: %w", in.what, err)

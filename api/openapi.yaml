@@ -2201,6 +2201,20 @@ components:
         created_at:
           format: date-time
           type: string
+        created_by:
+          additionalProperties: false
+          description: "Who added it; null: unknown"
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+          required:
+            - id
+            - name
+          type:
+            - object
+            - "null"
         enabled:
           type: boolean
         event_types:
@@ -2255,6 +2269,7 @@ components:
         - timeout_seconds
         - max_attempts
         - last_status
+        - created_by
         - created_at
         - updated_at
         - version
@@ -2737,6 +2752,20 @@ components:
         created_at:
           format: date-time
           type: string
+        created_by:
+          additionalProperties: false
+          description: "Who added it; null: unknown"
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+          required:
+            - id
+            - name
+          type:
+            - object
+            - "null"
         enabled:
           type: boolean
         event_types:
@@ -2787,6 +2816,7 @@ components:
         - timeout_seconds
         - max_attempts
         - last_status
+        - created_by
         - created_at
         - updated_at
         - version

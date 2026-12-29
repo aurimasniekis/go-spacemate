@@ -8,6 +8,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/aurimasniekis/go-x/auditchain"
 	"github.com/aurimasniekis/go-x/auth/sqlstore"
 	"github.com/aurimasniekis/go-x/changefeed"
 	"github.com/aurimasniekis/go-x/outbox"
@@ -28,7 +29,7 @@ func before(t *testing.T, number int) (path string, db *sqlitedb.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, err := range []error{sqlstore.Install(t.Context(), db), sqlkeystore.Install(t.Context(), db), changefeed.Install(t.Context(), db.Write()), outbox.Install(t.Context(), db.Write())} {
+	for _, err := range []error{sqlstore.Install(t.Context(), db), sqlkeystore.Install(t.Context(), db), changefeed.Install(t.Context(), db.Write()), outbox.Install(t.Context(), db.Write()), auditchain.Install(t.Context(), db.Write())} {
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -385,6 +385,15 @@ func (s *Users) Delete(ctx context.Context, id string) error {
 				return err
 			}
 		}
+		// Their webhooks go on, and are still said to be theirs, by the name they
+		// had last.
+		name := u.DisplayName
+		if name == "" {
+			name = u.Username
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE webhooks SET created_by_name = ? WHERE created_by_id = ?`, name, id); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id); err != nil {
 			return err
 		}
