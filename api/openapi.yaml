@@ -1308,6 +1308,7 @@ components:
           enum:
             - slack
             - telegram
+            - discord
           type: string
         since:
           format: date-time
@@ -1344,6 +1345,7 @@ components:
             - web
             - slack
             - telegram
+            - discord
           type: string
         private:
           type: boolean
@@ -1555,6 +1557,7 @@ components:
             - web
             - slack
             - telegram
+            - discord
           type: string
         private:
           type: boolean
@@ -3020,6 +3023,25 @@ components:
         - space_hourly_limit
         - summarize_long_talks
       type: object
+    SettingsDiscordValues:
+      additionalProperties: false
+      properties:
+        clear_token:
+          type: boolean
+          writeOnly: true
+        enabled:
+          type: boolean
+        has_token:
+          readOnly: true
+          type: boolean
+        token:
+          description: Token of the bot, from the page Bot of Discord's developer portal; leave out to keep the stored one
+          maxLength: 200
+          type: string
+          writeOnly: true
+      required:
+        - enabled
+      type: object
     SettingsFilesValues:
       additionalProperties: false
       properties:
@@ -3313,7 +3335,7 @@ components:
         allow_proposals:
           type: boolean
         channel_id:
-          description: Slack channel ID (C…) or Telegram chat ID (-100…)
+          description: Slack channel ID (C…), Telegram chat ID (-100…) or Discord channel ID
           maxLength: 64
           minLength: 1
           type: string
@@ -3337,10 +3359,13 @@ components:
             - technical_read_only
           type: string
         installation:
-          description: Slack workspace ID (T…) or Telegram bot ID
+          description: Slack workspace ID (T…), Telegram bot ID or Discord application ID
           maxLength: 64
           minLength: 1
           type: string
+        members_only:
+          description: "Only members of the space may ask here, also when the space is open to whoever is in a channel. Left out: as it is, and for a new channel true for Discord, where strangers can often join, and false otherwise"
+          type: boolean
         name:
           maxLength: 200
           type: string
@@ -3351,9 +3376,10 @@ components:
           enum:
             - slack
             - telegram
+            - discord
           type: string
         reply_triggers:
-          description: "Telegram: a reply to the bot also counts as addressing it. Slack never does this."
+          description: "Telegram and Discord: a reply to the bot also counts as addressing it. Slack never does this."
           type: boolean
         space_id:
           description: "Empty: known, but not connected"
@@ -3392,7 +3418,7 @@ components:
         allow_proposals:
           type: boolean
         channel_id:
-          description: Slack channel ID (C…) or Telegram chat ID (-100…)
+          description: Slack channel ID (C…), Telegram chat ID (-100…) or Discord channel ID
           maxLength: 64
           minLength: 1
           type: string
@@ -3408,10 +3434,13 @@ components:
             - technical_read_only
           type: string
         installation:
-          description: Slack workspace ID (T…) or Telegram bot ID
+          description: Slack workspace ID (T…), Telegram bot ID or Discord application ID
           maxLength: 64
           minLength: 1
           type: string
+        members_only:
+          description: "Only members of the space may ask here, also when the space is open to whoever is in a channel. Left out: as it is, and for a new channel true for Discord, where strangers can often join, and false otherwise"
+          type: boolean
         name:
           maxLength: 200
           type: string
@@ -3422,9 +3451,10 @@ components:
           enum:
             - slack
             - telegram
+            - discord
           type: string
         reply_triggers:
-          description: "Telegram: a reply to the bot also counts as addressing it. Slack never does this."
+          description: "Telegram and Discord: a reply to the bot also counts as addressing it. Slack never does this."
           type: boolean
         space_id:
           description: "Empty: known, but not connected"
@@ -5037,7 +5067,7 @@ paths:
   /channels:
     get:
       description: |-
-        Slack channels and Telegram groups and topics; those without a space first.
+        Slack and Discord channels, and Telegram groups and topics; those without a space first.
 
         Requires `spaces:manage`.
       operationId: list-channels
@@ -5283,7 +5313,7 @@ paths:
       security:
         - session: []
         - token: []
-      summary: How Slack and Telegram are doing
+      summary: How Slack, Telegram and Discord are doing
       tags:
         - Channels
       x-mcp-class: excluded
@@ -6231,6 +6261,82 @@ paths:
         - session: []
         - token: []
       summary: Change the assistant settings
+      tags:
+        - Settings
+      x-mcp-class: write
+      x-mcp-permission: settings:manage
+  /settings/discord:
+    get:
+      description: |-
+        Secrets (token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:read`.
+      operationId: get-settings-discord
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsDiscordValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Discord settings
+      tags:
+        - Settings
+      x-mcp-class: read
+      x-mcp-permission: settings:read
+    put:
+      description: |-
+        Secrets (token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+
+        Requires `settings:manage`.
+      operationId: update-settings-discord
+      parameters:
+        - description: Entity tag of the resource version this update is based on
+          in: header
+          name: If-Match
+          schema:
+            description: Entity tag of the resource version this update is based on
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsDiscordValues"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsDiscordValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Change the discord settings
       tags:
         - Settings
       x-mcp-class: write

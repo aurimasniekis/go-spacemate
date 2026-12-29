@@ -11,8 +11,10 @@ export const State = ({ tone, children }: { tone: 'neutral' | 'success' | 'warni
 
 const words = { off: ['neutral', 'Off'], connecting: ['warning', 'Connecting'], connected: ['success', 'Connected'], error: ['danger', 'Does not work'] } as const
 
+const installations = { slack: 'Workspace', telegram: 'Bot ID', discord: 'Application ID' }
+
 /** How the connection to a chat platform is. */
-export function ConnectionState({ platform }: { platform: 'slack' | 'telegram' }) {
+export function ConnectionState({ platform }: { platform: keyof typeof installations }) {
   const q = useQuery(connectionsQuery)
   const c = q.data?.items?.find((x) => x.platform === platform)
   if (!c) return <KVList items={[{ label: 'State', value: q.isError ? 'Unknown' : '…' }]} />
@@ -23,7 +25,7 @@ export function ConnectionState({ platform }: { platform: 'slack' | 'telegram' }
         items={[
           { label: 'State', value: <State tone={tone}>{label}</State> },
           c.name && { label: 'Bot', value: c.name },
-          c.installation && { label: platform === 'slack' ? 'Workspace' : 'Bot ID', value: c.installation, mono: true },
+          c.installation && { label: installations[platform], value: c.installation, mono: true },
           c.state !== 'off' && { label: 'Since', value: <RelativeTime value={c.since} /> },
         ]}
       />
@@ -32,7 +34,12 @@ export function ConnectionState({ platform }: { platform: 'slack' | 'telegram' }
           {c.error}
         </Notice>
       )}
-      {!!c.missing?.length && (
+      {!!c.missing?.length && platform === 'discord' && (
+        <Notice tone="warning" icon title="The bot cannot read the discussions it is asked about">
+          Turn on {c.missing.join(', ')} under Bot in Discord’s developer portal. Then turn the connection off and on again here.
+        </Notice>
+      )}
+      {!!c.missing?.length && platform !== 'discord' && (
         <Notice tone="warning" icon title="The bot lacks permissions">
           Add {c.missing.join(', ')} to the app and install it again.
         </Notice>

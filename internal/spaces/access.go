@@ -138,14 +138,14 @@ func (s *Service) ChannelAccess(ctx context.Context, q querier, a Actor, foreign
 	if err != nil {
 		return out, err
 	}
-	takesPart := sp.Participation == ChannelParticipants || own.Read
-	if !takesPart {
+	open := sp.Participation == ChannelParticipants && !b.closed()
+	if !open && !own.Read {
 		return out, nil
 	}
 	out.Level = min(ParseLevel(sp.InquiryAccess), ParseLevel(b.InquiryAccess))
 	out.Read = out.Level >= BoardOnly
 	out.Own = !out.Read
-	out.Propose = b.AllowProposals && sp.AllowProposals && (sp.Participation == ChannelParticipants || own.Propose)
+	out.Propose = b.AllowProposals && sp.AllowProposals && (open || own.Propose)
 	return out, nil // never Review or Manage: approving needs the web application
 }
 

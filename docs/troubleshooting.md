@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Settings, Health shows the database, SpaceMan, Slack and Telegram. Each
+Settings, Health shows the database, SpaceMan, Slack, Telegram and Discord. Each
 settings page also says what is wrong with its own connection.
 
 ## SpaceMan
@@ -36,6 +36,18 @@ settings page also says what is wrong with its own connection.
 | The bot has a webhook | It belongs to another program. Make another bot. |
 | Another program uses the bot | Two servers must not share a token. |
 | A group stopped working | It became a supergroup. Connect the new one. |
+
+## Discord
+
+| What you see | What to do |
+| ------------ | ---------- |
+| No reaction to a mention | Is it connected under Settings, Discord? May the bot see the channel? Was SpaceMate off for longer than a few minutes? Then ask again. |
+| "You cannot use SpaceMate in this channel" | At first only members of the space may ask in a Discord channel. [Link your account](identity-linking.md), or open the channel under Settings, Channels. |
+| It says that part of the discussion is missing | Turn on the [Message Content Intent](discord.md#without-the-message-content-intent), and check the permission Read Message History. |
+| "I lack the permission …" | Give it to the bot's role in Discord, for the channel too. |
+| "the bot token is not valid" | It was replaced in Discord. Make a new one and enter it. |
+| "too many new connections" | It goes on by itself at the time shown. Look in the log for why the connection breaks so often. |
+| `/spacemate` is not offered | Restart the Discord app. Discord shows new commands after a while. |
 
 ## Saving
 

@@ -229,7 +229,7 @@ func (s *Service) quickTask(ctx context.Context, inv invocation, p place) reply 
 	// The files are a paragraph of their own: a backquote in a title would
 	// otherwise take their names out of code.
 	r := said("Proposed [%s](%s): %s. It waits for review.\n\n%s", t.Key, s.board.Link(t), t.Title, s.filesLine(ctx, t.ID))
-	r.left = s.notTaken(ctx, attached)
+	r.left = s.notTaken(ctx, inv.in.Platform, attached)
 	return r
 }
 
@@ -294,7 +294,7 @@ func (s *Service) fallback(ctx context.Context, p place, in Incoming, why string
 	switch in.Platform {
 	case Web:
 		b.WriteString(": propose a task with New task.")
-	case Slack:
+	case Slack, Discord:
 		b.WriteString(": try `/spacemate task`, `/spacemate status` or `/spacemate help`.")
 	default:
 		b.WriteString(": try /task, /status or /help.")

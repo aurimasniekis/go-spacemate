@@ -104,14 +104,15 @@ type channelState struct {
 	AllowForeign   bool   `json:"allow_foreign"`
 	InquiryAccess  string `json:"inquiry_access"`
 	Notify         bool   `json:"notify"`
+	MembersOnly    *bool  `json:"members_only"`
 }
 
 func channelStateOf(b Binding) channelState {
-	return channelState{b.ID, b.Platform, b.Installation, b.ChannelID, b.TopicID, b.Name, b.SpaceID, b.Enabled, b.ReplyTriggers, b.AllowProposals, b.AllowForeign, b.InquiryAccess, b.Notify}
+	return channelState{b.ID, b.Platform, b.Installation, b.ChannelID, b.TopicID, b.Name, b.SpaceID, b.Enabled, b.ReplyTriggers, b.AllowProposals, b.AllowForeign, b.InquiryAccess, b.Notify, b.MembersOnly}
 }
 
 func (c channelState) input() BindingInput {
-	return BindingInput{c.Platform, c.Installation, c.ChannelID, c.TopicID, c.Name, c.SpaceID, c.Enabled, c.ReplyTriggers, c.AllowProposals, c.AllowForeign, c.InquiryAccess, c.Notify}
+	return BindingInput{c.Platform, c.Installation, c.ChannelID, c.TopicID, c.Name, c.SpaceID, c.Enabled, c.ReplyTriggers, c.AllowProposals, c.AllowForeign, c.InquiryAccess, c.Notify, c.MembersOnly}
 }
 
 func text(doc string) *schema.Attribute {
@@ -251,7 +252,7 @@ func (s *Service) terralink(l *link.Link) error {
 	}
 	return terralink.CRUD[channelState]{What: "a channel", Read: identity.SpacesManage, Write: identity.SpacesManage, Log: s.log,
 		Schema: schema.Resource{
-			Docs: schema.Docs{Summary: "A Slack channel or Telegram group or topic, connected to a space.", Category: "Spaces",
+			Docs: schema.Docs{Summary: "A Slack or Discord channel, or a Telegram group or topic, connected to a space.", Category: "Spaces",
 				DescriptionMD: perms + " Slack always answers mentions only, in the thread, and mentions whoever asked: no attribute changes that.",
 				Examples: []schema.Example{{HCL: `resource "` + res("channel") + `" "orbit_chat" {
   platform       = "slack"
@@ -261,12 +262,14 @@ func (s *Service) terralink(l *link.Link) error {
   inquiry_access = "project_summary"
 }`}}},
 			Identity: schema.Identity{Attributes: []string{"id"}, ImportIDDescription: "the channel's ID here, chn_…"}, Lifecycle: schema.Lifecycle{Update: true, Import: true},
-			Attributes: map[string]*schema.Attribute{"id": id("The channel's ID here."), "platform": oneOf(fixed("slack or telegram."), "slack", "telegram"),
-				"installation": fixed("Slack workspace ID or Telegram bot ID."), "channel_id": fixed("Slack channel ID or Telegram chat ID."), "topic_id": optional("", "Telegram forum topic; empty: the whole group."),
+			Attributes: map[string]*schema.Attribute{"id": id("The channel's ID here."), "platform": oneOf(fixed("slack, telegram or discord."), "slack", "telegram", "discord"),
+				"installation": fixed("Slack workspace ID, Telegram bot ID or Discord application ID."), "channel_id": fixed("Slack channel ID, Telegram chat ID or Discord channel ID."), "topic_id": optional("", "Telegram forum topic; empty: the whole group."),
 				"name": optional("", "Name for people."), "space_id": optional("", "The space's ID; empty: not connected."), "enabled": optional(true, "Whether the bot answers there."),
-				"reply_triggers":  optional(false, "Telegram: a reply to the bot addresses it."),
+				"reply_triggers":  optional(false, "Telegram and Discord: a reply to the bot addresses it."),
 				"allow_proposals": optional(true, "Whether tasks may be proposed there."), "allow_foreign": optional(false, "Slack Connect: answer people of other organizations."),
-				"inquiry_access": oneOf(optional("board_only", "What everybody in the channel may read."), levels...), "notify": optional(true, "Tell the channel about its tasks.")}},
+				"inquiry_access": oneOf(optional("board_only", "What everybody in the channel may read."), levels...), "notify": optional(true, "Tell the channel about its tasks."),
+				"members_only": {Type: schema.TypeBool, Optional: true, Computed: true,
+					Description: "Only members of the space may ask there, also when the space is open to whoever is in a channel. Left out: true for a new Discord channel, false for another."}}},
 		Create: func(ctx context.Context, c channelState) (channelState, error) {
 			b, err := s.SaveBinding(ctx, "", c.input(), nil)
 			return channelStateOf(b), err

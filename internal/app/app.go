@@ -43,6 +43,7 @@ import (
 	"github.com/aurimasniekis/go-spacemate/internal/chat"
 	"github.com/aurimasniekis/go-spacemate/internal/claude"
 	"github.com/aurimasniekis/go-spacemate/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/discordbot"
 	"github.com/aurimasniekis/go-spacemate/internal/drain"
 	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
@@ -81,10 +82,12 @@ type App struct {
 	Board  *board.Service
 	// Files keeps the files of conversations and tasks.
 	Files *files.Service
-	// Chat is the conversation service behind the web chat, Slack and Telegram.
+	// Chat is the conversation service behind the web chat and the chat
+	// platforms.
 	Chat     *chat.Service
 	Slack    *slackbot.Bot
 	Telegram *telegrambot.Bot
+	Discord  *discordbot.Bot
 	Jobs     *scheduler.Scheduler
 	// Webhooks and Pulse are nil while their module is off.
 	Webhooks *publish.Webhooks
@@ -121,9 +124,9 @@ type Options struct {
 	OIDC []oidc.Option
 	// Runtime replaces Claude Code, for tests and the demo.
 	Runtime chat.Runtime
-	// SlackURL and TelegramURL replace the addresses of the platforms' APIs,
-	// for tests.
-	SlackURL, TelegramURL string
+	// SlackURL, TelegramURL and DiscordURL replace the addresses of the
+	// platforms' APIs, for tests.
+	SlackURL, TelegramURL, DiscordURL string
 	// Listener, when set, is what Run serves on instead of http.listen.
 	Listener net.Listener
 }
@@ -181,6 +184,7 @@ func (a *App) wire(ctx context.Context, o Options) error {
 	a.Chat = chat.New(a.Store, a.Spaces, a.Board, a.Files, o.Runtime, a.log, a.URL)
 	a.Slack = slackbot.New(a.Store, a.Chat, a.log, o.SlackURL)
 	a.Telegram = telegrambot.New(a.Store, a.Chat, a.Spaces, a.log, o.TelegramURL)
+	a.Discord = discordbot.New(a.Store, a.Chat, a.Spaces, a.log, o.DiscordURL)
 	a.modules, a.features = []modules.Module{a.core(), a.Spaces.Module(), a.Board.Module(), a.Files.Module(), a.Chat.Module(), a.platforms()}, map[string]bool{}
 	for _, m := range a.optional() {
 		if a.features[m.id] = m.on; m.on {

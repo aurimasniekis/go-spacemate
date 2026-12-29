@@ -11,7 +11,7 @@ browser ── HTTPS ──▶ one Go process ──▶ one SQLite file (WAL)
 deliveries    ──▶ SpaceMan, with the inbox token
 knowledge     ──▶ SpaceMan, with the reading token
 conversations ──▶ Claude Code, one process for each request
-Slack, Telegram ◀── connections that SpaceMate opens
+Slack, Telegram, Discord ◀── connections that SpaceMate opens
 ```
 
 ## Who owns what
@@ -35,7 +35,8 @@ repository.
 | `internal/chat` | conversations: whose turn it is, what the assistant reads, its tools |
 | `internal/files` | what a file is, what is removed from it, the limits, and when it goes |
 | `internal/claude` | runs Claude Code for one request |
-| `internal/slackbot`, `internal/telegrambot` | when a message is a request, and how an answer looks there |
+| `internal/slackbot`, `internal/telegrambot`, `internal/discordbot` | when a message is a request, and how an answer looks there |
+| `internal/discord` | a small client for Discord that knows nothing of SpaceMate |
 | `internal/spaceman` | the client of SpaceMan's API |
 
 `chat` knows no platform, and the platforms know no tasks. A `Scope` carries who
@@ -52,6 +53,9 @@ transaction, what is allowed.
 - **Requests are stored before they are acknowledged**, and answers before they
   are sent. An answer may be sent twice after a crash; a task cannot be made
   twice.
+- **The Discord client is our own.** The libraries count an event as received
+  before it is stored, so one that could not be stored would be lost. It started
+  here and can move to go-x.
 - **The assistant's limits are its tools**, not its instructions.
 
 - **A module is a value.** `modules.Module` holds the permissions, operations,

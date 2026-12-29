@@ -33,7 +33,7 @@ import (
 // Conversation is a thread or chat.
 type Conversation struct {
 	ID        string    `json:"id"`
-	Platform  string    `json:"platform" enum:"web,slack,telegram"`
+	Platform  string    `json:"platform" enum:"web,slack,telegram,discord"`
 	SpaceID   string    `json:"space_id"`
 	SpaceSlug string    `json:"space_slug"`
 	SpaceName string    `json:"space_name"`

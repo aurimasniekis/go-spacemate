@@ -286,11 +286,11 @@ func (s *Service) withFiles(ctx context.Context, inv invocation, h *History, beg
 	s.take(ctx, inv.in.Platform, mine, others)
 	mine, others = set()
 	// What an earlier answer named already is not named again.
-	return s.notTaken(ctx, append(mine, slices.DeleteFunc(others, func(f files.File) bool { return !waited[f.ID] })...))
+	return s.notTaken(ctx, inv.in.Platform, append(mine, slices.DeleteFunc(others, func(f files.File) bool { return !waited[f.ID] })...))
 }
 
 // notTaken says which files are not there, and why.
-func (s *Service) notTaken(ctx context.Context, list []files.File) string {
+func (s *Service) notTaken(ctx context.Context, platform string, list []files.File) string {
 	const most = 5
 	cfg, err := settings.Files.Get(ctx, s.st.Read())
 	if err != nil {
@@ -299,7 +299,7 @@ func (s *Service) notTaken(ctx context.Context, list []files.File) string {
 	out := []string{}
 	for _, f := range list {
 		if f.State == files.Refuse || f.State == files.Failed {
-			out = append(out, inert(f.Name)+" ("+why(f.Reason, cfg)+")")
+			out = append(out, inert(f.Name)+" ("+why(f.Reason, platform, cfg)+")")
 		}
 	}
 	if len(out) == 0 {
@@ -339,8 +339,8 @@ func (s *Service) filesLine(ctx context.Context, task string) string {
 	return "Files: " + strings.Join(names, ", ") + "."
 }
 
-// why is a reason in words.
-func why(reason string, cfg settings.FilesValues) string {
+// why is a reason in words, for people on a platform.
+func why(reason, platform string, cfg settings.FilesValues) string {
 	switch reason {
 	case files.ReasonTooLarge:
 		return fmt.Sprintf("larger than %d MB", cfg.FileMB)
@@ -355,9 +355,12 @@ func why(reason string, cfg settings.FilesValues) string {
 	case files.ReasonPlatform:
 		return "Telegram gives bots files of at most 20 MB"
 	case files.ReasonExternal:
-		return "it is not stored in Slack; send the file itself"
+		return "it is not stored in " + names[platform] + "; send the file itself"
 	case files.ReasonPermission:
-		return "SpaceMate may not open files in Slack; an administrator can add the permission files:read"
+		if platform == Slack {
+			return "SpaceMate may not open files in Slack; an administrator can add the permission files:read"
+		}
+		return "SpaceMate may not open files in " + names[platform]
 	case files.ReasonGone:
 		return "it is not there any more"
 	case files.ReasonSlow:

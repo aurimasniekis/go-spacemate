@@ -9,7 +9,7 @@ example.
 | -------- | --- |
 | `tl_spacemate_space` | a connected space |
 | `tl_spacemate_space_member` | who takes part, and as what |
-| `tl_spacemate_channel` | a Slack channel, Telegram group or topic |
+| `tl_spacemate_channel` | a Slack or Discord channel, Telegram group or topic |
 | `tl_spacemate_settings` | one section of the settings, with its secrets |
 | `tl_spacemate_webhook` | a receiver of events |
 

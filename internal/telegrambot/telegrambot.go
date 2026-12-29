@@ -309,11 +309,6 @@ func address(me bot.User, text string, entities []bot.MessageEntity) (command, r
 	return command, strings.TrimSpace(string(utf16.Decode(u))), mentioned
 }
 
-// History is what the service stored: Telegram offers none.
-func (b *Bot) History(context.Context, chat.Incoming) (chat.History, error) {
-	return chat.History{}, nil
-}
-
 // Working shows that the bot is typing until ctx ends.
 func (b *Bot) Working(ctx context.Context, in chat.Incoming) {
 	api, _, err := b.current()

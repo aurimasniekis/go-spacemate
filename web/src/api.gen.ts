@@ -510,7 +510,7 @@ export interface paths {
         };
         /**
          * List channels
-         * @description Slack channels and Telegram groups and topics; those without a space first.
+         * @description Slack and Discord channels, and Telegram groups and topics; those without a space first.
          *
          *     Requires `spaces:manage`.
          */
@@ -603,7 +603,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * How Slack and Telegram are doing
+         * How Slack, Telegram and Discord are doing
          * @description Requires `settings:read`.
          */
         get: operations["list-chat-connections"];
@@ -1151,6 +1151,34 @@ export interface paths {
          *     Requires `settings:manage`.
          */
         put: operations["update-settings-assistant"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/discord": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Discord settings
+         * @description Secrets (token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         *
+         *     Requires `settings:read`.
+         */
+        get: operations["get-settings-discord"];
+        /**
+         * Change the discord settings
+         * @description Secrets (token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         *
+         *     Requires `settings:manage`.
+         */
+        put: operations["update-settings-discord"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2838,7 +2866,7 @@ export interface components {
             /** @description The bot, and its workspace */
             name: string;
             /** @enum {string} */
-            platform: "slack" | "telegram";
+            platform: "slack" | "telegram" | "discord";
             /** Format: date-time */
             since: string;
             /** @enum {string} */
@@ -2851,7 +2879,7 @@ export interface components {
             /** @description The caller can continue it here */
             mine: boolean;
             /** @enum {string} */
-            platform: "web" | "slack" | "telegram";
+            platform: "web" | "slack" | "telegram" | "discord";
             private: boolean;
             space_id: string;
             space_name: string;
@@ -2928,7 +2956,7 @@ export interface components {
             /** @description The caller can continue it here */
             mine: boolean;
             /** @enum {string} */
-            platform: "web" | "slack" | "telegram";
+            platform: "web" | "slack" | "telegram" | "discord";
             private: boolean;
             requests: components["schemas"]["ChatRequest"][] | null;
             space_id: string;
@@ -3549,6 +3577,13 @@ export interface components {
             /** Format: int64 */
             timeout_seconds: number;
         };
+        SettingsDiscordValues: {
+            clear_token?: boolean;
+            enabled: boolean;
+            readonly has_token?: boolean;
+            /** @description Token of the bot, from the page Bot of Discord's developer portal; leave out to keep the stored one */
+            token?: string;
+        };
         SettingsFilesValues: {
             /**
              * Format: int64
@@ -3693,7 +3728,7 @@ export interface components {
             /** @description Slack Connect: answer people of other organizations too */
             allow_foreign: boolean;
             allow_proposals: boolean;
-            /** @description Slack channel ID (C…) or Telegram chat ID (-100…) */
+            /** @description Slack channel ID (C…), Telegram chat ID (-100…) or Discord channel ID */
             channel_id: string;
             /** Format: date-time */
             created_at: string;
@@ -3706,14 +3741,16 @@ export interface components {
              * @enum {string}
              */
             inquiry_access: "disabled" | "board_only" | "project_summary" | "documentation" | "technical_read_only";
-            /** @description Slack workspace ID (T…) or Telegram bot ID */
+            /** @description Slack workspace ID (T…), Telegram bot ID or Discord application ID */
             installation: string;
+            /** @description Only members of the space may ask here, also when the space is open to whoever is in a channel. Left out: as it is, and for a new channel true for Discord, where strangers can often join, and false otherwise */
+            members_only?: boolean;
             name?: string;
             /** @description Tell the channel about its tasks */
             notify: boolean;
             /** @enum {string} */
-            platform: "slack" | "telegram";
-            /** @description Telegram: a reply to the bot also counts as addressing it. Slack never does this. */
+            platform: "slack" | "telegram" | "discord";
+            /** @description Telegram and Discord: a reply to the bot also counts as addressing it. Slack never does this. */
             reply_triggers: boolean;
             /** @description Empty: known, but not connected */
             space_id?: string;
@@ -3728,7 +3765,7 @@ export interface components {
             /** @description Slack Connect: answer people of other organizations too */
             allow_foreign: boolean;
             allow_proposals: boolean;
-            /** @description Slack channel ID (C…) or Telegram chat ID (-100…) */
+            /** @description Slack channel ID (C…), Telegram chat ID (-100…) or Discord channel ID */
             channel_id: string;
             enabled: boolean;
             /**
@@ -3736,14 +3773,16 @@ export interface components {
              * @enum {string}
              */
             inquiry_access: "disabled" | "board_only" | "project_summary" | "documentation" | "technical_read_only";
-            /** @description Slack workspace ID (T…) or Telegram bot ID */
+            /** @description Slack workspace ID (T…), Telegram bot ID or Discord application ID */
             installation: string;
+            /** @description Only members of the space may ask here, also when the space is open to whoever is in a channel. Left out: as it is, and for a new channel true for Discord, where strangers can often join, and false otherwise */
+            members_only?: boolean;
             name?: string;
             /** @description Tell the channel about its tasks */
             notify: boolean;
             /** @enum {string} */
-            platform: "slack" | "telegram";
-            /** @description Telegram: a reply to the bot also counts as addressing it. Slack never does this. */
+            platform: "slack" | "telegram" | "discord";
+            /** @description Telegram and Discord: a reply to the bot also counts as addressing it. Slack never does this. */
             reply_triggers: boolean;
             /** @description Empty: known, but not connected */
             space_id?: string;
@@ -6103,6 +6142,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsAssistantValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-settings-discord": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsDiscordValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "update-settings-discord": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Entity tag of the resource version this update is based on */
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsDiscordValues"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsDiscordValues"];
                 };
             };
             /** @description Error */

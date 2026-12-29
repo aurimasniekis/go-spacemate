@@ -376,8 +376,8 @@ func (s *Service) history(ctx context.Context, inv invocation, pays string) Hist
 	if in.Alone {
 		return History{Messages: append(slices.Clone(in.Supplied), in.Message)}
 	}
-	if in.Platform == Slack {
-		h, err := s.platforms[Slack].History(ctx, in)
+	if r, ok := s.platforms[in.Platform].(Reader); ok {
+		h, err := r.History(ctx, in)
 		if in.Private {
 			h.Messages = s.sinceNew(ctx, inv.conversation, h.Messages)
 		}
@@ -392,8 +392,7 @@ func (s *Service) history(ctx context.Context, inv invocation, pays string) Hist
 		}
 		return h
 	}
-	// Telegram gives bots no history, and the web's is here: what was said to
-	// SpaceMate and what it answered.
+	// What was said to SpaceMate and what it answered is here.
 	rows, err := s.st.Read().QueryContext(ctx, `SELECT external_id, author_id, author_name, author_kind, content, reply_to, sent_at FROM conversation_messages WHERE conversation_id = ?1
 		AND seq > coalesce((SELECT max(seq) FROM conversation_messages WHERE conversation_id = ?1 AND kind = 'notice' AND external_id LIKE 'new:%'), 0)
 		AND seq <= (SELECT seq FROM conversation_messages WHERE conversation_id = ?1 AND external_id = ?2) AND kind <> 'notice' AND (?3 = 0 OR sent_at > ?3) ORDER BY seq`,

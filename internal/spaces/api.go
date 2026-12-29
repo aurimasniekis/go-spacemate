@@ -240,7 +240,7 @@ func (s *Service) operations(ops *httpapi.Operations) {
 			return httpapi.BodyOf(s.Status(ctx))
 		})
 
-	httpapi.Add(ops, huma.Operation{OperationID: "list-channels", Method: http.MethodGet, Path: "/channels", Summary: "List channels", Description: "Slack channels and Telegram groups and topics; those without a space first.", Tags: channels}, manage,
+	httpapi.Add(ops, huma.Operation{OperationID: "list-channels", Method: http.MethodGet, Path: "/channels", Summary: "List channels", Description: "Slack and Discord channels, and Telegram groups and topics; those without a space first.", Tags: channels}, manage,
 		func(ctx context.Context, in *struct {
 			Space string `query:"space" doc:"Only those of this space"`
 		}) (*httpapi.List[Binding], error) {

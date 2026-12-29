@@ -323,19 +323,27 @@ func (s *Service) Unlink(ctx context.Context, id, userID string) error {
 
 // BindingInput connects a channel to a space.
 type BindingInput struct {
-	Platform       string `json:"platform" enum:"slack,telegram"`
-	Installation   string `json:"installation" minLength:"1" maxLength:"64" doc:"Slack workspace ID (T…) or Telegram bot ID"`
-	ChannelID      string `json:"channel_id" minLength:"1" maxLength:"64" doc:"Slack channel ID (C…) or Telegram chat ID (-100…)"`
+	Platform       string `json:"platform" enum:"slack,telegram,discord"`
+	Installation   string `json:"installation" minLength:"1" maxLength:"64" doc:"Slack workspace ID (T…), Telegram bot ID or Discord application ID"`
+	ChannelID      string `json:"channel_id" minLength:"1" maxLength:"64" doc:"Slack channel ID (C…), Telegram chat ID (-100…) or Discord channel ID"`
 	TopicID        string `json:"topic_id" required:"false" maxLength:"32" doc:"Telegram forum topic; empty: the whole group"`
 	Name           string `json:"name" required:"false" maxLength:"200"`
 	SpaceID        string `json:"space_id" required:"false" doc:"Empty: known, but not connected"`
 	Enabled        bool   `json:"enabled"`
-	ReplyTriggers  bool   `json:"reply_triggers" doc:"Telegram: a reply to the bot also counts as addressing it. Slack never does this."`
+	ReplyTriggers  bool   `json:"reply_triggers" doc:"Telegram and Discord: a reply to the bot also counts as addressing it. Slack never does this."`
 	AllowProposals bool   `json:"allow_proposals"`
 	AllowForeign   bool   `json:"allow_foreign" doc:"Slack Connect: answer people of other organizations too"`
 	InquiryAccess  string `json:"inquiry_access" enum:"disabled,board_only,project_summary,documentation,technical_read_only" doc:"What everybody in the channel may read"`
 	Notify         bool   `json:"notify" doc:"Tell the channel about its tasks"`
+	// MembersOnly is nil when a caller does not say.
+	MembersOnly *bool `json:"members_only,omitempty" required:"false" doc:"Only members of the space may ask here, also when the space is open to whoever is in a channel. Left out: as it is, and for a new channel true for Discord, where strangers can often join, and false otherwise"`
 }
+
+// closed says whether only members of the space take part in the channel.
+func (in BindingInput) closed() bool { return in.MembersOnly == nil || *in.MembersOnly }
+
+// closedAtFirst is the same for a channel nobody decided about yet.
+func closedAtFirst(platform string) bool { return platform == "discord" }
 
 // Binding is a channel, group or topic.
 type Binding struct {
@@ -351,12 +359,13 @@ type Binding struct {
 func (b Binding) VersionOf() any { return b.Version }
 
 const bindingColumns = `id, platform, installation, channel_id, topic_id, name, coalesce(space_id, ''), enabled, reply_triggers, allow_proposals, allow_foreign,
-	inquiry_access, notify, created_at, updated_at, version`
+	inquiry_access, notify, members_only, created_at, updated_at, version`
 
 func scanBinding(row func(...any) error) (b Binding, err error) {
 	var created, updated int64
+	b.MembersOnly = new(bool)
 	err = row(&b.ID, &b.Platform, &b.Installation, &b.ChannelID, &b.TopicID, &b.Name, &b.SpaceID, &b.Enabled, &b.ReplyTriggers, &b.AllowProposals, &b.AllowForeign,
-		&b.InquiryAccess, &b.Notify, &created, &updated, &b.Version)
+		&b.InquiryAccess, &b.Notify, b.MembersOnly, &created, &updated, &b.Version)
 	b.CreatedAt, b.UpdatedAt = sqlitedb.FromMillis(created), sqlitedb.FromMillis(updated)
 	b.SetETag(humakit.ETag(b.Version))
 	return b, err
@@ -396,9 +405,9 @@ func (s *Service) Discovered(ctx context.Context, tx *sqlitedb.Tx, platform, ins
 	if err != nil {
 		return err
 	}
-	ok, err := store.Changed(ctx, tx, `INSERT INTO chat_bindings (id, platform, installation, channel_id, topic_id, name, created_by, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, 'discovery', ?, ?) ON CONFLICT (platform, installation, channel_id, topic_id) DO UPDATE SET name = excluded.name
-		WHERE name <> excluded.name AND excluded.name <> ''`, id, platform, installation, channel, topic, name, tx.NowMillis(), tx.NowMillis())
+	ok, err := store.Changed(ctx, tx, `INSERT INTO chat_bindings (id, platform, installation, channel_id, topic_id, name, members_only, created_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 'discovery', ?, ?) ON CONFLICT (platform, installation, channel_id, topic_id) DO UPDATE SET name = excluded.name
+		WHERE name <> excluded.name AND excluded.name <> ''`, id, platform, installation, channel, topic, name, closedAtFirst(platform), tx.NowMillis(), tx.NowMillis())
 	if err != nil || !ok {
 		return err
 	}
@@ -408,11 +417,11 @@ func (s *Service) Discovered(ctx context.Context, tx *sqlitedb.Tx, platform, ins
 func (in *BindingInput) validate() error {
 	var v apperr.Validation
 	in.Name = strings.TrimSpace(in.Name)
-	v.Check(in.Platform == "slack" || in.Platform == "telegram", "platform", "must be slack or telegram")
+	v.Check(slices.Contains([]string{"slack", "telegram", "discord"}, in.Platform), "platform", "must be slack, telegram or discord")
 	v.Check(in.Installation != "", "installation", "must not be empty")
 	v.Check(in.ChannelID != "", "channel_id", "must not be empty")
 	v.Check(in.Platform != "slack" || !in.ReplyTriggers, "reply_triggers", "in Slack only a mention addresses the bot")
-	v.Check(in.Platform != "slack" || in.TopicID == "", "topic_id", "Slack has no topics")
+	v.Check(in.Platform == "telegram" || in.TopicID == "", "topic_id", "only Telegram has topics")
 	v.Check(validLevel(in.InquiryAccess), "inquiry_access", "is unknown")
 	return v.Err()
 }
@@ -425,6 +434,7 @@ func (s *Service) SaveBinding(ctx context.Context, id string, in BindingInput, c
 	}
 	err = s.st.Tx(ctx, "channel.save", func(tx *sqlitedb.Tx) error {
 		action, space := "update", sql.NullString{String: in.SpaceID, Valid: in.SpaceID != ""}
+		closed := closedAtFirst(in.Platform)
 		if space.Valid {
 			if _, err := s.get(ctx, tx, in.SpaceID); err != nil {
 				return err
@@ -447,6 +457,7 @@ func (s *Service) SaveBinding(ctx context.Context, id string, in BindingInput, c
 					return err
 				}
 			}
+			closed = cur.closed()
 			_, err = tx.ExecContext(ctx, `UPDATE chat_bindings SET platform = ?, installation = ?, channel_id = ?, topic_id = ?, version = version + 1 WHERE id = ?`,
 				in.Platform, in.Installation, in.ChannelID, in.TopicID, id)
 		}
@@ -456,16 +467,19 @@ func (s *Service) SaveBinding(ctx context.Context, id string, in BindingInput, c
 		if err != nil {
 			return err
 		}
+		if in.MembersOnly != nil {
+			closed = *in.MembersOnly
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE chat_bindings SET name = ?, space_id = ?, enabled = ?, reply_triggers = ?, allow_proposals = ?, allow_foreign = ?,
-			inquiry_access = ?, notify = ?, updated_at = ? WHERE id = ?`, in.Name, space, in.Enabled, in.ReplyTriggers, in.AllowProposals, in.AllowForeign,
-			in.InquiryAccess, in.Notify, tx.NowMillis(), id); err != nil {
+			inquiry_access = ?, notify = ?, members_only = ?, updated_at = ? WHERE id = ?`, in.Name, space, in.Enabled, in.ReplyTriggers, in.AllowProposals, in.AllowForeign,
+			in.InquiryAccess, in.Notify, closed, tx.NowMillis(), id); err != nil {
 			return err
 		}
 		if b, err = s.Binding(ctx, tx, id); err != nil {
 			return err
 		}
 		return s.st.Record(ctx, tx, store.Change{Kind: "channel", Action: action, ID: b.ID, Name: b.Name, Version: b.Version,
-			Details: map[string]any{"platform": b.Platform, "channel_id": b.ChannelID, "topic_id": b.TopicID, "space_id": b.SpaceID, "inquiry_access": b.InquiryAccess, "enabled": b.Enabled}})
+			Details: map[string]any{"platform": b.Platform, "channel_id": b.ChannelID, "topic_id": b.TopicID, "space_id": b.SpaceID, "inquiry_access": b.InquiryAccess, "enabled": b.Enabled, "members_only": b.closed()}})
 	})
 	return b, err
 }

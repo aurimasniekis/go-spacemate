@@ -17,9 +17,16 @@ export const Route = createFileRoute('/_app/settings/channels')({ component: Cha
 
 const blank: ChannelInput = { platform: 'slack', installation: '', channel_id: '', topic_id: '', name: '', space_id: '', enabled: true, allow_proposals: true, allow_foreign: false, reply_triggers: false, notify: true, inquiry_access: 'board_only' }
 
+/** What the platforms call the IDs of a channel. */
+const ids: Record<ChannelInput['platform'], { installation: string; channel: string; examples: [installation: string, channel: string] }> = {
+  slack: { installation: 'Workspace ID', channel: 'Channel ID', examples: ['T…', 'C…'] },
+  telegram: { installation: 'Bot ID', channel: 'Chat ID', examples: ['123456', '-100…'] },
+  discord: { installation: 'Application ID', channel: 'Channel ID', examples: ['1234567890…', '1234567890…'] },
+}
+
 const inputOf = (c: Channel): ChannelInput => ({
   platform: c.platform, installation: c.installation, channel_id: c.channel_id, topic_id: c.topic_id, name: c.name, space_id: c.space_id, enabled: c.enabled, allow_proposals: c.allow_proposals, allow_foreign: c.allow_foreign,
-  reply_triggers: c.reply_triggers, notify: c.notify, inquiry_access: c.inquiry_access,
+  reply_triggers: c.reply_triggers, members_only: c.members_only, notify: c.notify, inquiry_access: c.inquiry_access,
 })
 
 function Channels() {
@@ -82,7 +89,9 @@ function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose: () =>
     success: 'The channel was saved.', invalidate: [['channels']], silentErrors: true,
   })
   const remove = useSenderMutation({ mutationFn: () => api.delete('/channels/{id}', { path: { id: channel!.id } }), success: 'The channel was removed.', invalidate: [['channels']] })
-  const slack = v.platform === 'slack'
+  const { slack, telegram, discord } = { slack: v.platform === 'slack', telegram: v.platform === 'telegram', discord: v.platform === 'discord' }
+  const label = ids[v.platform]
+  const choose = (platform: ChannelInput['platform']) => set({ platform, installation: '', topic_id: '', allow_foreign: false, reply_triggers: false, members_only: platform === 'discord' })
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Content
@@ -120,21 +129,22 @@ function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose: () =>
             <>
               <Field label="Platform">
                 {(p) => (
-                  <NativeSelect {...p} value={v.platform} onChange={(e) => set({ platform: e.target.value as ChannelInput['platform'], installation: '' })}>
+                  <NativeSelect {...p} value={v.platform} onChange={(e) => choose(e.target.value as ChannelInput['platform'])}>
                     <option value="slack">Slack</option>
                     <option value="telegram">Telegram</option>
+                    <option value="discord">Discord</option>
                   </NativeSelect>
                 )}
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={slack ? 'Workspace ID' : 'Bot ID'} required>
-                  {(p) => <Input {...p} className="font-mono" value={installation} placeholder={slack ? 'T…' : '123456'} onChange={(e) => set({ installation: e.target.value.trim() })} />}
+                <Field label={label.installation} required>
+                  {(p) => <Input {...p} className="font-mono" value={installation} placeholder={label.examples[0]} onChange={(e) => set({ installation: e.target.value.trim() })} />}
                 </Field>
-                <Field label={slack ? 'Channel ID' : 'Chat ID'} required>
-                  {(p) => <Input {...p} className="font-mono" value={v.channel_id} placeholder={slack ? 'C…' : '-100…'} onChange={(e) => set({ channel_id: e.target.value.trim() })} />}
+                <Field label={label.channel} required>
+                  {(p) => <Input {...p} className="font-mono" value={v.channel_id} placeholder={label.examples[1]} onChange={(e) => set({ channel_id: e.target.value.trim() })} />}
                 </Field>
               </div>
-              {!slack && (
+              {telegram && (
                 <Field label="Topic" hint="Empty: the whole group">
                   {(p) => <Input {...p} className="font-mono" value={v.topic_id} onChange={(e) => set({ topic_id: e.target.value.trim() })} />}
                 </Field>
@@ -169,6 +179,14 @@ function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose: () =>
           <SwitchRow label="On" checked={v.enabled} onCheckedChange={(enabled) => set({ enabled })} />
           <SwitchRow label="Accept proposals" checked={v.allow_proposals} onCheckedChange={(allow_proposals) => set({ allow_proposals })} />
           <SwitchRow label="Tell the channel about its tasks" checked={v.notify} onCheckedChange={(notify) => set({ notify })} />
+          {(discord || v.members_only) && (
+            <SwitchRow
+              label="Only members of the space may ask"
+              description="Off: whoever is in the channel may ask, if the space allows that. Each question to the assistant costs money."
+              checked={!!v.members_only}
+              onCheckedChange={(members_only) => set({ members_only })}
+            />
+          )}
           {slack ? (
             <SwitchRow label="Answer people of other organizations" description="In channels shared over Slack Connect" checked={v.allow_foreign} onCheckedChange={(allow_foreign) => set({ allow_foreign })} />
           ) : (

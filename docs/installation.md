@@ -50,14 +50,16 @@ For now the proxy must also not compress answers of `/api`. Compression weakens
 the `ETag` header, and then saving a change is refused as if somebody else had
 been faster.
 
-Slack and Telegram need no public address: SpaceMate opens those connections.
+Slack, Telegram and Discord need no public address: SpaceMate opens those
+connections. For Discord the server must reach `discord.com`, `*.discord.gg` and
+`cdn.discordapp.com` over HTTPS.
 
 ## Then
 
 1. [Connect SpaceMan](spaceman-integration.md) under Settings, SpaceMan.
 2. [Connect a space](spaces.md) under Settings, Spaces, and add its members.
-3. Add the [assistant](claude-headless.md), [Slack](slack.md) or
-   [Telegram](telegram.md) when you want them.
+3. Add the [assistant](claude-headless.md), [Slack](slack.md),
+   [Telegram](telegram.md) or [Discord](discord.md) when you want them.
 
 ## Upgrade
 

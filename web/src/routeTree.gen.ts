@@ -26,6 +26,7 @@ import { Route as AppSettingsAuditRouteImport } from './routes/_app.settings.aud
 import { Route as AppSettingsChannelsRouteImport } from './routes/_app.settings.channels'
 import { Route as AppSettingsChatAccountsRouteImport } from './routes/_app.settings.chat-accounts'
 import { Route as AppSettingsClientsRouteImport } from './routes/_app.settings.clients'
+import { Route as AppSettingsDiscordRouteImport } from './routes/_app.settings.discord'
 import { Route as AppSettingsFilesRouteImport } from './routes/_app.settings.files'
 import { Route as AppSettingsGeneralRouteImport } from './routes/_app.settings.general'
 import { Route as AppSettingsHealthRouteImport } from './routes/_app.settings.health'
@@ -131,6 +132,11 @@ const AppSettingsChatAccountsRoute = AppSettingsChatAccountsRouteImport.update({
 const AppSettingsClientsRoute = AppSettingsClientsRouteImport.update({
   id: '/clients',
   path: '/clients',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsDiscordRoute = AppSettingsDiscordRouteImport.update({
+  id: '/discord',
+  path: '/discord',
   getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsFilesRoute = AppSettingsFilesRouteImport.update({
@@ -260,6 +266,7 @@ export interface FileRoutesByFullPath {
   '/settings/channels': typeof AppSettingsChannelsRoute
   '/settings/chat-accounts': typeof AppSettingsChatAccountsRoute
   '/settings/clients': typeof AppSettingsClientsRoute
+  '/settings/discord': typeof AppSettingsDiscordRoute
   '/settings/files': typeof AppSettingsFilesRoute
   '/settings/general': typeof AppSettingsGeneralRoute
   '/settings/health': typeof AppSettingsHealthRoute
@@ -300,6 +307,7 @@ export interface FileRoutesByTo {
   '/settings/channels': typeof AppSettingsChannelsRoute
   '/settings/chat-accounts': typeof AppSettingsChatAccountsRoute
   '/settings/clients': typeof AppSettingsClientsRoute
+  '/settings/discord': typeof AppSettingsDiscordRoute
   '/settings/files': typeof AppSettingsFilesRoute
   '/settings/general': typeof AppSettingsGeneralRoute
   '/settings/health': typeof AppSettingsHealthRoute
@@ -342,6 +350,7 @@ export interface FileRoutesById {
   '/_app/settings/channels': typeof AppSettingsChannelsRoute
   '/_app/settings/chat-accounts': typeof AppSettingsChatAccountsRoute
   '/_app/settings/clients': typeof AppSettingsClientsRoute
+  '/_app/settings/discord': typeof AppSettingsDiscordRoute
   '/_app/settings/files': typeof AppSettingsFilesRoute
   '/_app/settings/general': typeof AppSettingsGeneralRoute
   '/_app/settings/health': typeof AppSettingsHealthRoute
@@ -384,6 +393,7 @@ export interface FileRouteTypes {
     | '/settings/channels'
     | '/settings/chat-accounts'
     | '/settings/clients'
+    | '/settings/discord'
     | '/settings/files'
     | '/settings/general'
     | '/settings/health'
@@ -424,6 +434,7 @@ export interface FileRouteTypes {
     | '/settings/channels'
     | '/settings/chat-accounts'
     | '/settings/clients'
+    | '/settings/discord'
     | '/settings/files'
     | '/settings/general'
     | '/settings/health'
@@ -465,6 +476,7 @@ export interface FileRouteTypes {
     | '/_app/settings/channels'
     | '/_app/settings/chat-accounts'
     | '/_app/settings/clients'
+    | '/_app/settings/discord'
     | '/_app/settings/files'
     | '/_app/settings/general'
     | '/_app/settings/health'
@@ -615,6 +627,13 @@ declare module '@tanstack/react-router' {
       path: '/clients'
       fullPath: '/settings/clients'
       preLoaderRoute: typeof AppSettingsClientsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/discord': {
+      id: '/_app/settings/discord'
+      path: '/discord'
+      fullPath: '/settings/discord'
+      preLoaderRoute: typeof AppSettingsDiscordRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/files': {
@@ -783,6 +802,7 @@ interface AppSettingsRouteChildren {
   AppSettingsChannelsRoute: typeof AppSettingsChannelsRoute
   AppSettingsChatAccountsRoute: typeof AppSettingsChatAccountsRoute
   AppSettingsClientsRoute: typeof AppSettingsClientsRoute
+  AppSettingsDiscordRoute: typeof AppSettingsDiscordRoute
   AppSettingsFilesRoute: typeof AppSettingsFilesRoute
   AppSettingsGeneralRoute: typeof AppSettingsGeneralRoute
   AppSettingsHealthRoute: typeof AppSettingsHealthRoute
@@ -813,6 +833,7 @@ const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsChannelsRoute: AppSettingsChannelsRoute,
   AppSettingsChatAccountsRoute: AppSettingsChatAccountsRoute,
   AppSettingsClientsRoute: AppSettingsClientsRoute,
+  AppSettingsDiscordRoute: AppSettingsDiscordRoute,
   AppSettingsFilesRoute: AppSettingsFilesRoute,
   AppSettingsGeneralRoute: AppSettingsGeneralRoute,
   AppSettingsHealthRoute: AppSettingsHealthRoute,

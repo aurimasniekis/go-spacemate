@@ -17,6 +17,6 @@ Nobody is told about what they did themselves. For each space you choose
 which of the usual ones are sent, and each channel can be silent.
 
 A notification is stored together with what it is about, and sent from there. If
-Slack or Telegram is down, it is tried again for a day.
+Slack, Telegram or Discord is down, it is tried again for a day.
 
 For other systems, see [Pulse and webhooks](pulse.md).
