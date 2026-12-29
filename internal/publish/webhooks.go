@@ -24,9 +24,11 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-x/apperr"
+	"github.com/aurimasniekis/go-x/audit"
 	"github.com/aurimasniekis/go-x/netpolicy"
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
+	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/aurimasniekis/go-spacemate/internal/config"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
@@ -53,9 +55,24 @@ type Webhook struct {
 	MaxAttempts    int       `json:"max_attempts"`
 	LastStatus     string    `json:"last_status" enum:",ok,failing" doc:"How the latest delivery ended; empty: none yet"`
 	LastDeliveryAt time.Time `json:"last_delivery_at,omitzero"`
+	CreatedBy      *Creator  `json:"created_by"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 	Version        int64     `json:"version"`
+}
+
+// Creator is the account that added a webhook. It may be disabled or deleted
+// since; the webhook goes on either way.
+type Creator struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Schema says that it may be null, which huma does not for a struct by itself.
+func (Creator) Schema(huma.Registry) *huma.Schema {
+	text := &huma.Schema{Type: huma.TypeString}
+	return &huma.Schema{Type: huma.TypeObject, Nullable: true, Description: "Who added it; null: unknown",
+		Properties: map[string]*huma.Schema{"id": text, "name": text}, Required: []string{"id", "name"}, AdditionalProperties: false}
 }
 
 // VersionOf is the ETag source: a delivery does not change what an edit is
@@ -116,15 +133,20 @@ func (w *Webhooks) Wake() {
 }
 
 const webhookCols = `id, name, url, enabled, event_types, secret_hint, timeout_seconds, max_attempts, last_status,
-	last_delivery_at, created_at, updated_at, version`
+	last_delivery_at, created_at, updated_at, version, created_by_id,
+	coalesce((SELECT coalesce(nullif(display_name, ''), username) FROM users WHERE users.id = webhooks.created_by_id), created_by_name)`
 
 func scanWebhook(scan func(...any) error) (Webhook, error) {
 	var h Webhook
 	var types string
+	var by Creator
 	var last, created, updated int64
 	if err := scan(&h.ID, &h.Name, &h.URL, &h.Enabled, &types, &h.SecretHint, &h.TimeoutSeconds, &h.MaxAttempts, &h.LastStatus,
-		&last, &created, &updated, &h.Version); err != nil {
+		&last, &created, &updated, &h.Version, &by.ID, &by.Name); err != nil {
 		return h, err
+	}
+	if by.ID != "" {
+		h.CreatedBy = &by
 	}
 	if last > 0 {
 		h.LastDeliveryAt = sqlitedb.FromMillis(last)
@@ -250,10 +272,16 @@ func (w *Webhooks) Create(ctx context.Context, in WebhookInput) (h Webhook, secr
 	if err != nil {
 		return h, "", err
 	}
+	// Only a person can be named: what the server adds by itself has no creator.
+	var by audit.Actor
+	if a, ok := audit.ActorFrom(ctx); ok && a.Kind == audit.KindUser {
+		by = a
+	}
 	err = w.st.Tx(ctx, "webhook.create", func(tx *sqlitedb.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO webhooks (id, name, url, enabled, event_types, secret, secret_hint, timeout_seconds,
-			max_attempts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, in.Name, in.URL, in.Enabled, string(types), sealed, hint(secret), in.TimeoutSeconds, in.MaxAttempts, tx.NowMillis(), tx.NowMillis()); err != nil {
+			max_attempts, created_at, updated_at, created_by_id, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, in.Name, in.URL, in.Enabled, string(types), sealed, hint(secret), in.TimeoutSeconds, in.MaxAttempts, tx.NowMillis(), tx.NowMillis(),
+			by.ID, by.Name); err != nil {
 			return taken(err, in.Name)
 		}
 		if h, err = getWebhook(ctx, tx, id); err != nil {

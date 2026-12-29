@@ -3238,6 +3238,11 @@ export interface components {
         HttpapiWebhookWithSecret: {
             /** Format: date-time */
             created_at: string;
+            /** @description Who added it; null: unknown */
+            created_by: {
+                id: string;
+                name: string;
+            } | null;
             enabled: boolean;
             /** @description Event names or patterns such as user.*; empty: all */
             event_types: string[] | null;
@@ -3433,6 +3438,11 @@ export interface components {
         PublishWebhook: {
             /** Format: date-time */
             created_at: string;
+            /** @description Who added it; null: unknown */
+            created_by: {
+                id: string;
+                name: string;
+            } | null;
             enabled: boolean;
             /** @description Event names or patterns such as user.*; empty: all */
             event_types: string[] | null;
