@@ -38,9 +38,9 @@ stores it with the conversation, as in Slack.
 ## Who may ask
 
 Strangers can often join a Discord server, and each question costs money. So in a
-newly connected Discord channel **only members of the space** may ask. A manager
-can open the channel to everybody there: turn off **Only members of the space may
-ask** under Settings, Channels. This only has an effect if the space takes part
+newly connected Discord channel **only members of the space** may ask. An
+administrator can open the channel to everybody there: turn off **Only members of
+the space may ask** under Settings, Channels. This only has an effect if the space takes part
 with [whoever is in the channel](channel-bindings.md#who-may-use-it).
 
 The limits for each person and each space under Settings, Assistant hold in any
@@ -64,8 +64,10 @@ and cannot mention everybody.
 The bot then still hears mentions, direct messages and commands, and answers
 them. But in a thread it does not see what others wrote. The assistant is told
 so, and proposes no task from a discussion it cannot read. Settings, Discord says
-that the switch is off. After turning it on, turn the connection off and on
-again.
+that the switch is off. After turning the switch on or off in Discord, turn the
+connection off and on under Settings, Discord. If somebody turns the switch off
+while the bot is connected, the connection stops at its next new sign-in and
+stays stopped until you do that.
 
 ## Use it
 
@@ -85,7 +87,12 @@ again.
   channel.
 - An edited message is no new request.
 - An answer starts with a mention of whoever asked and notifies nobody else.
-- A long answer comes in up to 8 messages.
+- A long answer comes in up to 8 messages. If sending fails half way, SpaceMate
+  sends it again. Discord drops the messages it got in the last few minutes; after
+  a longer failure the first ones can appear twice.
+- The bot asks Discord nothing about the text of a message. A channel that is
+  mentioned reads "#channel", unless the bot already knows it and it is the channel
+  of the request or one connected to the same space.
 - If the answer to a command takes longer than about 15 minutes, it comes as a
   direct message.
 - If the bot may not start a thread, it does not answer openly in the channel. It
@@ -112,6 +119,11 @@ in between; nobody hears of it unless it takes longer than a minute.
 A short restart of SpaceMate loses nothing either. Discord keeps messages for it
 for a few minutes. **What is written while SpaceMate is off for longer gets no
 answer.** Ask again then.
+
+To answer, SpaceMate has to hear from Discord which channel a message is in.
+While Discord fails to say that, later messages wait, and after a minute Settings,
+Discord says so. If it keeps failing for 5 minutes although Discord answers
+otherwise, SpaceMate drops that one message and logs it, without its text.
 
 Discord resets the token of a bot that signs in more than 1,000 times in 24 hours.
 SpaceMate stops before that and says when it goes on.

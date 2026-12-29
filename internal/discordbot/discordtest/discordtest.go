@@ -183,6 +183,9 @@ func (s *Server) Hold() (release func()) {
 	return sync.OnceFunc(func() { close(c) })
 }
 
+// Name is that of a channel or thread; empty: there is none.
+func (s *Server) Name(id string) string { defer s.lock()(); return s.channels[id].Name }
+
 // Sent returns what the bot posted.
 func (s *Server) Sent() []Sent { defer s.lock()(); return slices.Clone(s.sent) }
 

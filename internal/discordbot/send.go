@@ -61,8 +61,14 @@ func (b *Bot) Send(ctx context.Context, to chat.Destination, markdown string) (s
 	parts[0] = mention(to.MentionID, parts[0])
 	id, err := c.post(ctx, to, to.ThreadID, parts)
 	if id == "" && discord.Is(err, discord.UnknownChannel) { // there is no thread yet, or not any more
-		if err := c.api.StartThread(ctx, to.ChannelID, to.ThreadID, cmp.Or(to.Title, untitled)); err != nil && !discord.Is(err, discord.ThreadExists) {
-			return "", c.explain(ctx, to, failure(err), "Create Public Threads")
+		name := cmp.Or(to.Title, untitled)
+		refused := c.api.StartThread(ctx, to.ChannelID, to.ThreadID, name)
+		// The name is made of what somebody wrote, and Discord may not take it.
+		if name != untitled && discord.Status(refused) == http.StatusBadRequest && !discord.Is(refused, discord.ThreadExists) {
+			refused = c.api.StartThread(ctx, to.ChannelID, to.ThreadID, untitled)
+		}
+		if refused != nil && !discord.Is(refused, discord.ThreadExists) {
+			return "", c.explain(ctx, to, failure(refused), "Create Public Threads")
 		}
 		id, err = c.post(ctx, to, to.ThreadID, parts)
 	}

@@ -70,7 +70,7 @@ First version.
 - Discord: a bot that answers mentions in threads, direct messages, `/spacemate`
   and "Create a task" on a message, on several servers at once, with files. It
   needs no public address. In a new Discord channel only members of the space may
-  ask until a manager opens it
+  ask until an administrator opens it
 - A channel can be limited to the members of its space, also when the space is
   open to whoever is in a channel
 - Files that are not taken are named under the answer with the reason

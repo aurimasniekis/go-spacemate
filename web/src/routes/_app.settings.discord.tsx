@@ -29,9 +29,9 @@ function DiscordPage() {
       <SettingsSection title="Set up the bot">
         <ol className="list-decimal space-y-1 pl-5 text-secondary">
           <li>
-            Create an application at <ExternalLink href="https://discord.com/developers/applications">discord.com/developers</ExternalLink>. Under Bot, turn Public Bot off and Message Content Intent on.
+            Create an application at <ExternalLink href="https://discord.com/developers/applications">discord.com/developers</ExternalLink>. Under Installation, set the install link to none. Under Bot, turn Public Bot off and Message Content Intent on.
           </li>
-          <li>Make a token there, enter it above and turn the connection on.</li>
+          <li>Make a token there, enter it above and turn the connection on. After changing the Message Content Intent in Discord, turn the connection off and on.</li>
           <li>
             {application ? (
               <>
@@ -46,7 +46,7 @@ function DiscordPage() {
             Mention the bot in a channel, or use <Code>/spacemate</Code> there. The channel then appears under Channels.
           </li>
         </ol>
-        <Text className="mt-3 text-secondary">In a new channel only members of the space may ask, because strangers can often join a Discord server. You can open each channel to everybody there.</Text>
+        <Text className="mt-3 text-secondary">In a new channel only members of the space may ask, because strangers can often join a Discord server. An administrator can open a channel to everybody there.</Text>
         <Text className="mt-3">
           <NavLink to="/settings/channels" className="text-accent-fg underline">
             Choose the space of each channel

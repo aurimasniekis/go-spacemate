@@ -244,7 +244,7 @@ func TestThread(t *testing.T) {
 		t.Errorf("answered %+v", p)
 	}
 	got, request := discussion(w.brain.Last().Prompt)
-	for _, want := range []string{"phones only", "The panel is cut off, see #lab and ask", `"author":"Max"`, "remark 0.", "remark 229."} {
+	for _, want := range []string{"phones only", "The panel is cut off, see #channel and ask", `"author":"Max"`, "remark 0.", "remark 229."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("without %q", want)
 		}
