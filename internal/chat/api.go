@@ -3,7 +3,9 @@ package chat
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -152,23 +154,51 @@ func (s *Service) list(ctx context.Context, space string) ([]Conversation, error
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.st.Read().QueryContext(ctx, `SELECT `+conversationColumns+` WHERE (?1 = '' OR c.space_id = ?1 OR s.slug = ?1) AND (c.private = 0 OR c.user_id = ?2 OR c.identity_id IN
-		(SELECT id FROM external_identities WHERE user_id = ?2)) ORDER BY c.updated_at DESC LIMIT 300`, space, a.UserID)
-	all, err := store.Collect(rows, err, func(r *sql.Rows) (Conversation, error) { return scanConversation(r.Scan) })
+	visible, err := s.spaces.For(ctx, a)
 	if err != nil {
 		return nil, err
 	}
+	reviewed := []string{}
+	for _, v := range visible {
+		if v.Access.Review || v.Access.Manage {
+			reviewed = append(reviewed, v.ID)
+		}
+	}
+	list, err := json.Marshal(reviewed)
+	if err != nil {
+		return nil, err
+	}
+	// The query leaves out most of what the person may not see, and see decides.
+	// So it goes on until there are enough, or no more.
+	const enough = 100
 	out := []Conversation{}
-	for _, c := range all {
-		ok, err := s.see(ctx, a, &c)
+	at, before := int64(math.MaxInt64), ""
+	for {
+		rows, err := s.st.Read().QueryContext(ctx, `SELECT `+conversationColumns+` WHERE (?1 = '' OR c.space_id = ?1 OR s.slug = ?1) AND (c.updated_at, c.id) < (?3, ?4) AND CASE WHEN c.private = 1
+			THEN c.user_id = ?2 OR c.identity_id IN (SELECT id FROM external_identities WHERE user_id = ?2)
+			ELSE c.space_id IN (SELECT value FROM json_each(?5)) OR EXISTS (SELECT 1 FROM external_identities e JOIN conversation_messages m ON m.conversation_id = c.id AND m.author_id = e.external_id
+				WHERE e.user_id = ?2 AND e.platform = c.platform AND e.installation = c.installation) END ORDER BY c.updated_at DESC, c.id DESC LIMIT ?6`, space, a.UserID, at, before, string(list), enough)
+		page, err := store.Collect(rows, err, func(r *sql.Rows) (Conversation, error) { return scanConversation(r.Scan) })
 		if err != nil {
 			return nil, err
 		}
-		if ok && len(out) < 100 {
-			out = append(out, c)
+		for _, c := range page {
+			ok, err := s.see(ctx, a, &c)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				out = append(out, c)
+			}
+			if len(out) == enough {
+				return out, nil
+			}
+			at, before = c.UpdatedAt.UnixMilli(), c.ID
+		}
+		if len(page) < enough {
+			return out, nil
 		}
 	}
-	return out, nil
 }
 
 func (s *Service) thread(ctx context.Context, c Conversation, admin bool) (t Thread, err error) {
