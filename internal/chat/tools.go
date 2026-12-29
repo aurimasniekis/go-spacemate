@@ -76,7 +76,7 @@ func (x *session) madeText(ctx context.Context) string {
 	defer x.mu.Unlock()
 	out := []string{}
 	for _, t := range append(slices.Clone(x.earlier), x.made...) {
-		out = append(out, fmt.Sprintf("I proposed [%s](%s): %s\n%s", t.Key, x.s.board.Link(t), t.Title, x.s.filesLine(ctx, t.ID)))
+		out = append(out, fmt.Sprintf("I proposed [%s](%s): %s\n\n%s", t.Key, x.s.board.Link(t), t.Title, x.s.filesLine(ctx, t.ID)))
 	}
 	return strings.Join(out, "\n")
 }
