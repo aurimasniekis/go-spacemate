@@ -33,6 +33,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags 
 FROM node:24-bookworm-slim AS claude
 ARG CLAUDE_CODE_VERSION=2.1.358
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force
+# The base has no certificate authorities: Node brings its own, the server
+# cannot reach any HTTPS address without these.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/spacemate /usr/local/bin/spacemate
 COPY --from=build --chown=65532:65532 /out/data /data
 COPY LICENSE NOTICE /usr/share/doc/spacemate/
