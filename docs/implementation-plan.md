@@ -4,7 +4,8 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 
 ## Not there yet
 
-- **Files of tasks** stay in SpaceMate: SpaceMan does not get them.
+- **Files that agents made** stay in SpaceMan. Only the text of a result can be
+  released to the requester.
 - **What the assistant can open** are pictures and plain text. It cannot look into
   PDFs, office documents, audio or video.
 - **Files of real workspaces.** Taking files from Slack and Telegram is tested
@@ -32,8 +33,9 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 | ---- | ------------ |
 | Boards, permissions, delivery, restarts | tests against the whole server |
 | Delivery, an outage, progress until done | a real SpaceMan, on the same machine |
+| Files for SpaceMan, results of agents | a server that pretends to be SpaceMan |
 | The interface | a browser, on a desktop and a phone, with accessibility checks |
 | The assistant | tests with a pretended Claude, and a few questions to the real one |
 | Slack and Telegram | servers that pretend to be them |
 
-Slack and Telegram have not been tried with real workspaces and bots yet.
+Uploading files to a real SpaceMan has not been tried yet. Slack and Telegram have not been tried with real workspaces and bots yet.

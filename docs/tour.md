@@ -21,6 +21,14 @@ SpaceMan says.
 
 <Shot name="task" alt="A task opened next to the board, with its facts and description" />
 
+Files of any type can come with a task. After the approval SpaceMan gets them too.
+
+<Shot name="task-files" alt="A task with a picture and a text file, which SpaceMan got with it" />
+
+When the agents are done, a reviewer decides what the requester reads about it.
+
+<Shot name="release" alt="The dialog in which a reviewer rewords the result and sees where it goes" />
+
 More about [boards](task-boards.md) and the [life of a task](task-lifecycle.md).
 
 ## Review

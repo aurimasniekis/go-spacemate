@@ -53,6 +53,27 @@ func TestDemo(t *testing.T) {
 		if len(told.Items) == 0 {
 			t.Error("the reviewer was told nothing")
 		}
+		type detail struct {
+			Files     []any
+			Submitted struct{ Files []struct{ Uploaded bool } }
+			Result    struct{ Text string }
+		}
+		var done, running detail
+		mara.get("/tasks/ORB-1", &done)
+		mara.get("/tasks/ORB-2", &running)
+		if done.Result.Text == "" || len(running.Files) != 2 || len(running.Submitted.Files) != 2 || !running.Submitted.Files[1].Uploaded {
+			t.Errorf("a result: %+v, and files: %+v", done, running)
+		}
+		tomas := site{"http://" + l.Addr().String(), url}.signIn(ctx, "tomas")
+		var talks struct{ Items []struct{ ID string } }
+		var talk struct{ Messages []struct{ Files []any } }
+		tomas.get("/conversations", &talks)
+		if tomas.err == nil {
+			tomas.get("/conversations/"+talks.Items[0].ID, &talk)
+		}
+		if tomas.err != nil || len(talk.Messages[0].Files) != 2 {
+			t.Errorf("a conversation with files: %+v, %v", talk, tomas.err)
+		}
 		if err := errors.Join(admin.err, mara.err); err != nil {
 			t.Error(err)
 		}

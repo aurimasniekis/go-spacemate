@@ -18,9 +18,11 @@ import (
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
 
+	"github.com/aurimasniekis/go-spacemate/internal/board"
 	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/secret"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
+	"github.com/aurimasniekis/go-spacemate/internal/spaceman"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
@@ -579,10 +581,21 @@ const (
 )
 
 // SendAll sends messages until ctx ends. A message that was being sent when
-// the server stopped is sent again: twice is better than never.
+// the server stopped is sent again: twice is better than never. Only a release
+// waits for a person then.
 func (s *Service) SendAll(ctx context.Context) {
 	if err := s.st.Tx(ctx, "chat.resend", func(tx *sqlitedb.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE outgoing_messages SET state = 'pending' WHERE state = 'sending'`)
+		rows, err := tx.QueryContext(ctx, `UPDATE outgoing_messages SET state = 'failed' WHERE state = 'sending' AND dedupe_key LIKE 'release:%' RETURNING dedupe_key`)
+		keys, err := store.Collect(rows, err, func(r *sql.Rows) (k string, err error) { err = r.Scan(&k); return k, err })
+		if err != nil {
+			return err
+		}
+		for _, k := range keys {
+			if err := s.board.Posted(ctx, tx, k, board.Unclear, "The server stopped while it was posting this."); err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE outgoing_messages SET state = 'pending' WHERE state = 'sending'`)
 		return err
 	}); err != nil && ctx.Err() == nil {
 		s.log.Error("recover messages", "error", err)
@@ -633,11 +646,23 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 	if err := json.Unmarshal([]byte(to), &dest); err != nil {
 		return true, err
 	}
-	var external string
+	var external, withheld string
 	pf := s.platforms[platform]
-	if pf == nil {
+	release := strings.HasPrefix(key, releaseKey)
+	if release {
+		// It may have waited: a reviewer allowed one place, which must still
+		// be the one and still be allowed.
+		if withheld, err = s.board.MayPost(ctx, s.st.Read(), key); err != nil {
+			err = RetryError{Err: err}
+		}
+	}
+	switch {
+	case err != nil:
+	case withheld != "":
+		err = PermanentError{errors.New(withheld)}
+	case pf == nil:
 		err = PermanentError{errors.New("the platform is not there")}
-	} else {
+	default:
 		one, cancel := context.WithTimeout(ctx, 30*time.Second)
 		external, err = pf.Send(one, dest, body)
 		cancel()
@@ -646,6 +671,7 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 		return true, nil // sent again after the restart
 	}
 	state, wait, reason := "sent", time.Duration(0), ""
+	how := board.Posted
 	if err != nil {
 		reason = clean(err.Error(), 500)
 		state, wait = "pending", min(maxSendWait, time.Second<<min(attempts, 9))
@@ -659,6 +685,16 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 		} else if time.Since(sqlitedb.FromMillis(created)) > sendFor {
 			state = "dropped"
 		}
+		how = map[string]string{"pending": board.Waiting}[state]
+		if how == "" {
+			how = board.Failed
+		}
+		if release && !notSent(err, external) {
+			state, how = "failed", board.Unclear
+		}
+		if withheld != "" {
+			state, how, reason = "dropped", board.NotPosted, withheld
+		}
 		s.log.Warn("a message was not sent", "platform", platform, "state", state, "error", reason)
 	}
 	keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -668,6 +704,11 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 			state, tx.Now().Add(wait).UnixMilli(), reason, external, state, tx.NowMillis(), id); err != nil {
 			return err
 		}
+		if release {
+			if err := s.board.Posted(keep, tx, key, how, reason); err != nil {
+				return err
+			}
+		}
 		if state == "sent" && external != "" && conversation != "" {
 			// The platform will show the answer again when the thread is read.
 			_, err := tx.ExecContext(keep, `UPDATE OR IGNORE conversation_messages SET external_id = ? WHERE conversation_id = ? AND external_id = ?`, external, conversation, key)
@@ -675,4 +716,12 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 		}
 		return nil
 	})
+}
+
+// notSent reports whether a message that failed certainly was not posted, not
+// even a part of it.
+func notSent(err error, external string) bool {
+	var retry RetryError
+	var permanent PermanentError
+	return external == "" && (errors.As(err, &retry) || errors.As(err, &permanent) || spaceman.NotSent(err))
 }

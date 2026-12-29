@@ -33,6 +33,9 @@ the latest one.
   stronger wall. What it reads goes to Anthropic.
 - **Secrets** are encrypted with the master key and never returned. SpaceMate
   uses two SpaceMan tokens, so that reading cannot write.
+- **Results of agents are internal.** Only reviewers with a session on the web see
+  them, without what looks like a credential. What the requester gets is a text
+  that such a reviewer released.
 - **Files** are never run or unpacked. What a file is comes from its content, not
   from its name. Only PNG, JPEG, GIF and WebP that could be opened count as
   images; anything else is only a download, also HTML and SVG.
@@ -44,7 +47,8 @@ the latest one.
   an author or a secret. A file is only given to whoever may open what it hangs
   on, asked at every download. Who may see a task may open its files, and after a
   move only the new space can. An approval counts for the files the reviewer was
-  shown, and the dialog names those that are not checked. A browser shows only the images; everything else
+  shown, and the dialog names those that are not checked. After it SpaceMan gets
+  the files as they are. A browser shows only the images; everything else
   it saves, with a neutral type, `nosniff` and a sandboxing content policy.
 - **Logs and events** contain no message texts and no credentials.
 

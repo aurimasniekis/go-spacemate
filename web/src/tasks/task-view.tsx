@@ -10,6 +10,7 @@ import { ShownFiles } from '@/files'
 import { DecisionDialog, type Decision } from './decide'
 import { DeliveryBadge, Labels, PriorityLabel, sources, StateBadge, states, TypeLabel, undecided, upstreamLabel } from './meta'
 import { changed, spacesQuery, type Task, type TaskDetail } from './queries'
+import { Outcome } from './release'
 import { Similar, TaskDialog } from './task-form'
 
 /** The buttons of a task for whoever looks at it. */
@@ -131,6 +132,7 @@ export function TaskBody({ task, similar }: { task: TaskDetail; similar?: boolea
         </section>
       )}
       {similar && task.access.review && undecided.includes(task.state) && <Similar space={task.space_slug} text={task.title} except={task.id} />}
+      <Outcome task={task} />
       {task.submitted && <Delivery task={task} />}
       <Discussion task={task} />
     </div>
@@ -141,9 +143,15 @@ function Delivery({ task }: { task: TaskDetail }) {
   const d = task.submitted!
   const [item, setItem] = React.useState('')
   const confirm = useConfirm()
-  const resolve = useAppMutation({ mutationFn: (body: { action: 'retry' | 'confirm' | 'send_again'; inbox_item_id?: string }) => api.post('/tasks/{id}/delivery', { path: { id: task.id }, body }), success: 'Noted.', invalidate: changed })
+  const resolve = useAppMutation({ mutationFn: (body: { action: 'retry' | 'confirm' | 'send_again' | 'without_files'; inbox_item_id?: string }) => api.post('/tasks/{id}/delivery', { path: { id: task.id }, body }), success: 'Noted.', invalidate: changed })
   const again = async () =>
     (await confirm({ title: `Send ${task.key} again?`, description: 'Only do this when you looked into the inbox in SpaceMan and it is not there. Otherwise SpaceMan gets it twice.', confirmLabel: 'It is not there, send it' })) && resolve.mutate({ action: 'send_again' })
+  const files = d.files ?? []
+  const uploaded = files.filter((f) => f.uploaded).length
+  // SpaceMan does not take a file: nothing arrived, so there is nothing to look for there.
+  const refused = task.access.review && !task.needs_admin && files.length > 0 && (d.state === 'failed' || (d.state === 'retrying' && uploaded < files.length))
+  const without = async () =>
+    (await confirm({ title: `Send ${task.key} without its files?`, description: `SpaceMan gets the text, which names what is missing: ${files.map((f) => f.name).join(', ')}. The files stay on the task here.`, confirmLabel: 'Send without files' })) && resolve.mutate({ action: 'without_files' })
   return (
     <Card title="SpaceMan" level={3} actions={<DeliveryBadge task={task} />}>
       <div className="grid gap-3">
@@ -151,17 +159,28 @@ function Delivery({ task }: { task: TaskDetail }) {
           items={[
             { label: 'Says', value: d.state === 'delivered' ? upstreamLabel(task.upstream_state) : 'Nothing yet' },
             d.upstream_reason && { label: 'Reason', value: d.upstream_reason },
+            files.length > 0 && { label: 'Files', value: d.state === 'delivered' ? `${files.length} sent` : `${uploaded} of ${files.length} uploaded` },
             !!d.checked_at && { label: 'Asked', value: <RelativeTime value={d.checked_at} /> },
             task.access.review && { label: 'Correlation', value: d.correlation_id, mono: true },
             ...(d.references ?? []).map((r) => ({ key: r.id, label: r.kind === 'inbox_item' ? 'Inbox item' : r.kind === 'task' ? 'Task' : r.kind, value: `${r.id}${r.status ? ` (${r.status})` : ''}`, mono: true })),
           ]}
         />
         {task.access.review && d.last_error && d.state !== 'delivered' && (
-          <Notice tone={task.needs_admin ? 'danger' : 'warning'} icon title={task.needs_admin ? 'Nobody knows whether it arrived' : 'The last try failed'}>
-            {d.last_error}
+          <Notice tone={task.needs_admin ? 'danger' : 'warning'} icon title={task.needs_admin ? 'Nobody knows whether it arrived' : d.state === 'failed' ? 'SpaceMan did not take it' : 'The last try failed'}>
+            <span className="wrap-anywhere">{d.last_error}</span>
           </Notice>
         )}
-        {task.access.review && (task.needs_admin || d.state === 'failed') && (
+        {refused && (
+          <div className="flex flex-wrap gap-2">
+            <Button loading={resolve.isPending} onClick={() => resolve.mutate({ action: 'retry' })}>
+              Try again
+            </Button>
+            <Button variant="ghost" disabled={resolve.isPending} onClick={() => void without()}>
+              Send without files
+            </Button>
+          </div>
+        )}
+        {task.access.review && !refused && (task.needs_admin || d.state === 'failed') && (
           <div className="grid gap-2">
             <Text size="meta" tone="secondary">
               Search the inbox of the space in SpaceMan for <Code>{d.correlation_id}</Code>, then say what you found.

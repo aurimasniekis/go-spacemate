@@ -234,6 +234,7 @@ func New(st *store.Store, sp *spaces.Service, b *board.Service, f *files.Service
 		wake: make(chan struct{}, 1), wakeSender: make(chan struct{}, 1), running: map[string]context.CancelFunc{}}
 	s.knowledge.fetch = s.fetchFile
 	st.OnRecord(s.recorded)
+	b.PostTo(s)
 	return s
 }
 

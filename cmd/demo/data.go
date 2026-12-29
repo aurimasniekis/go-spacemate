@@ -34,13 +34,19 @@ type proposal struct {
 	become string
 	// said is a comment, or the question or reason of the reviewer.
 	said string
+	// files come with it.
+	files []attachment
+	// result is what the agents write when it is done.
+	result string
 }
 
 //nolint:gochecknoglobals // read-only table
 var proposals = []proposal{
-	{title: "Remember the last used labels", kind: "improvement", priority: "low", text: "The capture sheet always starts empty. It should offer the labels I used last.", labels: []string{"capture"}, become: "done"},
+	{title: "Remember the last used labels", kind: "improvement", priority: "low", text: "The capture sheet always starts empty. It should offer the labels I used last.", labels: []string{"capture"}, become: "done",
+		result: "The capture sheet offers the last five labels.\n\n- They are kept on the device, per account\n- A label that was deleted is not offered any more\n\nInternal: the suggestions are behind the flag `capture.recent_labels`, which is on everywhere since this release."},
 	{title: "Offline changes are lost after an update", kind: "bug", priority: "urgent", text: "After the app updates itself, changes made offline are gone.\n\n1. Go offline and add an item\n2. Update the app\n3. Go online", labels: []string{"sync", "mobile"},
-		done: []string{"Offline changes survive an update", "A test covers it"}, become: "in_progress"},
+		done: []string{"Offline changes survive an update", "A test covers it"}, become: "in_progress",
+		files: []attachment{{"after the update.png", listPicture(4)}, {"sync.log", []byte("09:14:02 offline, 3 changes waiting\n09:15:40 update installed\n09:15:44 online\n09:15:45 synced, 0 changes sent\n")}}},
 	{title: "Dark icons on the home screen", kind: "improvement", priority: "normal", text: "The icon is hard to see on a dark home screen.", labels: []string{"mobile"}, become: "received"},
 	{title: "Describe the webhook payloads", kind: "documentation", priority: "normal", text: "The payloads are only described in the code.", labels: []string{"docs"}, become: "accepted"},
 	{title: "Rebuild the app in another framework", kind: "maintenance", priority: "low", text: "It might be faster.", become: "rejected", said: "Speed is fine today, and this would stop everything else for months."},
@@ -129,7 +135,7 @@ type task struct {
 // propose proposes a task and lets the reviewer take it as far as it goes.
 func (p *person) propose(ctx context.Context, w *world, reviewer *person, space string, t proposal) error {
 	var out task
-	p.post("/spaces/"+space+"/tasks", object{"title": t.title, "description": t.text, "type": t.kind, "priority": t.priority, "labels": append([]string{}, t.labels...), "acceptance_criteria": append([]string{}, t.done...)}, &out)
+	p.post("/spaces/"+space+"/tasks", object{"title": t.title, "description": t.text, "type": t.kind, "priority": t.priority, "labels": append([]string{}, t.labels...), "acceptance_criteria": append([]string{}, t.done...), "file_ids": p.attach(t.files...)}, &out)
 	seen := object{"revision": out.Revision, "version": out.Version, "comment": t.said}
 	path := "/tasks/" + out.ID
 	switch t.become {
@@ -170,6 +176,7 @@ func (p *person) propose(ctx context.Context, w *world, reviewer *person, space 
 		switch t.become {
 		case "done":
 			w.spaceman.Triage(out.Submitted.CorrelationID, "done", "", "done")
+			w.spaceman.Result(out.Submitted.CorrelationID, t.result)
 		case "in_progress":
 			w.spaceman.Triage(out.Submitted.CorrelationID, "done", "", "running")
 		}
@@ -180,7 +187,8 @@ func (p *person) propose(ctx context.Context, w *world, reviewer *person, space 
 // talk has a conversation on the web and one in a Slack channel.
 func talk(ctx context.Context, w *world, admin, tomas *person, orb string) error {
 	var chat struct{ ID string }
-	tomas.post("/conversations", object{"space_id": orb, "text": "Can I export my items as CSV?"}, &chat)
+	tomas.post("/conversations", object{"space_id": orb, "text": "Can I export my items as CSV?",
+		"file_ids": tomas.attach(attachment{"my list.png", listPicture(6)}, attachment{"wanted.csv", []byte("title;labels;due\nWater the plants;home;2026-03-01\nBook the train;travel, work;2026-03-04\n")})}, &chat)
 	if err := tomas.answered(ctx, chat.ID); err != nil {
 		return err
 	}

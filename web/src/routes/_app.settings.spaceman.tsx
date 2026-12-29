@@ -1,5 +1,5 @@
 import { Button, Code, KVList, Notice } from '@aurimasniekis/ts-x-ui'
-import { SectionForm, SettingsPage, SettingsSecretField, SettingsSection, SettingsTextField, useSettings } from '@aurimasniekis/ts-x-ui/settings'
+import { SectionForm, SettingsNumberField, SettingsPage, SettingsSecretField, SettingsSection, SettingsTextField, useSettings } from '@aurimasniekis/ts-x-ui/settings'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { api, type Schemas } from '@/api'
@@ -37,7 +37,8 @@ function SpaceMan() {
         <SectionForm settings={settings} noun="The SpaceMan connection" secrets={['read_token', 'inbox_token']} invalidate={[['settings', 'spaceman-status'], ['spaces']]}>
           <SettingsTextField name="url" label="Address" placeholder="https://spaceman.example.com" type="url" />
           <SettingsSecretField name="read_token" label="Token for reading" hint={<>A viewer grant narrowed to <Code>space:read</Code> and <Code>memory:read</Code>.</>} />
-          <SettingsSecretField name="inbox_token" label="Token for the inbox" hint={<>An operator grant narrowed to <Code>inbox:write</Code>, <Code>inbox:read_own</Code> and <Code>queue:read_own</Code>. The assistant never gets it.</>} />
+          <SettingsSecretField name="inbox_token" label="Token for the inbox" hint={<>An operator grant narrowed to <Code>inbox:write</Code>, <Code>inbox:read_own</Code>, <Code>queue:read_own</Code> and <Code>attachment:write</Code>, which files of tasks need. The assistant never gets it.</>} />
+          <SettingsNumberField name="max_file_mb" label="Largest file SpaceMan takes" unit="MB" integer hint="SpaceMan does not tell its limit; it is 25 unless somebody changed it there. A task with a larger file waits for a reviewer." />
         </SectionForm>
       </SettingsSection>
     </SettingsPage>

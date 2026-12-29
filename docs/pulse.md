@@ -17,6 +17,7 @@ nothing is lost when the receiver is down.
 | `task.moved`, `task.withdrawn`, `task.reopened`, `task.archived` | |
 | `task.delivered`, `task.delivery_failed` | SpaceMan has it, or a person must decide |
 | `task.progress`, `task.completed` | what SpaceMan says changed |
+| `task.released` | a reviewer told the requester what came of it; without the text |
 | `inquiry.answered`, `inquiry.failed` | the assistant; with what it cost, without what was said |
 | `space.created`, `space.updated`, `space.deleted` | connections of spaces |
 | `user.created`, `user.updated`, `user.deleted` | accounts |

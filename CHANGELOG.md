@@ -48,8 +48,16 @@ First version.
 - Tasks have files: the requester and the reviewers add and remove them until the
   task is decided. They are part of a revision, so an approval counts only for the
   files the reviewer saw, and the dialog names those that could not be checked.
-  They move with the task and stay when the conversation is deleted. SpaceMan does
-  not get them yet
+  They move with the task and stay when the conversation is deleted
+- SpaceMan gets the files of an approved task. This needs the permission
+  `attachment:write` for the inbox token: until it is there, tasks with files
+  wait. When SpaceMan does not take a file, the reviewer reads which one and why,
+  and can send the task without its files
+- Reviewers see the result that the agents wrote for a task, and can tell the
+  requester what came of it. The text they release is on the task and is posted
+  where the task was asked for, once, and only where the dialog said: if that
+  changed or stopped being allowed, it is not posted. When it could not be
+  posted, they read why
 - The assistant sees up to 5 pictures of a request and its discussion, reads plain
   text files, and knows the name, type and size of all others. Its proposals get
   the files of the request, and it can add files to an open proposal. SpaceMate

@@ -26,7 +26,7 @@ If the task has files, the dialog lists them, and you can open each one there. I
 names those that SpaceMate could not check for passwords and location data. Look
 at pictures and PDF files too: SpaceMate does not see what they show. A task with
 a file whose content was removed cannot be approved, because nobody can look at
-it. The files stay in SpaceMate for now; SpaceMan does not get them.
+it. SpaceMan [gets the files](spaceman-integration.md#files) with the task.
 
 Who asked for it stays here; SpaceMan is not told. It gets the text, the type,
 the labels and a link.

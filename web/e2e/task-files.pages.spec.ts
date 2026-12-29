@@ -138,14 +138,14 @@ test('files go with a proposal, and the approval names those that were not check
   await review.getByRole('button', { name: 'Approve and send' }).click()
   const dialog = review.getByRole('dialog', { name: `Approve ${task.key}?` })
   const approve = dialog.getByRole('button', { name: 'Approve and send' })
-  // Without scrolling: which files nobody checked, and that they stay here.
+  // Without scrolling: which files nobody checked, and that they go to SpaceMan.
   await expect(dialog.getByRole('list', { name: 'Not checked' }).getByRole('listitem')).toHaveText(['invoice 2026.pdf', 'export.zip'])
   await seen(dialog.getByRole('list', { name: 'Not checked' }).getByText('export.zip'))
   await seen(dialog.getByText('Pictures and PDF files can show passwords'))
-  const stays = dialog.getByText('The files stay in SpaceMate. SpaceMan does not get them.')
-  await seen(stays)
+  const go = dialog.getByText('SpaceMan gets the files with the task, as they are.')
+  await seen(go)
   // Above the names, so that a long list does not push it out of view.
-  expect((await stays.boundingBox())!.y).toBeLessThan((await dialog.getByRole('list', { name: 'Not checked' }).boundingBox())!.y)
+  expect((await go.boundingBox())!.y).toBeLessThan((await dialog.getByRole('list', { name: 'Not checked' }).boundingBox())!.y)
   await expect(approve).toBeEnabled()
   await goodPage(review)
   await picture(review, `task-files-approval-${info.project.name}`)

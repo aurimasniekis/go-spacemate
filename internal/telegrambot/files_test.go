@@ -162,6 +162,58 @@ func TestAlbumCaptions(t *testing.T) {
 	}
 }
 
+// A caption whose words are part of an earlier one is a caption of its own, and
+// one that was answered late is not said again with the album.
+func TestAlbumCaptionsByLines(t *testing.T) {
+	t.Parallel()
+	w := setup(t, nil)
+	ann := w.linked()
+	piece := func(size int, caption string) *bot.Message {
+		m := w.message(ann, 1, "")
+		m.MediaGroupID, m.Photo, m.Caption = "a", w.photo(size), caption
+		w.push(m)
+		return m
+	}
+	piece(10, "the first one")
+	piece(11, "the first")
+	w.said(1, 2)
+	if prompt := w.brain.Last().Prompt; !strings.Contains(prompt, "the first one\\nthe first") {
+		t.Errorf("before the answer: %s", prompt)
+	}
+	late := piece(12, "the late one")
+	w.said(1, 3)
+
+	// As after a crash: the request of the album is queued again, and Telegram
+	// sends the late caption once more.
+	album := func(query string, into ...any) {
+		t.Helper()
+		if err := w.Store.Write().QueryRowContext(t.Context(), query+` WHERE dedupe_key LIKE '%:album:%' AND dedupe_key NOT LIKE '%:caption:%' AND dedupe_key NOT LIKE '%:late:%' RETURNING request`).Scan(into...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var request string
+	album(`UPDATE invocations SET state = 'queued', next_attempt_at = 9000000000000`, &request)
+	w.tg.PushUpdate(bot.Update{Message: late})
+	time.Sleep(500 * time.Millisecond)
+	album(`UPDATE invocations SET state = state`, &request)
+	if strings.Contains(request, "the late one") {
+		t.Errorf("said twice: %s", request)
+	}
+}
+
+// A backquote in a title does not take the names of the files out of code.
+func TestTaskTitleWithBackquote(t *testing.T) {
+	t.Parallel()
+	w := setup(t, nil)
+	ann := w.linked()
+	m := w.message(ann, 1, "")
+	m.Caption, m.CaptionEntities, m.Photo = "/task Fix the ` sign", []bot.MessageEntity{{Type: "bot_command", Length: 5}}, w.photo(9)
+	w.push(m)
+	if got := w.said(1, 2).Text; !strings.Contains(got, "waits for review.\n\nFiles: ") {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestKindsOfFiles(t *testing.T) {
 	t.Parallel()
 	w := setup(t, nil)

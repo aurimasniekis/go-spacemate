@@ -93,7 +93,8 @@ of its own.
 
 Other systems have limits of their own. A Telegram bot downloads at most 20 MB.
 SpaceMan takes 20 files with a task, and files of 25 MB unless its administrator
-allows more.
+allows more. Then set the same under Settings, SpaceMan: a task with a larger file
+is not sent before a reviewer decided about it.
 
 ## Secrets
 

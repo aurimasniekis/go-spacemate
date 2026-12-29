@@ -4,8 +4,11 @@
 package spacemantest
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -37,8 +40,25 @@ type Item struct {
 	LinkedID      string    `json:"linked_id,omitempty"`
 	CorrelationID string    `json:"correlation_id,omitempty"`
 	ReceivedAt    time.Time `json:"received_at"`
+	// AttachmentIDs are what was sent, Attachments what the answer lists.
+	AttachmentIDs []string     `json:"attachment_ids,omitempty"`
+	Attachments   []Attachment `json:"attachments,omitempty"`
 	token         string
 }
+
+// Attachment is a file it holds.
+type Attachment struct {
+	ID      string `json:"id"`
+	SpaceID string `json:"space_id"`
+	Name    string `json:"name"`
+	Size    int64  `json:"size"`
+	Mime    string `json:"mime"`
+	SHA256  string `json:"sha256"`
+	token   string
+}
+
+// maxUpload is the default limit of SpaceMan.
+const maxUpload = 25 << 20
 
 // Space is a space it lists.
 type Space struct {
@@ -61,6 +81,13 @@ type Fake struct {
 	tasks  map[string]map[string]string
 	files  map[string]string // space/role/path
 	posts  int
+	// uploads are the attachments, by ID.
+	uploads     map[string]Attachment
+	uploadKeys  map[string]Attachment // token and key
+	uploadTries int
+	noUploads   bool
+	hidden      bool
+	uploadFault func(w http.ResponseWriter, r *http.Request, before bool) bool
 	// fault, when set, may answer a creation instead. before says the item
 	// is not stored yet.
 	fault func(w http.ResponseWriter, before bool) bool
@@ -68,7 +95,8 @@ type Fake struct {
 
 // New returns a stand-in with the given spaces.
 func New(spaces ...Space) *Fake {
-	return &Fake{spaces: spaces, keys: map[string]string{}, bodies: map[string]string{}, tasks: map[string]map[string]string{}, files: map[string]string{}}
+	return &Fake{spaces: spaces, keys: map[string]string{}, bodies: map[string]string{}, tasks: map[string]map[string]string{}, files: map[string]string{},
+		uploads: map[string]Attachment{}, uploadKeys: map[string]Attachment{}}
 }
 
 // Serve starts it for a test and returns its address.
@@ -90,6 +118,54 @@ func (f *Fake) Fault(fault func(w http.ResponseWriter, before bool) bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.fault = fault
+}
+
+// UploadFault makes uploads go wrong, as Fault does for items. Before says that
+// nothing of the file was read yet.
+func (f *Fake) UploadFault(fault func(w http.ResponseWriter, r *http.Request, before bool) bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.uploadFault = fault
+}
+
+// Grant gives the inbox token the permission attachment:write, or takes it.
+func (f *Fake) Grant(uploads bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noUploads = !uploads
+}
+
+// Hide leaves all items out of the list, as if they arrived a moment later.
+func (f *Fake) Hide(hidden bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hidden = hidden
+}
+
+// Uploads returns how many uploads were tried, and how many files are there.
+func (f *Fake) Uploads() (tried, stored int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.uploadTries, len(f.uploads)
+}
+
+// Forget removes the uploads and keys that are not used by an item, as SpaceMan
+// does after 24 hours.
+func (f *Fake) Forget() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	used := map[string]bool{}
+	for _, i := range f.items {
+		for _, id := range i.AttachmentIDs {
+			used[id] = true
+		}
+	}
+	for id := range f.uploads {
+		if !used[id] {
+			delete(f.uploads, id)
+		}
+	}
+	clear(f.uploadKeys)
 }
 
 // Items returns what arrived.
@@ -124,7 +200,18 @@ func (f *Fake) Triage(correlation, status, reason, task string) {
 			if i.LinkedID == "" {
 				i.LinkedKind, i.LinkedID = "task", must("tsk")
 			}
-			f.tasks[i.LinkedID] = map[string]string{"id": i.LinkedID, "title": i.Title, "status": task}
+			f.tasks[i.LinkedID] = map[string]string{"id": i.LinkedID, "title": i.Title, "status": task, "result": f.tasks[i.LinkedID]["result"]}
+		}
+	}
+}
+
+// Result writes the result of the task that Triage linked to an item.
+func (f *Fake) Result(correlation, result string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, i := range f.items {
+		if t := f.tasks[i.LinkedID]; i.CorrelationID == correlation && t != nil {
+			t["result"] = result
 		}
 	}
 }
@@ -184,12 +271,13 @@ func (f *Fake) Handler() http.Handler {
 		problem(w, 404, "not_found", "no such file")
 	}))
 	mux.HandleFunc("POST "+p+"/{space}/inbox", both(f.create))
+	mux.HandleFunc("POST "+p+"/{space}/attachments", both(f.upload))
 	mux.HandleFunc("GET "+p+"/{space}/inbox", both(func(w http.ResponseWriter, r *http.Request) {
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 		skip, _ := strconv.Atoi(r.URL.Query().Get("cursor"))
 		own := []*Item{}
 		for _, i := range slices.Backward(f.items) {
-			if i.SpaceID == r.PathValue("space") && i.token == bearer(r) {
+			if i.SpaceID == r.PathValue("space") && i.token == bearer(r) && !f.hidden {
 				own = append(own, i)
 			}
 		}
@@ -267,6 +355,7 @@ func (f *Fake) create(w http.ResponseWriter, r *http.Request) {
 		problem(w, 422, "validation_failed", "the title is missing")
 		return
 	}
+	in.Attachments = nil
 	key, body := bearer(r)+" "+r.Header.Get("Idempotency-Key"), fmt.Sprint(in)
 	if id, ok := f.keys[key]; ok {
 		if f.bodies[key] != body {
@@ -283,6 +372,18 @@ func (f *Fake) create(w http.ResponseWriter, r *http.Request) {
 	if f.fault != nil && f.fault(w, true) {
 		return
 	}
+	if len(in.AttachmentIDs) > 20 {
+		problem(w, 422, "validation_failed", "an item may have at most 20 attachments")
+		return
+	}
+	for _, id := range in.AttachmentIDs {
+		a, ok := f.uploads[id]
+		if !ok || a.SpaceID != r.PathValue("space") || a.token != bearer(r) {
+			problem(w, 422, "validation_failed", "no such attachment: "+id)
+			return
+		}
+		in.Attachments = append(in.Attachments, a)
+	}
 	in.ID, in.SpaceID, in.Status, in.ReceivedAt, in.token = must("inb"), r.PathValue("space"), "new", time.Now().UTC(), bearer(r)
 	f.items = append(f.items, &in)
 	f.keys[key], f.bodies[key] = in.ID, body
@@ -290,4 +391,46 @@ func (f *Fake) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer(w, 201, in)
+}
+
+func (f *Fake) upload(w http.ResponseWriter, r *http.Request) {
+	f.uploadTries++
+	if f.uploadFault != nil && f.uploadFault(w, r, true) {
+		return
+	}
+	// To a narrow token, a missing permission looks like a missing space.
+	if f.index(r) < 0 || f.noUploads {
+		problem(w, 404, "not_found", "no such space")
+		return
+	}
+	file, head, err := r.FormFile("file")
+	if err != nil {
+		problem(w, 422, "validation_failed", "the file is missing")
+		return
+	}
+	defer func() { _ = file.Close() }()
+	sum := sha256.New()
+	n, err := io.Copy(sum, file)
+	if err != nil {
+		problem(w, 422, "validation_failed", "the file broke off")
+		return
+	}
+	if n > maxUpload {
+		problem(w, 422, "validation_failed", "the file is larger than the limit")
+		return
+	}
+	key := bearer(r) + " " + r.Header.Get("Idempotency-Key")
+	a, known := f.uploadKeys[key]
+	switch {
+	case known && (a.SpaceID != r.PathValue("space") || a.Name != head.Filename || a.Size != n):
+		problem(w, 409, "conflict", "the idempotency key was used with another request")
+		return
+	case !known:
+		a = Attachment{ID: must("att"), SpaceID: r.PathValue("space"), Name: head.Filename, Size: n, Mime: head.Header.Get("Content-Type"), SHA256: hex.EncodeToString(sum.Sum(nil)), token: bearer(r)}
+		f.uploads[a.ID], f.uploadKeys[key] = a, a
+	}
+	if f.uploadFault != nil && f.uploadFault(w, r, false) {
+		return
+	}
+	answer(w, 201, a)
 }

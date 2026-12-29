@@ -16,16 +16,24 @@ type SpaceManValues struct {
 	ReadToken       string `json:"read_token,omitempty" writeOnly:"true" maxLength:"500" doc:"API token for discovery and knowledge: a viewer grant narrowed to space:read and memory:read; leave out to keep the stored one"`
 	ClearReadToken  bool   `json:"clear_read_token,omitempty" writeOnly:"true"`
 	HasReadToken    bool   `json:"has_read_token" required:"false" readOnly:"true"`
-	InboxToken      string `json:"inbox_token,omitempty" writeOnly:"true" maxLength:"500" doc:"API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own and queue:read_own; leave out to keep the stored one"`
+	InboxToken      string `json:"inbox_token,omitempty" writeOnly:"true" maxLength:"500" doc:"API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one"`
 	ClearInboxToken bool   `json:"clear_inbox_token,omitempty" writeOnly:"true"`
 	HasInboxToken   bool   `json:"has_inbox_token" required:"false" readOnly:"true"`
+	// SpaceMan does not tell its limit.
+	MaxFileMB int `json:"max_file_mb" required:"false" minimum:"0" maximum:"1024" doc:"The largest file SpaceMan takes, its http.max_upload_bytes; 0: its default of 25 MB. A task with a larger file is not sent before somebody decides"`
 }
+
+const spaceManFileMB = 25
 
 // SpaceMan is the section of SpaceManValues.
 //
 //nolint:gochecknoglobals // read-only definition
-var SpaceMan = Define("spaceman", "SpaceMan", func() SpaceManValues { return SpaceManValues{} },
+var SpaceMan = Define("spaceman", "SpaceMan", func() SpaceManValues { return SpaceManValues{MaxFileMB: spaceManFileMB} },
 	func(s *SpaceManValues, v *apperr.Validation) {
+		if s.MaxFileMB == 0 {
+			s.MaxFileMB = spaceManFileMB
+		}
+		v.Check(s.MaxFileMB > 0 && s.MaxFileMB <= 1024, "max_file_mb", "must be 1 to 1024")
 		s.URL = strings.TrimRight(strings.TrimSpace(s.URL), "/")
 		if s.URL != "" {
 			u, err := url.Parse(s.URL)

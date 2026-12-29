@@ -171,6 +171,7 @@ type Service struct {
 	files  *files.Service
 	log    *slog.Logger
 	url    func() string // where the web application is
+	places Places
 	wake   chan struct{}
 }
 
@@ -697,6 +698,15 @@ type DeliveryInfo struct {
 	UpstreamReason string      `json:"upstream_reason"`
 	CheckedAt      time.Time   `json:"checked_at,omitzero" doc:"When SpaceMan was last asked"`
 	References     []Reference `json:"references"`
+	// Files are those that go with it, or went.
+	Files []DeliveryFile `json:"files"`
+}
+
+// DeliveryFile is a file on its way to SpaceMan.
+type DeliveryFile struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Uploaded bool   `json:"uploaded" doc:"SpaceMan has it"`
 }
 
 // Detail is a task with everything that happened to it.
@@ -708,6 +718,8 @@ type Detail struct {
 	Reviews   []Review      `json:"reviews"`
 	Revisions []Revision    `json:"revisions"`
 	Submitted *DeliveryInfo `json:"submitted,omitempty"`
+	Result    *Result       `json:"result,omitempty" doc:"What the agents wrote at the end. Only reviewers in the web application get it, until they release something."`
+	Releases  []Release     `json:"releases" doc:"What the requester was told came of it"`
 }
 
 // Detail returns a task with its history.
@@ -745,7 +757,15 @@ func (s *Service) Detail(ctx context.Context, sc spaces.Scope, ref string) (d De
 	}); err != nil {
 		return d, err
 	}
-	d.Submitted, err = s.submitted(ctx, q, v)
+	if d.Submitted, err = s.submitted(ctx, q, v); err != nil {
+		return d, err
+	}
+	if v.reviewer(sc) == nil {
+		if d.Result, err = result(ctx, q, v.ID); err != nil {
+			return d, err
+		}
+	}
+	d.Releases, err = releases(ctx, q, v.ID, v.reviewer(sc) == nil)
 	return d, err
 }
 
@@ -791,12 +811,19 @@ func (s *Service) submitted(ctx context.Context, q querier, v view) (*DeliveryIn
 	if checked.Valid {
 		d.CheckedAt = sqlitedb.FromMillis(checked.Int64)
 	}
+	rows, err := q.QueryContext(ctx, `SELECT f.id, f.name, r.attachment_id <> '' FROM delivery_files r JOIN files f ON f.id = r.file_id WHERE r.delivery_id = ? ORDER BY r.position`, id)
+	if d.Files, err = store.Collect(rows, err, func(r *sql.Rows) (x DeliveryFile, err error) {
+		err = r.Scan(&x.ID, &x.Name, &x.Uploaded)
+		return x, err
+	}); err != nil {
+		return nil, err
+	}
 	d.References = []Reference{}
 	if !v.acc.Review && !v.acc.Manage {
 		d.LastError = "" // may name hosts
 		return &d, nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT kind, ref_id, title, status, checked_at FROM upstream_references WHERE delivery_id = ? ORDER BY kind, ref_id`, id)
+	rows, err = q.QueryContext(ctx, `SELECT kind, ref_id, title, status, checked_at FROM upstream_references WHERE delivery_id = ? ORDER BY kind, ref_id`, id)
 	d.References, err = store.Collect(rows, err, func(r *sql.Rows) (x Reference, err error) {
 		var at int64
 		err = r.Scan(&x.Kind, &x.ID, &x.Title, &x.Status, &at)

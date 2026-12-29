@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"github.com/aurimasniekis/go-x/ulid"
 
 	"github.com/aurimasniekis/go-spacemate/internal/board"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
@@ -40,8 +42,10 @@ func (s *Service) recorded(ctx context.Context, tx *sqlitedb.Tx, c store.Change)
 	switch c.Action {
 	case "create":
 		toReviewers = true
-	case "delivery_failed":
+	case "delivery_failed", "release_failed":
 		toReviewers = true
+	case "released": // the thread hears it from Post
+		toRequester = true
 	case "commented":
 		toReviewers, toRequester = true, true
 	case "information_requested", "approved", "rejected", "duplicate", "delivered", "completed", "moved":
@@ -101,13 +105,13 @@ func (s *Service) recorded(ctx context.Context, tx *sqlitedb.Tx, c store.Change)
 		}
 	}
 	if inChat && identity != "" && t.ConversationID() != "" {
-		return s.tellThread(ctx, tx, c, t, sp, identity, text)
+		return s.tellThread(ctx, tx, c, t, sp, text)
 	}
 	return nil
 }
 
 func (s *Service) words(ctx context.Context, tx *sqlitedb.Tx, action string, t board.Task) (string, error) {
-	name := fmt.Sprintf("[%s](%s) %s", t.Key, s.board.Link(t), t.Title)
+	name := s.named(t)
 	var comment string
 	if action == "information_requested" || action == "rejected" {
 		err := tx.QueryRowContext(ctx, `SELECT comment FROM task_reviews WHERE task_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`, t.ID).Scan(&comment)
@@ -122,6 +126,10 @@ func (s *Service) words(ctx context.Context, tx *sqlitedb.Tx, action string, t b
 		return "New comment on " + name, nil
 	case "delivery_failed":
 		return "SpaceMan may not have got " + name + ". Please look at it.", nil
+	case "release_failed":
+		return "The requester may not have been told what came of " + name + ". Please look at it.", nil
+	case "released":
+		return "There is a result of " + name, nil
 	case "information_requested":
 		return "A question about " + name + ":\n\n" + comment, nil
 	case "approved":
@@ -143,42 +151,154 @@ func (s *Service) words(ctx context.Context, tx *sqlitedb.Tx, action string, t b
 	return name, nil
 }
 
-// tellThread answers where the task was requested, if the requester may still
-// hear about it there.
-func (s *Service) tellThread(ctx context.Context, tx *sqlitedb.Tx, c store.Change, t board.Task, sp spaces.Space, identity, text string) error {
-	var request string
-	err := tx.QueryRowContext(ctx, `SELECT request FROM invocations WHERE conversation_id = ? AND requester = ? ORDER BY seq DESC LIMIT 1`, t.ConversationID(), identity).Scan(&request)
+// origin is where a task was requested. why says in words why its requester
+// cannot be told there; then nothing else is set.
+type origin struct {
+	in    Incoming
+	to    Destination
+	where string // in words, with who can read it
+	why   string
+}
+
+//nolint:gochecknoglobals // read-only
+var platformNames = map[string]string{Slack: "Slack", Telegram: "Telegram"}
+
+// origin finds where the task was requested, if the requester may still hear
+// about it there.
+func (s *Service) origin(ctx context.Context, q settings.Querier, t board.Task, sp spaces.Space) (o origin, err error) {
+	no := func(why string) (origin, error) { return origin{why: why}, nil }
+	user, identity := t.Requester()
+	if t.ConversationID() == "" {
+		var moved bool
+		if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM task_reviews WHERE task_id = ? AND decision = 'moved')`, t.ID).Scan(&moved); err != nil {
+			return o, err
+		}
+		if moved {
+			return no("The task was moved here from another space. The place where it was asked for belongs to that one.")
+		}
+		return no("The task was not asked for in a chat.")
+	}
+	var platform string
+	err = q.QueryRowContext(ctx, `SELECT platform FROM conversations WHERE id = ?`, t.ConversationID()).Scan(&platform)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return no("The conversation in which it was asked for was deleted.")
 	}
 	if err != nil {
-		return err
+		return o, err
 	}
-	var in Incoming
+	const mayNot = "The requester may not see this task any more."
+	if platform == Web {
+		if _, acc, err := s.spaces.Direct(spaces.Actor{UserID: user}, sp.ID).Look(ctx, q); err != nil {
+			return o, err
+		} else if user == "" || !acc.Read {
+			return no(mayNot)
+		}
+		return origin{in: Incoming{Platform: Web}, where: "The conversation of " + t.RequesterName + " in the web chat. Only they can read it."}, nil
+	}
+	var request string
+	err = q.QueryRowContext(ctx, `SELECT request FROM invocations WHERE conversation_id = ? AND requester = ? ORDER BY seq DESC LIMIT 1`, t.ConversationID(), identity).Scan(&request)
+	if errors.Is(err, sql.ErrNoRows) {
+		return no("SpaceMate does not know any more where it was asked for.")
+	}
+	if err != nil {
+		return o, err
+	}
+	in := Incoming{}
 	if err := json.Unmarshal([]byte(request), &in); err != nil {
+		return o, err
+	}
+	o.in, o.to = in, in.To
+	name := platformNames[in.Platform]
+	direct := "A direct message to " + t.RequesterName + " in " + name + "."
+	if in.Private {
+		who, err := s.spaces.Identity(ctx, q, identity)
+		if err != nil {
+			return o, err
+		}
+		if _, acc, err := s.spaces.Direct(who.Actor(), sp.ID).Look(ctx, q); err != nil {
+			return o, err
+		} else if !acc.Read && !acc.Own {
+			return no(mayNot)
+		}
+		o.where = direct
+	} else {
+		b, ok, err := s.spaces.Resolve(ctx, q, in.Platform, in.Installation, in.ChannelID, in.TopicID)
+		switch {
+		case err != nil:
+			return o, err
+		case !ok || b.SpaceID != sp.ID:
+			return no("The channel where it was asked for does not belong to this space any more.")
+		case !b.Enabled:
+			return no("The channel where it was asked for is turned off under Settings, Channels.")
+		case !b.Notify:
+			return no("The channel where it was asked for does not want notifications. That is set under Settings, Channels.")
+		}
+		channel := cmp.Or(b.Name, in.ChannelName, in.ChannelID)
+		o.where = "The thread in " + channel + " in " + name + ". Everybody there can read it."
+		if in.Platform == Telegram {
+			o.where = channel + " in " + name + ". Everybody there can read it."
+		}
+	}
+	if to := o.to; to.Ephemeral { // asked with a slash command: nobody else saw it
+		o.to = Destination{Installation: to.Installation, ChannelID: to.MentionID, MentionID: to.MentionID, MentionName: to.MentionName, Private: true}
+		o.where = direct
+	}
+	o.to.ReplyTo = ""
+	return o, nil
+}
+
+// tellThread answers where the task was requested, if the requester may still
+// hear about it there.
+func (s *Service) tellThread(ctx context.Context, tx *sqlitedb.Tx, c store.Change, t board.Task, sp spaces.Space, text string) error {
+	o, err := s.origin(ctx, tx, t, sp)
+	if err != nil || o.why != "" || o.in.Platform == Web {
 		return err
 	}
-	to := in.To
-	if in.Private {
-		who, err := s.spaces.Identity(ctx, tx, identity)
-		if err != nil {
-			return err
-		}
-		if _, acc, err := s.spaces.Direct(who.Actor(), sp.ID).Look(ctx, tx); err != nil || !acc.Read && !acc.Own {
-			return err
-		}
-	} else {
-		b, ok, err := s.spaces.Resolve(ctx, tx, in.Platform, in.Installation, in.ChannelID, in.TopicID)
-		if err != nil || !ok || !b.Enabled || !b.Notify || b.SpaceID != sp.ID {
-			return err
-		}
+	return s.enqueue(ctx, tx, outgoing{Key: "task:" + t.ID + ":" + c.Action + ":" + strconv.FormatInt(t.Version, 10), Platform: o.in.Platform, Kind: "notice",
+		Conversation: t.ConversationID(), TaskID: t.ID, To: o.to, Body: strings.TrimSpace(text)})
+}
+
+// Place says where a release of a task goes.
+func (s *Service) Place(ctx context.Context, q settings.Querier, t board.Task) (board.Place, error) {
+	sp, err := s.spaces.Get(ctx, q, t.SpaceID)
+	if err != nil {
+		return board.Place{}, err
 	}
-	if to.Ephemeral { // asked with a slash command: nobody else saw it
-		to = Destination{Installation: to.Installation, ChannelID: to.MentionID, MentionID: to.MentionID, MentionName: to.MentionName, Private: true}
+	o, err := s.origin(ctx, q, t, sp)
+	p := board.Place{Where: o.where, Reason: o.why}
+	if err == nil && o.why == "" {
+		// What decides who reads it, and not names, which change.
+		p.ID = hash(o.in.Platform, t.ConversationID(), o.to.Installation, o.to.ChannelID, o.to.TopicID, o.to.ThreadID, o.to.MentionID, strconv.FormatBool(o.to.Private))
 	}
-	to.ReplyTo = ""
-	return s.enqueue(ctx, tx, outgoing{Key: "task:" + t.ID + ":" + c.Action + ":" + strconv.FormatInt(t.Version, 10), Platform: in.Platform, Kind: "notice",
-		Conversation: t.ConversationID(), TaskID: t.ID, To: to, Body: strings.TrimSpace(text)})
+	return p, err
+}
+
+// releaseKey is how the keys of releases start. Such a message is never sent
+// again by itself when it may have been posted.
+const releaseKey = "release:"
+
+// Post says what came of a task where it was requested.
+func (s *Service) Post(ctx context.Context, tx *sqlitedb.Tx, t board.Task, key, markdown string) (done bool, err error) {
+	sp, err := s.spaces.Get(ctx, tx, t.SpaceID)
+	if err != nil {
+		return false, err
+	}
+	o, err := s.origin(ctx, tx, t, sp)
+	if err != nil {
+		return false, err
+	}
+	body := "What came of " + s.named(t) + ":\n\n" + markdown
+	if o.in.Platform != Web {
+		return false, s.enqueue(ctx, tx, outgoing{Key: key, Platform: o.in.Platform, Kind: "notice", Conversation: t.ConversationID(), TaskID: t.ID, To: o.to, Body: body})
+	}
+	if err := saveMessage(ctx, tx, t.ConversationID(), "notice", Message{ID: key, AuthorName: "SpaceMate", Kind: Assistant, Text: body, At: tx.Now()}); err != nil {
+		return false, err
+	}
+	return true, s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: t.ConversationID()})
+}
+
+func (s *Service) named(t board.Task) string {
+	return fmt.Sprintf("[%s](%s) %s", t.Key, s.board.Link(t), t.Title)
 }
 
 // Notifications lists the newest of a person.

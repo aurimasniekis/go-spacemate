@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"strings"
@@ -47,6 +48,23 @@ func (s site) signIn(ctx context.Context, username string) *person {
 
 type object = map[string]any
 
+// attachment is a file that somebody adds.
+type attachment struct {
+	name    string
+	content []byte
+}
+
+// attach uploads files and returns their IDs.
+func (p *person) attach(list ...attachment) []string {
+	ids := []string{}
+	for _, f := range list {
+		var out struct{ ID string }
+		p.post("/files", f, &out)
+		ids = append(ids, out.ID)
+	}
+	return ids
+}
+
 func (p *person) post(path string, body, out any) { p.send(http.MethodPost, path, "", body, out) }
 
 func (p *person) get(path string, out any) { p.send(http.MethodGet, path, "", nil, out) }
@@ -78,7 +96,22 @@ func (p *person) send(method, path, etag string, body, out any) string {
 
 func (p *person) try(method, path, etag string, body, out any) (string, error) {
 	var r io.Reader
-	if body != nil {
+	kind := "application/json"
+	if f, ok := body.(attachment); ok {
+		b := &bytes.Buffer{}
+		form := multipart.NewWriter(b)
+		part, err := form.CreateFormFile("file", f.name)
+		if err != nil {
+			return "", err
+		}
+		if _, err := part.Write(f.content); err != nil {
+			return "", err
+		}
+		if err := form.Close(); err != nil {
+			return "", err
+		}
+		r, kind = b, form.FormDataContentType()
+	} else if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return "", err
@@ -89,7 +122,7 @@ func (p *person) try(method, path, etag string, body, out any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for k, v := range map[string]string{"Content-Type": "application/json", "Origin": p.site.origin, "X-CSRF-Token": p.csrf, "If-Match": etag,
+	for k, v := range map[string]string{"Content-Type": kind, "Origin": p.site.origin, "X-CSRF-Token": p.csrf, "If-Match": etag,
 		"User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"} {
 		if v != "" {
 			req.Header.Set(k, v)

@@ -1965,6 +1965,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where a release would be posted
+         * @description Requires `tasks:review`.
+         */
+        get: operations["preview-release"];
+        put?: never;
+        /**
+         * Tell the requester what came of a task
+         * @description Only a signed-in reviewer can. The text is shown on the task and posted where it was asked for.
+         *
+         *     Requires `tasks:review`.
+         */
+        post: operations["release-result"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/releases/{release}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide about a release that was not posted
+         * @description Requires `tasks:review`.
+         */
+        post: operations["resolve-release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{id}/reopen": {
         parameters: {
             query?: never;
@@ -2365,6 +2411,12 @@ export interface components {
              */
             version: number;
         };
+        BoardDeliveryFile: {
+            id: string;
+            name: string;
+            /** @description SpaceMan has it */
+            uploaded: boolean;
+        };
         BoardDeliveryInfo: {
             /** Format: int64 */
             attempts: number;
@@ -2376,6 +2428,7 @@ export interface components {
             correlation_id: string;
             /** Format: date-time */
             delivered_at?: string;
+            files: components["schemas"]["BoardDeliveryFile"][] | null;
             /** @description For reviewers */
             last_error: string;
             needs_admin: boolean;
@@ -2423,7 +2476,11 @@ export interface components {
              * @enum {string}
              */
             priority: "low" | "normal" | "high" | "urgent";
+            /** @description What the requester was told came of it */
+            releases: components["schemas"]["BoardRelease"][] | null;
             requester_name: string;
+            /** @description What the agents wrote at the end. Only reviewers in the web application get it, until they release something. */
+            result?: components["schemas"]["BoardResult"];
             reviewer_name: string;
             reviews: components["schemas"]["BoardReview"][] | null;
             /** Format: int64 */
@@ -2538,12 +2595,20 @@ export interface components {
         };
         BoardPayload: {
             body: string;
-            /** @description The files of the task. They stay in SpaceMate: SpaceMan does not get them. */
+            /** @description The files of the task, which go with it */
             files: components["schemas"]["FilesFile"][] | null;
             space_name: string;
             title: string;
             upstream_space: string;
             urgency: string;
+        };
+        BoardPlace: {
+            /** @description Names this place; send it back with what is to be posted there. Empty: nowhere */
+            id: string;
+            /** @description Why nothing can be posted there */
+            reason: string;
+            /** @description In words, with who can read it; empty: nowhere */
+            where: string;
         };
         BoardProposalInput: {
             acceptance_criteria?: string[] | null;
@@ -2574,14 +2639,54 @@ export interface components {
             status: string;
             title: string;
         };
-        BoardResolution: {
+        BoardRelease: {
+            /** @description For reviewers: there is a conversation that it could be posted to again */
+            can_post: boolean;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            /** @description For reviewers: why it was not posted */
+            reason: string;
+            released_by: string;
+            /** @description For reviewers. waiting: on its way; posted; unclear: it may have been posted; failed, not_posted: it was not */
+            state: string;
+            text: string;
+        };
+        BoardReleaseDecision: {
             /**
-             * @description retry: look again and send it if it is safe; confirm: it arrived; send_again: it did not arrive, send it
+             * @description posted: it is there; post_again: it is not, post it
              * @enum {string}
              */
-            action: "retry" | "confirm" | "send_again";
+            action: "posted" | "post_again";
+            /** @description With post_again: the id of the place you were shown */
+            place?: string;
+        };
+        BoardReleaseInput: {
+            /**
+             * Format: int64
+             * @description How many releases the task had when you wrote this
+             */
+            after: number;
+            /** @description The id of the place you were shown. Empty: you were shown that it is not posted anywhere */
+            place: string;
+            /** @description Markdown. Credentials are taken out. */
+            text: string;
+        };
+        BoardResolution: {
+            /**
+             * @description retry: look again and send it if it is safe; confirm: it arrived; send_again: it did not arrive, send it; without_files: SpaceMan does not take the files, send it without them
+             * @enum {string}
+             */
+            action: "retry" | "confirm" | "send_again" | "without_files";
             /** @description With confirm: the inbox item in SpaceMan */
             inbox_item_id?: string;
+        };
+        BoardResult: {
+            /** Format: date-time */
+            received_at: string;
+            /** @description Something that looked like a credential was taken out */
+            secrets_removed: boolean;
+            text: string;
         };
         BoardReview: {
             comment: string;
@@ -3553,8 +3658,13 @@ export interface components {
             clear_read_token?: boolean;
             readonly has_inbox_token?: boolean;
             readonly has_read_token?: boolean;
-            /** @description API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own and queue:read_own; leave out to keep the stored one */
+            /** @description API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one */
             inbox_token?: string;
+            /**
+             * Format: int64
+             * @description The largest file SpaceMan takes, its http.max_upload_bytes; 0: its default of 25 MB. A task with a larger file is not sent before somebody decides
+             */
+            max_file_mb?: number;
             /** @description API token for discovery and knowledge: a viewer grant narrowed to space:read and memory:read; leave out to keep the stored one */
             read_token?: string;
             /** @description Where SpaceMan is, such as https://spaceman.example.com */
@@ -7742,6 +7852,110 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BoardDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "preview-release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardPlace"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "release-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardReleaseInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "resolve-release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                release: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardReleaseDecision"];
             };
         };
         responses: {

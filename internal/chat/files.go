@@ -74,6 +74,12 @@ func supply(ctx context.Context, tx *sqlitedb.Tx, conversation, platform, pays s
 	return announce(ctx, tx, conversation, platform, pays, m)
 }
 
+// hasLines reports whether text is in earlier as whole lines: a caption is not
+// dropped because its words are part of another one.
+func hasLines(earlier, text string) bool {
+	return strings.Contains("\n"+earlier+"\n", "\n"+text+"\n")
+}
+
 // join adds another message of an album to the request its first one made.
 func (s *Service) join(ctx context.Context, tx *sqlitedb.Tx, in Incoming) error {
 	var id, conv, state, request string
@@ -97,6 +103,15 @@ func (s *Service) join(ctx context.Context, tx *sqlitedb.Tx, in Incoming) error 
 		return err
 	}
 	piece, text, late := in.Message.ID, in.Message.Text, in
+	// A caption that was already answered on its own is not said a second time,
+	// also when the request of the album is queued again after a crash.
+	var captioned bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM invocations WHERE dedupe_key = ?)`, first.Key+":caption:"+piece).Scan(&captioned); err != nil {
+		return err
+	}
+	if captioned {
+		text = OnlyFiles
+	}
 	in.Message.ID = first.Message.ID
 	if err := announce(ctx, tx, conv, in.Platform, payer(who.Actor()), in.Message); err != nil {
 		return err
@@ -108,7 +123,7 @@ func (s *Service) join(ctx context.Context, tx *sqlitedb.Tx, in Incoming) error 
 	switch {
 	case state == "queued":
 		// A caption may be with any of them, and more than one may have one.
-		if text != OnlyFiles && !strings.Contains(first.Message.Text, text) {
+		if text != OnlyFiles && !hasLines(first.Message.Text, text) {
 			if first.Message.Text == OnlyFiles {
 				first.Message.Text, first.Args = text, in.Args
 				if first.Command != limited { // a caption does not lift the limit
@@ -149,21 +164,15 @@ func (s *Service) join(ctx context.Context, tx *sqlitedb.Tx, in Incoming) error 
 	}
 	// The answer has started without this caption: it is a request of its own,
 	// a reply to the album, whose files are then its files too.
-	if state != "queued" && piece != first.Message.ID && text != OnlyFiles && !strings.Contains(first.Message.Text, text) {
+	if state != "queued" && piece != first.Message.ID && text != OnlyFiles && !hasLines(first.Message.Text, text) {
 		late.Key, late.Album = first.Key+":caption:"+piece, false
 		late.Message.ReplyTo, late.Message.Attached = first.Message.ID, nil
-		var known bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM invocations WHERE dedupe_key = ?)`, late.Key).Scan(&known); err != nil {
+		next, err := ulid.NewPrefixed("inv")
+		if err != nil {
 			return err
 		}
-		if !known {
-			next, err := ulid.NewPrefixed("inv")
-			if err != nil {
-				return err
-			}
-			if _, err := s.add(ctx, tx, next, &late); err != nil {
-				return err
-			}
+		if _, err := s.add(ctx, tx, next, &late); err != nil {
+			return err
 		}
 	}
 	tx.AfterCommit(func() { kick(s.wake) })

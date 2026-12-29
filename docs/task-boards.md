@@ -31,7 +31,8 @@ is reviewed again. A file that is removed is deleted at once, unless a
 conversation still shows it; earlier revisions keep its name and size.
 
 A file that SpaceMate could not check for passwords and location data says "not
-checked". The files stay in SpaceMate for now: SpaceMan does not get them.
+checked". After the approval SpaceMan [gets the files](spaceman-integration.md#files)
+with the task.
 
 ## The columns
 

@@ -13,16 +13,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strings"
 	"time"
 )
 
 const (
-	timeout = 20 * time.Second
-	maxBody = 8 << 20
+	timeout       = 20 * time.Second
+	uploadTimeout = 2 * time.Minute
+	maxBody       = 8 << 20
 )
 
 // Client calls one SpaceMan with one API token.
@@ -103,12 +106,17 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	for k, v := range header {
 		req.Header[k] = v
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Accept", "application/json")
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	res, err := c.http.Do(req)
+	return c.send(c.http, req, out)
+}
+
+// send makes a request with the token and reads the answer into out.
+func (c *Client) send(client *http.Client, req *http.Request, out any) error {
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Accept", "application/json")
+	res, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -179,6 +187,57 @@ type NewInboxItem struct {
 	ContentType   string `json:"content_type"`
 	Urgency       string `json:"urgency"`
 	CorrelationID string `json:"correlation_id"`
+	// AttachmentIDs are uploads of the same space, at most 20. The key of the
+	// item covers them too.
+	AttachmentIDs []string `json:"attachment_ids,omitempty"`
+}
+
+// NewAttachment is a file that Upload sends.
+type NewAttachment struct {
+	Name, MediaType string
+	Size            int64
+	Content         io.Reader
+}
+
+// Upload stores a file in a space and returns its ID there. It needs the
+// permission attachment:write. SpaceMan answers a repeated key with the first
+// upload for 24 hours, and compares only the name and the size, so every file
+// needs a key of its own. An upload that no item uses is gone after 24 hours.
+func (c *Client) Upload(ctx context.Context, space, key string, f NewAttachment) (id string, err error) {
+	var frame bytes.Buffer
+	form := multipart.NewWriter(&frame)
+	if _, err := form.CreatePart(textproto.MIMEHeader{
+		"Content-Disposition": {multipart.FileContentDisposition("file", f.Name)}, "Content-Type": {f.MediaType},
+	}); err != nil {
+		return "", err
+	}
+	start := frame.Len()
+	if err := form.Close(); err != nil {
+		return "", err
+	}
+	b := frame.Bytes()
+	body := io.MultiReader(bytes.NewReader(b[:start]), io.LimitReader(f.Content, f.Size), bytes.NewReader(b[start:]))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/spaces/"+url.PathEscape(space)+"/attachments", body)
+	if err != nil {
+		return "", err
+	}
+	req.ContentLength = int64(len(b)) + f.Size
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	req.Header.Set("Idempotency-Key", key)
+	// A refusal comes before the content is sent, not in the middle of it.
+	req.Header.Set("Expect", "100-continue")
+	slow := *c.http
+	slow.Timeout = uploadTimeout
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := c.send(&slow, req, &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", errors.New("SpaceMan's answer names no attachment")
+	}
+	return out.ID, nil
 }
 
 // CreateInboxItem files an item. SpaceMan answers a repeated key of the same
@@ -235,6 +294,9 @@ type Task struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Status string `json:"status"`
+	// Result is what the agent wrote at the end, for its space: internal until a
+	// reviewer decides otherwise.
+	Result string `json:"result"`
 }
 
 // Task returns a task; a token with queue:read_own sees those its own inbox
