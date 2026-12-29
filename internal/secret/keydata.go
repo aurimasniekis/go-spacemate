@@ -37,8 +37,10 @@ func keyData(rest []byte) int {
 			c.add(b)
 			capitals = capitals && classOf(b) == capital
 		}
-		random = random || c.rises > 0 || c.digits > 0
-		odd = odd || capitals
+		// Names in code and of products mix small letters and capitals, so
+		// that alone is only a doubt.
+		random = random || c.digits > 0
+		odd = odd || capitals || c.rises > 0
 	}
 	switch {
 	case random:

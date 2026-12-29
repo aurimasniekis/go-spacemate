@@ -66,8 +66,9 @@ whose structure is damaged or unusual is kept as it is and not marked as checked
 
 Credentials are removed from plain text. When data of a private key follows its
 first line and the last line is missing, everything up to the end of the text
-goes. When only the first line is there, only that goes; if a part of a key may
-be left, the text is not marked as checked.
+goes. Otherwise only the first line goes. One word on the line after it that may
+be the little that is left of a key, such as a name in code, stays. If a part of
+a key may be left, the text is not marked as checked.
 
 Give the server at least 1 GB of memory. In trials with files and images at the
 limits, crafted ones too and sent together, it needed up to about 550 MB, and its

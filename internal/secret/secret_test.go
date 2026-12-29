@@ -193,6 +193,14 @@ func TestMentionAndMore(t *testing.T) {
 			t.Errorf("%s: %d, sure %v, %q", name, n, sure, got)
 		}
 	}
+	// One word that is not written like one does not say that a key was cut off,
+	// but it may be the little that is left of one.
+	for _, word := range []string{"myVar=1", "loadKey();", "GitHub", "keyData:"} {
+		rest := "\n" + word + "\n" + prose
+		if got, n, sure := secret.Remove([]byte("See " + first + rest)); string(got) != "See "+secret.Removed+rest || n != 1 || sure {
+			t.Errorf("%s: %d, sure %v, %q", word, n, sure, got)
+		}
+	}
 	// The other end of a key, whose first line is missing.
 	if got, n, sure := secret.Remove([]byte("q8Rz\n" + last + "\n")); n != 0 || sure || string(got) != "q8Rz\n"+last+"\n" {
 		t.Errorf("%d, sure %v, %q", n, sure, got)
