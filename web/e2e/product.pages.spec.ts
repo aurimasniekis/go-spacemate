@@ -21,6 +21,7 @@ const pages: [name: string, path: string, heading: string | RegExp][] = [
   ['settings-spaceman', '/settings/spaceman', 'SpaceMan'],
   ['settings-assistant', '/settings/assistant', 'Assistant'],
   ['settings-slack', '/settings/slack', 'Slack'],
+  ['settings-discord', '/settings/discord', 'Discord'],
   ['settings-files', '/settings/files', 'Files'],
   ['settings-retention', '/settings/retention', 'Retention'],
   ['settings-clients', '/settings/clients', 'Client access'],

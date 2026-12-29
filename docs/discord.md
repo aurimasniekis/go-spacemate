@@ -1,0 +1,122 @@
+# Discord
+
+SpaceMate connects to Discord with a bot. It opens the connection itself, so it
+needs no public address. One bot can be on several servers.
+
+## Set it up
+
+1. Open <https://discord.com/developers/applications>, **New Application**, and
+   name it SpaceMate.
+2. Under **Installation**, keep only the server install (Guild Install) and set
+   the install link to none. Under **Bot**, turn **Public Bot** off, so that nobody
+   else can invite the bot.
+3. Under **Bot**, **Privileged Gateway Intents**, turn on **Message Content
+   Intent**. Leave the other two off.
+4. Under **Bot**, make a token (**Reset Token**) and copy it. Discord shows it
+   once. Never paste it into a chat or a task.
+5. Enter it under Settings, Discord and turn the connection on. The page says
+   whether it is connected and what is missing.
+6. Open the invitation link on that page and choose the server. That needs the
+   right to manage the server.
+7. In Discord, let the bot's role see only the channels it is for. The next
+   section says why.
+8. Mention the bot once in a channel. The channel appears under Settings,
+   Channels with the name of its server, such as "#orbit-dev (Acme)". There you
+   [connect it to a space](channel-bindings.md).
+9. [Link your account](identity-linking.md) with a code.
+
+## Discord sends every message
+
+This differs from Slack. Discord sends the bot every message of every channel it
+can see, not only mentions. SpaceMate looks whether a message is for it. What is
+not, it drops at once: it does not store it, log it or show it to the assistant.
+So let the bot see only the channels it is for.
+
+When somebody mentions the bot in a thread, SpaceMate reads that thread and
+stores it with the conversation, as in Slack.
+
+## Who may ask
+
+Strangers can often join a Discord server, and each question costs money. So in a
+newly connected Discord channel **only members of the space** may ask. A manager
+can open the channel to everybody there: turn off **Only members of the space may
+ask** under Settings, Channels. This only has an effect if the space takes part
+with [whoever is in the channel](channel-bindings.md#who-may-use-it).
+
+The limits for each person and each space under Settings, Assistant hold in any
+case.
+
+## Permissions
+
+| Permission | For |
+| ---------- | --- |
+| View Channels | seeing the channels it is for |
+| Send Messages | saying why it cannot answer in a thread |
+| Read Message History | reading the thread of a mention |
+| Create Public Threads | starting a thread for an answer |
+| Send Messages in Threads | answering |
+
+The invitation link asks for exactly these. The bot needs no administrator rights
+and cannot mention everybody.
+
+### Without the Message Content Intent
+
+The bot then still hears mentions, direct messages and commands, and answers
+them. But in a thread it does not see what others wrote. The assistant is told
+so, and proposes no task from a discussion it cannot read. Settings, Discord says
+that the switch is off. After turning it on, turn the connection off and on
+again.
+
+## Use it
+
+| | |
+| --- | --- |
+| `@SpaceMate why is the sync slow?` | asks; the answer is in a thread |
+| `@SpaceMate make a task of this` | proposes what the thread agreed on |
+| **Create a task**, in the menu of a message under **Apps** | proposes from that message; only you see the answer |
+| `/spacemate status ORB-42` | only you see the answer |
+| a direct message | works without a mention |
+
+- A mention at the top of a channel starts a thread, and the answer is in it. In a
+  thread or a post of a forum, the answer is there.
+- The bot's role has the same name as the bot. A mention of either counts, if it
+  is written in the text.
+- A reply to the bot without a mention counts only if you turn that on for the
+  channel.
+- An edited message is no new request.
+- An answer starts with a mention of whoever asked and notifies nobody else.
+- A long answer comes in up to 8 messages.
+- If the answer to a command takes longer than about 15 minutes, it comes as a
+  direct message.
+- If the bot may not start a thread, it does not answer openly in the channel. It
+  says which permission is missing.
+- For a direct message you must share a server with the bot and allow direct
+  messages from members of the server.
+
+## Files and pictures
+
+Send them with the mention, in the thread, or in a direct message. SpaceMate
+fetches the files of the request, of the message a shortcut was used on, and the
+newest 10 of the thread before it, up to 50 MB, when somebody who has access asks.
+Files come only from Discord's own file host. Pictures that Discord shows for a
+link are not fetched. What is not taken is named under the answer. The
+[limits](configuration.md#files) are the same as on the web.
+
+`/spacemate` cannot have files. Send them with a mention.
+
+## When the connection ends
+
+Discord ends connections regularly. SpaceMate connects again and gets what came
+in between; nobody hears of it unless it takes longer than a minute.
+
+A short restart of SpaceMate loses nothing either. Discord keeps messages for it
+for a few minutes. **What is written while SpaceMate is off for longer gets no
+answer.** Ask again then.
+
+Discord resets the token of a bot that signs in more than 1,000 times in 24 hours.
+SpaceMate stops before that and says when it goes on.
+
+## What it cannot do
+
+It does not listen in voice channels, send files, or offer buttons. Discord does
+not tell bots e-mail addresses, so people can only be linked with a code.

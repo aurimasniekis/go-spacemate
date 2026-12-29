@@ -12,7 +12,7 @@ it is done, what SpaceMan says, and the discussion with the whole history.
 
 **New task** asks for a title and a type. While you type it shows tasks that may
 ask for the same. You can also propose from [Slack](slack.md),
-[Telegram](telegram.md), a [conversation](conversation-model.md) or an
+[Telegram](telegram.md), [Discord](discord.md), a [conversation](conversation-model.md) or an
 [MCP client](mcp.md). All of them make the same kind of proposal.
 
 You can reword or withdraw your proposal until it is approved. Each new wording

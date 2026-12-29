@@ -55,7 +55,7 @@ const deliveries: Record<Task['delivery'], { label: string; tone: Tone }> = {
   failed: { label: 'Not delivered', tone: 'danger' },
 }
 
-export const sources: Record<string, string> = { web: 'Web', api: 'API', mcp: 'MCP client', slack: 'Slack', telegram: 'Telegram' }
+export const sources: Record<string, string> = { web: 'Web', api: 'API', mcp: 'MCP client', slack: 'Slack', telegram: 'Telegram', discord: 'Discord' }
 
 export const StateBadge = ({ state }: { state: TaskState }) => (
   <Badge tone={states[state].tone} dot>

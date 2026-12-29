@@ -47,6 +47,9 @@ function ChatAccounts() {
               <li className="flex flex-wrap items-center gap-2">
                 Slack: <Code>/spacemate link {code.data.code}</Code> <CopyButton iconOnly text={`/spacemate link ${code.data.code}`} />
               </li>
+              <li className="flex flex-wrap items-center gap-2">
+                Discord: <Code>link {code.data.code}</Code> <CopyButton iconOnly text={`link ${code.data.code}`} />
+              </li>
               <li>
                 It ends <RelativeTime value={code.data.expires_at} />.
               </li>

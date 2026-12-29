@@ -26,7 +26,7 @@ Who is not a member gets the same answer as for a space that does not exist.
 
 | Through | Bounded by |
 | ------- | ---------- |
-| A Slack or Telegram channel | the channel's settings; never review |
+| A Slack, Telegram or Discord channel | the channel's settings; never review |
 | A direct message | the linked account; never review |
 | The assistant | the person who asks, and the place they ask in; never review |
 | An API token or MCP client | its owner, the token's permissions, and its limits; never review |

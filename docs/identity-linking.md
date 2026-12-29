@@ -1,13 +1,13 @@
 # Linking accounts
 
-SpaceMate must know who writes to it in Slack or Telegram. The same name is not
+SpaceMate must know who writes to it in Slack, Telegram or Discord. The same name is not
 enough. A code always works; in Slack an e-mail address can do it too.
 
 ## With a code
 
 1. On the web, open Settings, Chat accounts and make a code.
 2. Send it to the bot in a direct message: `/link CODE` in Telegram,
-   `/spacemate link CODE` in Slack.
+   `/spacemate link CODE` in Slack, `link CODE` in Discord.
 
 The code works once and for ten minutes. A new code replaces the old one.
 

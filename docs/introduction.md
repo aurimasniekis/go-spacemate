@@ -12,8 +12,8 @@ SQLite file.
 ## How it works
 
 1. **Ask or propose.** On the web, in a [Slack](slack.md) thread, in
-   [Telegram](telegram.md) or from an [MCP client](mcp.md). The
-   [assistant](conversation-model.md) answers, and turns a discussion into a
+   [Telegram](telegram.md) or [Discord](discord.md), or from an
+   [MCP client](mcp.md). The [assistant](conversation-model.md) answers, and turns a discussion into a
    proposal.
 2. **Review.** Everything proposed waits on the [board](task-boards.md) of its
    space. People discuss it and ask back.

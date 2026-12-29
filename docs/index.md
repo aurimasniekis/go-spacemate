@@ -3,7 +3,7 @@ layout: home
 hero:
   name: SpaceMate
   text: Where people and agents meet
-  tagline: Ask about a project, propose work and approve it. On the web, in Slack and in Telegram. SpaceMan's agents do the rest.
+  tagline: Ask about a project, propose work and approve it. On the web, in Slack, Telegram and Discord. SpaceMan's agents do the rest.
   image:
     src: /logo.svg
     alt: SpaceMate logo
@@ -22,7 +22,7 @@ features:
     details: Claude Code answers from the board and the documents you select. It has no shell, no files and no way to approve.
     link: /inquiry-role
   - title: In the threads you have
-    details: Mention it in Slack or Telegram. It reads that thread and leaves alone what is not addressed to it.
+    details: Mention it in Slack, Telegram or Discord. It reads that thread and leaves alone what is not addressed to it.
     link: /slack-thread-model
   - title: Delivery you can trust
     details: An approved task reaches SpaceMan once, also after an outage or a restart. When that is uncertain, a person decides.

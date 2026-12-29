@@ -52,6 +52,7 @@ export default defineConfig({
           { text: 'Slack', link: '/slack' },
           { text: 'Slack threads', link: '/slack-thread-model' },
           { text: 'Telegram', link: '/telegram' },
+          { text: 'Discord', link: '/discord' },
           { text: 'Channels', link: '/channel-bindings' },
           { text: 'Linking accounts', link: '/identity-linking' },
         ],

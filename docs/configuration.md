@@ -17,7 +17,7 @@ while the server runs, or [Terraform](terralink.md) does.
 | SpaceMan | its address and two tokens |
 | Assistant | Claude, limits and extra instructions |
 | Files | how large files may be, how many, and how much in all |
-| Slack, Telegram | the bots |
+| Slack, Telegram, Discord | the bots |
 | Webhooks, MCP, Pulse | connections to other systems |
 | Retention | how long logs and the files of closed tasks are kept |
 
@@ -38,8 +38,9 @@ SPACEMATE_FEATURES_PULSE=true
 SpaceMate keeps files of every type in its database. In the web chat, the button
 beside the message box adds them; dropping and pasting work too, and also in the
 form of a [task](task-boards.md#files). A message there needs some text. Files
-also come from [Slack](slack.md#files-and-pictures) and
-[Telegram](telegram.md#files-and-pictures). What the assistant does with them:
+also come from [Slack](slack.md#files-and-pictures),
+[Telegram](telegram.md#files-and-pictures) and
+[Discord](discord.md#files-and-pictures). What the assistant does with them:
 [conversations](conversation-model.md#what-the-assistant-reads). These limits are
 under Settings, Files. A lower limit is for new files; what is stored stays.
 

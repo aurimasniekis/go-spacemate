@@ -7,7 +7,7 @@ This project follows [Semantic Versioning](https://semver.org).
 First version.
 
 - Boards for SpaceMan spaces with review, approval and delivery to the inbox
-- An assistant with Claude Code, on the web, in Slack and in Telegram
+- An assistant with Claude Code, on the web, in Slack, Telegram and Discord
 - Accounts have an e-mail address, and Slack can link people by it
 - Boards use the whole width of the window
 - Activity and the Review queue use the whole width, and switching between
@@ -67,6 +67,12 @@ First version.
   without it
 - Files from Telegram: photos, documents, voice, audio and video, also of the
   message replied to. An album in a direct message is one request
+- Discord: a bot that answers mentions in threads, direct messages, `/spacemate`
+  and "Create a task" on a message, on several servers at once, with files. It
+  needs no public address. In a new Discord channel only members of the space may
+  ask until a manager opens it
+- A channel can be limited to the members of its space, also when the space is
+  open to whoever is in a channel
 - Files that are not taken are named under the answer with the reason
 - A file that was sent in a conversation and is then chosen for a task, or the other
   way round, is refused with the right reason

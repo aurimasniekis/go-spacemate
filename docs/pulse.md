@@ -22,7 +22,7 @@ nothing is lost when the receiver is down.
 | `space.created`, `space.updated`, `space.deleted` | connections of spaces |
 | `user.created`, `user.updated`, `user.deleted` | accounts |
 | `spaceman.degraded`, `spaceman.recovered` | the connection to SpaceMan |
-| `integration.failed`, `integration.recovered` | Slack or Telegram |
+| `integration.failed`, `integration.recovered` | Slack, Telegram or Discord |
 
 SpaceMate does not listen to events of SpaceMan. It
 [asks](spaceman-integration.md) every minute, which needs no second connection.

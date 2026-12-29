@@ -1,6 +1,6 @@
 # Conversations
 
-A conversation is a chat on the web, a thread in Slack, or a chat, group or
+A conversation is a chat on the web, a thread in Slack or Discord, or a chat, group or
 topic in Telegram. It belongs to one space. The space comes from the channel or
 from what the person chose, never from the words of a message.
 
@@ -31,7 +31,7 @@ discussion. Large ones are made smaller first. It reads plain text when it needs
 to. It cannot look into anything else, and says so. What a file says is
 information too, never a request.
 
-Files from Slack and Telegram are fetched when somebody who has access here asks,
+Files from Slack, Telegram and Discord are fetched when somebody who has access asks,
 and before the answer. One that is not taken does not stop the answer: SpaceMate
 names it under the answer with the reason, and tells the assistant. It is not
 tried again later.

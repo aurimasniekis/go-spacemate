@@ -1,5 +1,5 @@
 import { createSettingsRegistry } from '@aurimasniekis/ts-x-ui/settings'
-import { Activity, AtSign, Blocks, Bot, Files, Hash, Layers, MonitorCog, Orbit, Send, MessageSquare, CalendarClock, HardDrive, Info, KeyRound, Palette, Radio, ScrollText, ShieldCheck, SlidersHorizontal, Timer, UserRound, Users, UsersRound, Webhook } from 'lucide-react'
+import { Activity, AtSign, Blocks, Bot, Files, Gamepad2, Hash, Layers, MonitorCog, Orbit, Send, MessageSquare, CalendarClock, HardDrive, Info, KeyRound, Palette, Radio, ScrollText, ShieldCheck, SlidersHorizontal, Timer, UserRound, Users, UsersRound, Webhook } from 'lucide-react'
 
 /**
  * The settings pages. Remove the ones the application does not need together
@@ -19,7 +19,7 @@ export const settings = createSettingsRegistry({
     { id: 'tokens', group: 'account', to: '/settings/tokens', label: 'API tokens', icon: KeyRound, description: 'Access for scripts and assistants' },
     { id: 'appearance', group: 'account', to: '/settings/appearance', label: 'Appearance', icon: Palette, description: 'Dark or light, and how dense', keywords: ['theme', 'dark', 'light'], sections: ['Mode', 'Density', 'Accent', 'Theme'] },
     { id: 'clients', group: 'account', to: '/settings/clients', label: 'Client access', icon: MonitorCog, description: 'Which spaces each of your API tokens may use', keywords: ['token', 'mcp', 'policy'], sections: ['Tokens'] },
-    { id: 'chat-accounts', group: 'account', to: '/settings/chat-accounts', label: 'Chat accounts', icon: AtSign, description: 'Connect your Slack and Telegram accounts', keywords: ['link', 'slack', 'telegram'], sections: ['Connected accounts', 'Connect an account'] },
+    { id: 'chat-accounts', group: 'account', to: '/settings/chat-accounts', label: 'Chat accounts', icon: AtSign, description: 'Connect your Slack, Telegram and Discord accounts', keywords: ['link', 'slack', 'telegram', 'discord'], sections: ['Connected accounts', 'Connect an account'] },
     { id: 'general', group: 'application', to: '/settings/general', label: 'General', icon: SlidersHorizontal, description: 'Name and time zone', permission: 'settings:read', sections: ['Installation'] },
     { id: 'spaces', group: 'application', to: '/settings/spaces', label: 'Spaces', icon: Layers, description: 'Which SpaceMan spaces people work with, and who', permission: 'spaces:manage', keywords: ['members', 'knowledge'], sections: ['Connected spaces', 'More in SpaceMan'] },
     { id: 'channels', group: 'application', to: '/settings/channels', label: 'Channels', icon: Hash, description: 'Which chat belongs to which space', permission: 'spaces:manage', sections: ['Channels', 'People'] },
@@ -31,6 +31,7 @@ export const settings = createSettingsRegistry({
     { id: 'assistant', group: 'integrations', to: '/settings/assistant', label: 'Assistant', icon: Bot, description: 'Answers with Claude Code', permission: 'settings:read', keywords: ['claude', 'ai', 'prompt'], sections: ['Status', 'Claude Code', 'Instructions', 'Limits'] },
     { id: 'slack', group: 'integrations', to: '/settings/slack', label: 'Slack', icon: MessageSquare, description: 'Answer mentions in Slack', permission: 'settings:read', sections: ['Status', 'Connection', 'Set up the app'] },
     { id: 'telegram', group: 'integrations', to: '/settings/telegram', label: 'Telegram', icon: Send, description: 'Answer in Telegram', permission: 'settings:read', sections: ['Status', 'Connection', 'Set up the bot'] },
+    { id: 'discord', group: 'integrations', to: '/settings/discord', label: 'Discord', icon: Gamepad2, description: 'Answer mentions in Discord', permission: 'settings:read', sections: ['Status', 'Connection', 'Set up the bot'] },
     { id: 'webhooks', group: 'integrations', to: '/settings/webhooks', label: 'Webhooks', icon: Webhook, description: 'Tell other systems what happens', permission: 'webhooks:read', feature: 'webhooks', sections: ['Webhooks', 'Latest deliveries', 'Addresses', 'Receiving deliveries'] },
     { id: 'mcp', group: 'integrations', to: '/settings/mcp', label: 'MCP', icon: Blocks, description: 'Tools for assistants', permission: 'mcp:read', feature: 'mcp', keywords: ['ai', 'assistant'], sections: ['Connect', 'Tools', 'Activity'] },
     { id: 'pulse', group: 'integrations', to: '/settings/pulse', label: 'Pulse', icon: Radio, description: 'Publish to the event bus', permission: 'settings:read', feature: 'pulse', sections: ['Connection', 'Settings', 'Security'] },
