@@ -9,6 +9,7 @@
 #
 #   scripts/https-test.sh spacemate:ci
 set -euo pipefail
+shopt -s inherit_errexit
 
 image=$1
 peer_image=node:24-bookworm-slim
@@ -16,6 +17,7 @@ name=https-test-$$
 dir=$(mktemp -d)
 bundle=/etc/ssl/certs/ca-certificates.crt
 password=https-test-only
+origin=http://localhost:8090 # what the server is told people open
 
 cleanup() {
   docker rm -fv "$name" "$name-peer" "$name-copy" >/dev/null 2>&1 || true
@@ -57,20 +59,21 @@ status() {
   docker rm -fv "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --network "$name" --read-only --tmpfs /tmp --cap-drop ALL \
     --security-opt no-new-privileges:true -e SPACEMATE_BOOTSTRAP_PASSWORD="$password" \
-    -p 127.0.0.1::8090 "$@" "$image" >/dev/null
-  local url csrf
+    -e SPACEMATE_HTTP_EXTERNAL_URL="$origin" -p 127.0.0.1::8090 "$@" "$image" >/dev/null
+  local url csrf etag
   url=http://$(docker port "$name" 8090/tcp | head -n 1)
   for _ in $(seq 1 30); do
     curl -fsS "$url/readyz" >/dev/null 2>&1 && break
     sleep 1
   done
   api() {
-    curl -fsS -b "$dir/cookies" -c "$dir/cookies" -H "Origin: $url" -H 'Content-Type: application/json' "$@"
+    curl -fsS -b "$dir/cookies" -c "$dir/cookies" -H "Origin: $origin" -H 'Content-Type: application/json' "$@"
   }
   rm -f "$dir/cookies"
   csrf=$(api -d "{\"username\":\"admin\",\"password\":\"$password\"}" "$url/api/v1/auth/login" |
     sed -n 's/.*"csrf_token":"\([^"]*\)".*/\1/p')
-  api -X PUT -H "X-CSRF-Token: $csrf" "$url/api/v1/settings/spaceman" \
+  etag=$(api -D - -o /dev/null "$url/api/v1/settings/spaceman" | tr -d '\r' | sed -n 's/^etag: //Ip')
+  api -X PUT -H "X-CSRF-Token: $csrf" -H "If-Match: $etag" "$url/api/v1/settings/spaceman" \
     -d '{"url":"https://spaceman.test:8443","read_token":"test-reading","inbox_token":"test-inbox"}' >/dev/null
   api "$url/api/v1/spaceman/status"
 }
