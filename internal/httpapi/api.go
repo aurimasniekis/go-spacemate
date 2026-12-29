@@ -34,13 +34,25 @@ var CookieName = config.Ident() + "_session"
 // Rule says who may call an operation. The zero Rule lets nobody in.
 type Rule struct {
 	public, signedIn bool
-	perm             rbac.Permission
+	perm, or         rbac.Permission
 }
 
 // Public allows everyone, SignedIn every user, and Can the holders of perm.
 func Public() Rule                  { return Rule{public: true} }
 func SignedIn() Rule                { return Rule{signedIn: true} }
 func Can(perm rbac.Permission) Rule { return Rule{perm: perm} }
+
+// Or also lets the holders of another permission in.
+func (r Rule) Or(perm rbac.Permission) Rule { r.or = perm; return r }
+
+// need names what the rule asks for.
+func (r Rule) need(quote string) string {
+	s := quote + r.perm.String() + quote
+	if r.or != (rbac.Permission{}) {
+		s += " or " + quote + r.or.String() + quote
+	}
+	return s
+}
 
 // Check authorizes the principal of ctx.
 func (r Rule) Check(ctx context.Context) error {
@@ -53,10 +65,10 @@ func (r Rule) Check(ctx context.Context) error {
 		return apperr.New(apperr.CodeUnauthenticated, "sign in or send an API token")
 	case p.Limited:
 		return apperr.New(apperr.CodeMFARequired, "the second factor is missing")
-	case r.signedIn || r.perm != (rbac.Permission{}) && p.Can(r.perm):
+	case r.signedIn || r.perm != (rbac.Permission{}) && p.Can(r.perm) || r.or != (rbac.Permission{}) && p.Can(r.or):
 		return nil
 	default:
-		return apperr.New(apperr.CodeForbidden, "this needs the permission %s", r.perm)
+		return apperr.New(apperr.CodeForbidden, "this needs the permission %s", r.need(""))
 	}
 }
 
@@ -108,7 +120,7 @@ func Add[I, O any](ops *Operations, op huma.Operation, rule Rule, h func(context
 	if !rule.public {
 		op.Security = []map[string][]string{{"session": {}}, {"token": {}}}
 		if rule.perm != (rbac.Permission{}) {
-			op.Description = joinParagraphs(op.Description, "Requires `"+rule.perm.String()+"`.")
+			op.Description = joinParagraphs(op.Description, "Requires "+rule.need("`")+".")
 		}
 	}
 	ops.register = append(ops.register, func(api huma.API) {
@@ -167,7 +179,7 @@ var installErrors = sync.OnceFunc(func() { humakit.Install() })
 func (ops *Operations) Document(op huma.Operation, rule Rule, status int, out reflect.Type) {
 	op.Extensions = map[string]any{mcpserver.ExtClass: "excluded"}
 	op.Security = []map[string][]string{{"session": {}}, {"token": {}}}
-	op.Description = joinParagraphs(op.Description, "Requires `"+rule.perm.String()+"`.")
+	op.Description = joinParagraphs(op.Description, "Requires "+rule.need("`")+".")
 	ops.docs = append(ops.docs, func(api huma.API) {
 		doc := api.OpenAPI()
 		body := map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}

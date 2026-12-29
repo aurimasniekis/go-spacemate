@@ -173,8 +173,8 @@ func masterKey(cfg config.Config, log *slog.Logger) (keyring.KeyWrapper, error) 
 func (a *App) wire(ctx context.Context, o Options) error {
 	// The roles are only read when somebody asks, after every module is known.
 	a.Spaces = spaces.New(a.Store, func() rbac.Policy { return identity.Policy(a.permissions()) }, a.log)
-	a.Board = board.New(a.Store, a.Spaces, a.log, a.URL)
 	a.Files = files.New(a.Store, a.cfg.Data.Dir)
+	a.Board = board.New(a.Store, a.Spaces, a.Files, a.log, a.URL)
 	if o.Runtime == nil {
 		o.Runtime = claude.Runtime{}
 	}

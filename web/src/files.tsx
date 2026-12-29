@@ -6,34 +6,40 @@ import { useQuery } from '@tanstack/react-query'
 import { Download, File as FileIcon, ImageOff, RotateCw } from 'lucide-react'
 import { api, client, type Schemas } from '@/api'
 
-type StoredFile = Schemas['FilesFile']
+export type StoredFile = Schemas['FilesFile']
 
-/** The files that go with the next message. They are uploaded as they are added. */
-export function useAttachments() {
+/**
+ * The files that go with the next message, or with a task: `kept` are those of the
+ * task that stay, `had` those it had. They are uploaded as they are added.
+ */
+export function useAttachments(task?: { kept: string[]; had: number }) {
   const limits = useQuery({ queryKey: ['file-limits'], queryFn: ({ signal }) => api.get('/files/limits', { signal }) }).data
   const uploads = useFileUpload<StoredFile>({ path: '/files', field: 'file', multiple: true, concurrency: 2, maxSize: limits?.file_bytes })
   const { items } = uploads
-  const most = limits?.message_files
+  const most = task ? limits?.task_files : limits?.message_files
+  const kept = task?.kept ?? []
+  const count = kept.length + items.length
   const failed = items.filter((i) => i.status === 'failed')
   const coming = items.filter((i) => i.status === 'waiting' || i.status === 'uploading')
   const [bad] = failed
   const problem =
-    most && items.length > most
-      ? `A message may have at most ${most} files. Remove some.`
+    // A task that has more than the limit allows today keeps them.
+    most && count > Math.max(most, task?.had ?? 0)
+      ? `A ${task ? 'task' : 'message'} may have at most ${most} files. Remove some.`
       : bad && (failed.length === 1 ? `“${short(bad.file.name)}” was not uploaded. Try it again or remove it.` : `“${short(bad.file.name)}” and ${failed.length - 1} more were not uploaded. Try them again or remove them.`)
   const [next] = coming
   return {
     ...uploads,
     problem,
-    /** Why the message cannot be sent yet, as far as the files are the reason. */
+    /** Why it cannot be sent yet, as far as the files are the reason. */
     reason: problem ?? (next && `Wait for ${coming.length === 1 ? `“${short(next.file.name)}”` : `${coming.length} files`} to upload.`),
     /** An error of a send, with the file it is about by its name. */
     explain: (error: unknown): never => {
-      throw named(error, items)
+      throw named(error, items, task && kept.length)
     },
-    /** Every file has arrived, so the message can be sent. */
+    /** Every file has arrived, so it can be sent. */
     ready: !problem && items.every((i) => i.status === 'done'),
-    ids: items.flatMap((i) => (i.result ? [i.result.id] : [])),
+    ids: [...kept, ...items.flatMap((i) => (i.result ? [i.result.id] : []))],
     /** Takes out the files that were sent. What was added meanwhile stays. */
     sent: (ids: string[]) => items.filter((i) => i.result && ids.includes(i.result.id)).forEach((i) => uploads.remove(i.id)),
   }
@@ -47,17 +53,20 @@ function short(name: string) {
   return c.length <= 44 ? name : `${c.slice(0, 28).join('')}…${c.slice(-12).join('')}`
 }
 
-function named(error: unknown, items: { file: File; result?: StoredFile }[]) {
+/** `kept` is how many files of a task come before the uploads; undefined: they go with a message. */
+function named(error: unknown, items: { file: File; result?: StoredFile }[], kept?: number) {
   if (!(error instanceof ApiError)) return error
   for (const field of error.fields) {
     const at = /^body\.file_ids\[(\d+)\]$/.exec(field.field)
     // As `ids` above counts them.
-    const item = at && items.filter((i) => i.result)[Number(at[1])]
+    const item = at && items.filter((i) => i.result)[Number(at[1]) - (kept ?? 0)]
     if (!item) continue
     const name = short(item.file.name)
     const text =
       field.message === 'sent_already'
-        ? `“${name}” was sent already, so your message may have arrived. Look at the conversation before you send again.`
+        ? kept === undefined
+          ? `“${name}” was sent already, so your message may have arrived. Look at the conversation before you send again.`
+          : `“${name}” is in a task already, so your proposal may have arrived. Look at the board before you propose again.`
         : `“${name}” is not there any more. Remove it and add it again.`
     return new ApiError(error.status, error.code, text, { requestId: error.requestId })
   }
@@ -65,7 +74,13 @@ function named(error: unknown, items: { file: File; result?: StoredFile }[]) {
 }
 
 /** The button that chooses files. On a phone it offers the camera and the pictures. */
-export function AttachButton({ files, disabled }: { files: Attachments; disabled?: boolean }) {
+export function AttachButton({ files, disabled, label }: { files: Attachments; disabled?: boolean; label?: boolean }) {
+  if (label)
+    return (
+      <FileInput multiple disabled={disabled} onFiles={files.add} aria-label="Add files" className="justify-self-start">
+        Add files
+      </FileInput>
+    )
   return (
     <FileInput multiple disabled={disabled} onFiles={files.add} aria-label="Add files" className="shrink-0 gap-0 px-2">
       <span className="sr-only">Add files</span>
@@ -73,8 +88,25 @@ export function AttachButton({ files, disabled }: { files: Attachments; disabled
   )
 }
 
-/** How the chosen files are doing, each with a way to take it out or to try again. */
-export function AttachList({ files }: { files: Attachments }) {
+/** What a form needs to take files that are dropped on it or pasted into it. */
+export const takesFiles = (add: (files: FileList) => void) => ({
+  // Without this a file dropped here would open in place of the page.
+  onDragOver: (e: React.DragEvent) => e.dataTransfer.types.includes('Files') && e.preventDefault(),
+  onDrop: (e: React.DragEvent) => {
+    if (!e.dataTransfer.files.length) return
+    e.preventDefault()
+    add(e.dataTransfer.files)
+  },
+  onPaste: (e: React.ClipboardEvent) => {
+    // A picture or a file that was copied. Copied text often brings a picture of itself, which is not meant.
+    if (!e.clipboardData.files.length || e.clipboardData.types.includes('text/plain')) return
+    e.preventDefault()
+    add(e.clipboardData.files)
+  },
+})
+
+/** How the chosen files are doing, each with a way to take it out or to try again. It scrolls by itself unless it is in a dialog, which does. */
+export function AttachList({ files, inDialog }: { files: Attachments; inDialog?: boolean }) {
   const box = React.useRef<HTMLDivElement>(null)
   const failed = files.items.filter((i) => i.status === 'failed').map((i) => i.id).join()
   // The first that failed comes into view. Again when the others have arrived:
@@ -84,14 +116,23 @@ export function AttachList({ files }: { files: Attachments }) {
   }, [failed, files.busy])
   if (!files.items.length) return null
   return (
-    <div ref={box} className="mx-auto mb-2 grid max-h-36 max-w-3xl grid-cols-1 overflow-y-auto">
+    <div ref={box} className={inDialog ? 'grid grid-cols-1' : 'mx-auto mb-2 grid max-h-36 max-w-3xl grid-cols-1 overflow-y-auto'}>
       {/* The list of the library's drop zone, without the zone: the box below takes dropped files itself. */}
       <FileDropzone uploads={files} onFiles={files.add} className="[&>[role=group]]:hidden" />
     </div>
   )
 }
 
-const address = (conversation: string, file: string) => client.url(`/conversations/${encodeURIComponent(conversation)}/files/${encodeURIComponent(file)}`)
+/** What the reader should know about a file besides its size. */
+function marks(f: StoredFile) {
+  const said = []
+  if (!f.checked) said.push('not checked')
+  if (f.secrets_removed) said.push(f.secrets_removed === 1 ? '1 credential removed' : `${f.secrets_removed} credentials removed`)
+  return said.join(', ')
+}
+
+/** Size of a file, or that it is gone, and its marks. */
+export const about = (f: StoredFile, marked?: boolean) => [f.state === 'removed' ? 'removed' : formatBytes(f.size), marked && marks(f)].filter(Boolean).join(', ')
 
 /** The most room a small picture takes, in pixels. */
 const thumbnail = { width: 240, height: 180 }
@@ -134,10 +175,15 @@ function Picture({ src, file, href, width, height, onOpen }: { src: string; file
   )
 }
 
-/** The files of one message: pictures small, everything else by name. Without links only the names are shown. */
-export function MessageFiles({ conversation, files, links }: { conversation: string; files: StoredFile[]; links: boolean }) {
+/**
+ * The files of a message or a task: pictures small, everything else by name. `of`
+ * is what they belong to in the API; without it only the names are shown.
+ * `marked` says which ones were not checked.
+ */
+export function ShownFiles({ of, files, marked }: { of?: `/${'conversations' | 'tasks'}/${string}`; files: StoredFile[]; marked?: boolean }) {
   const [open, setOpen] = React.useState<StoredFile>()
-  const pictures = files.filter((f) => links && f.kind === 'image' && f.state === 'stored')
+  const address = (file: string) => client.url(`${of}/files/${encodeURIComponent(file)}`)
+  const pictures = files.filter((f) => of && f.kind === 'image' && f.state === 'stored')
   const rest = files.filter((f) => !pictures.includes(f))
   if (!files.length) return null
   return (
@@ -148,7 +194,12 @@ export function MessageFiles({ conversation, files, links }: { conversation: str
             const scale = Math.min(1, thumbnail.width / f.width, thumbnail.height / f.height)
             return (
               <li key={f.id} className="max-w-full">
-                <Picture src={`${address(conversation, f.id)}?preview=true`} file={f} href={address(conversation, f.id)} width={Math.max(1, Math.round(f.width * scale))} height={Math.max(1, Math.round(f.height * scale))} onOpen={() => setOpen(f)} />
+                <Picture src={`${address(f.id)}?preview=true`} file={f} href={address(f.id)} width={Math.max(1, Math.round(f.width * scale))} height={Math.max(1, Math.round(f.height * scale))} onOpen={() => setOpen(f)} />
+                {marked && marks(f) && (
+                  <Text size="meta" tone="secondary" className="mt-0.5">
+                    {marks(f)}
+                  </Text>
+                )}
               </li>
             )
           })}
@@ -159,15 +210,15 @@ export function MessageFiles({ conversation, files, links }: { conversation: str
           {rest.map((f) => (
             <li key={f.id} className="flex min-w-0 items-center gap-2">
               <FileIcon className="size-4 shrink-0 text-muted" aria-hidden="true" />
-              {links && f.state === 'stored' ? (
-                <a href={address(conversation, f.id)} download={f.name} className="min-w-0 py-1 break-all text-accent-fg underline">
+              {of && f.state === 'stored' ? (
+                <a href={address(f.id)} download={f.name} className="min-w-0 py-1 break-all text-accent-fg underline">
                   {f.name}
                 </a>
               ) : (
                 <span className="min-w-0 break-all">{f.name}</span>
               )}
               <Text as="span" size="meta" tone="secondary" className="shrink-0">
-                {f.state === 'removed' ? 'removed' : formatBytes(f.size)}
+                {about(f, marked)}
               </Text>
             </li>
           ))}
@@ -181,13 +232,13 @@ export function MessageFiles({ conversation, files, links }: { conversation: str
             description={`${open.width} × ${open.height} pixels, ${formatBytes(open.size)}`}
             footer={
               <Button asChild>
-                <a href={address(conversation, open.id)} download={open.name}>
+                <a href={address(open.id)} download={open.name}>
                   <Download aria-hidden="true" /> Download
                 </a>
               </Button>
             }
           >
-            <img src={`${address(conversation, open.id)}?preview=true`} alt={open.name} className="mx-auto max-h-[60vh] max-w-full object-contain" />
+            <img src={`${address(open.id)}?preview=true`} alt={open.name} className="mx-auto max-h-[60vh] max-w-full object-contain" />
           </Dialog.Content>
         )}
       </Dialog>

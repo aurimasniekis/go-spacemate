@@ -69,6 +69,15 @@ type File struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+// Named is a file as a revision of a task remembers it, also when the file is
+// gone.
+type Named struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
 const (
 	fields  = `id, name, media_type, kind, size, sha256, width, height, state, reason, checked, secrets_removed, created_at`
 	columns = fields + ` FROM files`
@@ -302,12 +311,26 @@ func get(ctx context.Context, q settings.Querier, id string) (File, error) {
 
 // InConversation returns a file that a message of the conversation shows.
 func (s *Service) InConversation(ctx context.Context, conversation, id string) (File, error) {
-	f, err := scan(s.st.Read().QueryRowContext(ctx, `SELECT `+columns+` WHERE id = ? AND EXISTS (SELECT 1 FROM message_files mf
-		JOIN conversation_messages m ON m.seq = mf.message WHERE mf.file_id = files.id AND m.conversation_id = ?)`, id, conversation).Scan)
+	return s.in(ctx, id, `EXISTS (SELECT 1 FROM message_files mf JOIN conversation_messages m ON m.seq = mf.message WHERE mf.file_id = files.id AND m.conversation_id = ?)`, conversation)
+}
+
+// InTask returns a file of a task.
+func (s *Service) InTask(ctx context.Context, task, id string) (File, error) {
+	return s.in(ctx, id, `EXISTS (SELECT 1 FROM task_files tf WHERE tf.file_id = files.id AND tf.task_id = ?)`, task)
+}
+
+func (s *Service) in(ctx context.Context, id, where, of string) (File, error) {
+	f, err := scan(s.st.Read().QueryRowContext(ctx, `SELECT `+columns+` WHERE id = ? AND `+where, id, of).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = errNoFile
 	}
 	return f, err
+}
+
+// OfTask returns the files of a task in their order.
+func OfTask(ctx context.Context, q settings.Querier, task string) ([]File, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+columns+` JOIN task_files tf ON tf.file_id = files.id WHERE tf.task_id = ? ORDER BY tf.position`, task)
+	return store.Collect(rows, err, func(r *sql.Rows) (File, error) { return scan(r.Scan) })
 }
 
 // OfConversation returns the files of each message of a conversation, by the
@@ -341,7 +364,7 @@ func ToMessage(ctx context.Context, tx *sqlitedb.Tx, message int64, by string, i
 			return err
 		}
 		if !ok {
-			return refused(ctx, tx, i, id, by)
+			return refused(ctx, tx, "message_files", i, id, by)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO message_files (message, file_id, position) VALUES (?, ?, ?)`, message, id, i); err != nil {
 			return err
@@ -350,22 +373,25 @@ func ToMessage(ctx context.Context, tx *sqlitedb.Tx, message int64, by string, i
 	return nil
 }
 
-// What is wrong with a file of a message, as the message of the field
+// What is wrong with a file of a message or task, as the message of the field
 // "body.file_ids[i]" says it. The web names the file by it.
 const (
 	FileSent = "sent_already"
 	FileGone = "not_there"
 )
 
-// refused says why the upload at place i cannot be sent.
-func refused(ctx context.Context, tx *sqlitedb.Tx, i int, id, by string) error {
+// refused says why the upload at place i cannot be used for a row of the table.
+func refused(ctx context.Context, tx *sqlitedb.Tx, table string, i int, id, by string) error {
 	var sent int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM message_files mf JOIN files f ON f.id = mf.file_id WHERE f.id = ? AND f.added_by = ?`, id, by).Scan(&sent); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+table+` r JOIN files f ON f.id = r.file_id WHERE f.id = ? AND f.added_by = ?`, id, by).Scan(&sent); err != nil {
 		return err
 	}
 	text, reason := "a file is not there any more; add it again", FileGone
-	if sent > 0 {
+	switch {
+	case sent > 0 && table == "message_files":
 		text, reason = "a file was sent already, so your message may have arrived; look at the conversation before you send again", FileSent
+	case sent > 0:
+		text, reason = "a file is in a task already, so your proposal may have arrived; look at the board before you propose again", FileSent
 	}
 	e := apperr.New(apperr.CodeInvalid, "%s", text)
 	e.Fields = []apperr.FieldError{{Field: fmt.Sprintf("body.file_ids[%d]", i), Message: reason}}
@@ -388,6 +414,22 @@ func SentAs(ctx context.Context, q settings.Querier, by, space, conversation, te
 		return "", err
 	}
 	return found, nil
+}
+
+// MayAdd refuses ids that are neither files of the task nor unused uploads of
+// by. Somebody who only knows the ID of a file cannot get at it through a task.
+func MayAdd(ctx context.Context, tx *sqlitedb.Tx, task, by string, ids []string) error {
+	for i, id := range ids {
+		var ok bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM task_files WHERE task_id = ? AND file_id = ?) OR EXISTS (SELECT 1 FROM files WHERE id = ? AND added_by = ? AND state = 'stored' AND expires_at > ?)`,
+			task, id, id, by, tx.NowMillis()).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return refused(ctx, tx, "task_files", i, id, by)
+		}
+	}
+	return nil
 }
 
 // ToTask makes ids the files of a task, in this order. The caller has checked
@@ -450,8 +492,8 @@ var references = []string{"message_files", "task_files", "delivery_files"}
 const batch = 20
 
 // Sweep deletes every file that nothing refers to, but not an upload that may
-// still be used. Whoever deletes a conversation calls it in the same
-// transaction.
+// still be used. Whoever deletes a conversation or takes a file out of a task
+// calls it in the same transaction.
 func Sweep(ctx context.Context, tx *sqlitedb.Tx) error {
 	_, err := sweep(ctx, tx, -1)
 	return err
@@ -537,24 +579,28 @@ func (s *Service) Module() modules.Module {
 	return modules.Module{
 		ID:         "files",
 		Operations: s.operations,
-		// Whoever may talk to the assistant may add files to say it with.
-		Routes:   []modules.Route{{Pattern: "POST /files", Rule: httpapi.Can(identity.AssistantUse), Handler: http.HandlerFunc(s.upload)}},
-		Settings: []settings.Raw{settings.Files},
-		Storage:  []storage.Category{s.category()},
+		Routes:     []modules.Route{{Pattern: "POST /files", Rule: mayUpload(), Handler: http.HandlerFunc(s.upload)}},
+		Settings:   []settings.Raw{settings.Files},
+		Storage:    []storage.Category{s.category()},
 	}
+}
+
+// mayUpload: whoever may write a message or propose a task may add files to it.
+func mayUpload() httpapi.Rule {
+	return httpapi.Can(identity.AssistantUse).Or(identity.TasksPropose)
 }
 
 func (s *Service) operations(ops *httpapi.Operations) {
 	httpapi.AddSettings(ops, s.st, settings.Files, nil)
-	use := httpapi.Can(identity.AssistantUse)
+	use := mayUpload()
 	httpapi.Add(ops, huma.Operation{OperationID: "get-file-limits", Method: http.MethodGet, Path: "/files/limits", Summary: "How large and how many files may be", Tags: []string{"Files"},
 		Extensions: map[string]any{mcpserver.ExtClass: "excluded"}}, use,
 		func(ctx context.Context, _ *struct{}) (*httpapi.Body[Limits], error) {
 			cfg, err := settings.Files.Get(ctx, s.st.Read())
-			return httpapi.BodyOf(Limits{FileBytes: int64(cfg.FileMB) * mb, MessageFiles: cfg.MessageFiles}, err)
+			return httpapi.BodyOf(Limits{FileBytes: int64(cfg.FileMB) * mb, MessageFiles: cfg.MessageFiles, TaskFiles: cfg.TaskFiles}, err)
 		})
 	ops.Document(huma.Operation{OperationID: "upload-file", Method: http.MethodPost, Path: "/files", Summary: "Upload one file", Tags: []string{"Files"},
-		Description: "The file belongs to you and is removed after 24 hours unless a message uses it. Send its ID in file_ids.",
+		Description: "The file belongs to you and is removed after 24 hours unless a message or a task uses it. Send its ID in file_ids.",
 		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"multipart/form-data": {Schema: &huma.Schema{
 			Type: "object", Required: []string{"file"}, Properties: map[string]*huma.Schema{"file": {Type: "string", Format: "binary"}},
 		}}}},

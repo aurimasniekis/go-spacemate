@@ -268,6 +268,7 @@ func ext(name string) string {
 type Limits struct {
 	FileBytes    int64 `json:"file_bytes" doc:"The most one file may have"`
 	MessageFiles int   `json:"message_files" doc:"The most files of one message"`
+	TaskFiles    int   `json:"task_files" doc:"The most files of one task"`
 }
 
 // upload takes one file of a multipart form and keeps it for its uploader

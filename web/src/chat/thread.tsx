@@ -9,9 +9,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Bot, Lock, SendHorizontal, Square, Trash2 } from 'lucide-react'
 import { api } from '@/api'
+import { AttachButton, AttachList, ShownFiles, takesFiles, useAttachments, type Attachments } from '@/files'
 import { sources } from '@/tasks/meta'
 import { Stale } from '@/tasks/stale'
-import { AttachButton, AttachList, MessageFiles, useAttachments, type Attachments } from './files'
 import { conversationQuery, type Thread } from './queries'
 import { useAnswer } from './stream'
 
@@ -102,7 +102,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
           <IconButton
             label="Delete the conversation"
             icon={<Trash2 />}
-            onClick={async () => (await confirm({ title: 'Delete this conversation?', description: 'Its messages and files are gone for good. Tasks it proposed stay.', confirmLabel: 'Delete', tone: 'danger' })) && deleteIt()}
+            onClick={async () => (await confirm({ title: 'Delete this conversation?', description: 'Its messages and files are gone for good. Tasks it proposed stay, with their files.', confirmLabel: 'Delete', tone: 'danger' })) && deleteIt()}
           />
         )}
       </header>
@@ -180,7 +180,7 @@ function Message({ m, conversation, links, external, request }: { m: NonNullable
           {context && <Badge>Read along</Badge>}
         </div>
         <Markdown source={m.text} className={context ? 'text-secondary' : undefined} />
-        <MessageFiles conversation={conversation} files={m.files ?? []} links={links} />
+        <ShownFiles of={links ? `/conversations/${encodeURIComponent(conversation)}` : undefined} files={m.files ?? []} />
         {request && (request.tools?.length || request.history_note) ? (
           <Collapsible title={<Text as="span" size="meta" tone="secondary">How it was answered</Text>} className="mt-1">
             <Text size="meta" tone="secondary">
@@ -278,13 +278,7 @@ export function MessageBox({ ref, text, onText, files, filesClosed, busy, disabl
         e.preventDefault()
         go()
       }}
-      // Without this a file dropped here would open in place of the page.
-      onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
-      onDrop={(e) => {
-        if (!e.dataTransfer.files.length) return
-        e.preventDefault()
-        add(e.dataTransfer.files)
-      }}
+      {...takesFiles(add)}
     >
       <AttachList files={files} />
       {!!files.items.length && !text.trim() && (
@@ -308,12 +302,6 @@ export function MessageBox({ ref, text, onText, files, filesClosed, busy, disabl
           maxRows={10}
           value={text}
           onChange={(e) => onText(e.target.value)}
-          onPaste={(e) => {
-            // A picture or a file that was copied. Copied text often brings a picture of itself, which is not meant.
-            if (!e.clipboardData.files.length || e.clipboardData.types.includes('text/plain')) return
-            e.preventDefault()
-            add(e.clipboardData.files)
-          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()

@@ -18,6 +18,21 @@ ask for the same. You can also propose from [Slack](slack.md),
 You can reword or withdraw your proposal until it is approved. Each new wording
 is a revision, and the old ones are kept.
 
+## Files
+
+The form of a proposal takes files of any type: choose, drop or paste them. The
+[limits](configuration.md#files) are set for the server. Who asked for the task
+and the reviewers can add and remove files until it is decided, with **Edit the
+proposal**. Everybody who can see the task can open them. Pictures are shown,
+everything else is a download.
+
+Files are part of a revision. Adding or removing one makes a new revision, which
+is reviewed again. A file that is removed is deleted at once, unless a
+conversation still shows it; earlier revisions keep its name and size.
+
+A file that SpaceMate could not check for passwords and location data says "not
+checked". The files stay in SpaceMate for now: SpaceMan does not get them.
+
 ## The columns
 
 Cards move when something happens to the task. A reviewer can also drag a card

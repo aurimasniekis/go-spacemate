@@ -819,9 +819,9 @@ export interface paths {
         put?: never;
         /**
          * Upload one file
-         * @description The file belongs to you and is removed after 24 hours unless a message uses it. Send its ID in file_ids.
+         * @description The file belongs to you and is removed after 24 hours unless a message or a task uses it. Send its ID in file_ids.
          *
-         *     Requires `assistant:use`.
+         *     Requires `assistant:use` or `tasks:propose`.
          */
         post: operations["upload-file"];
         delete?: never;
@@ -839,7 +839,7 @@ export interface paths {
         };
         /**
          * How large and how many files may be
-         * @description Requires `assistant:use`.
+         * @description Requires `assistant:use` or `tasks:propose`.
          */
         get: operations["get-file-limits"];
         put?: never;
@@ -1739,7 +1739,7 @@ export interface paths {
         get: operations["get-task"];
         /**
          * Reword a proposal
-         * @description Makes a new revision. Only while nobody has decided.
+         * @description Makes a new revision, also when only the files change. Only while nobody has decided.
          *
          *     Requires `tasks:propose`.
          */
@@ -1861,6 +1861,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/files/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a file of a task
+         * @description Images are shown; everything else is a download.
+         *
+         *     Requires `tasks:read`.
+         */
+        get: operations["get-task-file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{id}/move": {
         parameters: {
             query?: never;
@@ -1872,7 +1894,7 @@ export interface paths {
         put?: never;
         /**
          * Give a proposal to another space
-         * @description It gets a new key there and is reviewed again. The discussion and its source stay behind.
+         * @description It gets a new key there and is reviewed again. Its files go with it. The discussion and its source stay behind.
          *
          *     Requires `tasks:review`.
          */
@@ -2384,6 +2406,9 @@ export interface components {
             duplicate_of: string;
             /** @description Entity tag of this version: send it as If-Match when updating */
             etag?: string;
+            /** Format: int64 */
+            file_count: number;
+            files: components["schemas"]["FilesFile"][] | null;
             history: components["schemas"]["BoardEntry"][] | null;
             id: string;
             key: string;
@@ -2441,6 +2466,23 @@ export interface components {
              */
             version: number;
         };
+        BoardEditInput: {
+            acceptance_criteria?: string[] | null;
+            /** @description Markdown */
+            description?: string;
+            /** @description All files the task has from now on: those it has and files you uploaded, in this order. Leave it out to keep them as they are; an empty list removes all. */
+            file_ids?: string[] | null;
+            /** @description Lower-case letters, digits and dashes */
+            labels?: string[] | null;
+            /**
+             * @description What the requester suggests; the reviewer decides
+             * @enum {string}
+             */
+            priority: "low" | "normal" | "high" | "urgent";
+            title: string;
+            /** @enum {string} */
+            type: "feature" | "bug" | "improvement" | "investigation" | "documentation" | "maintenance" | "other";
+        };
         BoardEntry: {
             author: string;
             body: string;
@@ -2496,6 +2538,8 @@ export interface components {
         };
         BoardPayload: {
             body: string;
+            /** @description The files of the task. They stay in SpaceMate: SpaceMan does not get them. */
+            files: components["schemas"]["FilesFile"][] | null;
             space_name: string;
             title: string;
             upstream_space: string;
@@ -2505,6 +2549,8 @@ export interface components {
             acceptance_criteria?: string[] | null;
             /** @description Markdown */
             description?: string;
+            /** @description Files you uploaded, in this order */
+            file_ids?: string[] | null;
             /** @description Send the same key when you try again, and no second task is made */
             idempotency_key?: string;
             /** @description Lower-case letters, digits and dashes */
@@ -2554,6 +2600,8 @@ export interface components {
             created_at: string;
             /** @description Markdown */
             description?: string;
+            /** @description The files it had, also those that are gone by now */
+            files: components["schemas"]["FilesNamed"][] | null;
             /** @description Lower-case letters, digits and dashes */
             labels?: string[] | null;
             /**
@@ -2606,6 +2654,8 @@ export interface components {
             duplicate_of: string;
             /** @description Entity tag of this version: send it as If-Match when updating */
             etag?: string;
+            /** Format: int64 */
+            file_count: number;
             id: string;
             key: string;
             /** @description Lower-case letters, digits and dashes */
@@ -2830,6 +2880,18 @@ export interface components {
              * @description The most files of one message
              */
             message_files: number;
+            /**
+             * Format: int64
+             * @description The most files of one task
+             */
+            task_files: number;
+        };
+        FilesNamed: {
+            id: string;
+            name: string;
+            sha256: string;
+            /** Format: int64 */
+            size: number;
         };
         HealthCheckResult: {
             code?: string;
@@ -7258,7 +7320,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BoardInput"];
+                "application/json": components["schemas"]["BoardEditInput"];
             };
         };
         responses: {
@@ -7512,6 +7574,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BoardTask"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-task-file": {
+        parameters: {
+            query?: {
+                /** @description Of an image: a copy of at most 2000 pixels */
+                preview?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             /** @description Error */

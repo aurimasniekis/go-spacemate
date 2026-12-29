@@ -8,8 +8,9 @@ import { useCan } from '@aurimasniekis/ts-x-ui/permissions'
 import { useStore } from '@tanstack/react-form'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Schemas } from '@/api'
+import { about, AttachButton, AttachList, takesFiles, useAttachments, type StoredFile } from '@/files'
 import { options, priorities, StateBadge, types } from './meta'
-import { changed, similarQuery, taskPath, type Space, type Task } from './queries'
+import { changed, similarQuery, taskPath, type Space, type Task, type TaskDetail } from './queries'
 
 type Values = { space: string; title: string; description: string; type: Task['type']; priority: Task['priority']; labels: string[]; acceptance_criteria: string }
 
@@ -26,7 +27,7 @@ export function valuesOf(task?: Task, space = ''): Values {
 export const inputOf = ({ space: _space, ...v }: Values): Schemas['BoardInput'] => ({ ...v, acceptance_criteria: lines(v.acceptance_criteria) })
 
 /** Proposes a task, or rewords a proposal nobody decided about. */
-export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { task?: Task; space?: string; spaces: Space[]; onClose: () => void; onSaved?: (t: Task) => void }) {
+export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { task?: TaskDetail; space?: string; spaces: Space[]; onClose: () => void; onSaved?: (t: Task) => void }) {
   // The text and its version stay as they were when the dialog opened, so that
   // saving cannot undo a newer change.
   const [task] = React.useState(given)
@@ -38,9 +39,14 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
       open.current = false
     }
   }, [])
+  const had = task?.files ?? []
+  const [removed, setRemoved] = React.useState<string[]>([])
+  const files = useAttachments({ kept: had.map((f) => f.id).filter((id) => !removed.includes(id)), had: had.length })
   const save = useAppMutation({
-    mutationFn: (v: Values): Promise<Task> =>
-      task ? api.put('/tasks/{id}', { path: { id: task.id }, body: inputOf(v), ifMatch: task.etag }) : api.post('/spaces/{id}/tasks', { path: { id: v.space }, body: inputOf(v) }),
+    mutationFn: (v: Values): Promise<Task> => {
+      const body = { ...inputOf(v), file_ids: files.ids }
+      return (task ? api.put('/tasks/{id}', { path: { id: task.id }, body, ifMatch: task.etag }) : api.post('/spaces/{id}/tasks', { path: { id: v.space }, body })).catch(files.explain)
+    },
     success: (t: Task) => (task ? `${t.key} was saved.` : `${t.key} waits for review.`),
     invalidate: changed,
     silentErrors: true, // the form shows it
@@ -55,7 +61,7 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
     }, ['title', 'description', 'type', 'priority', 'labels', 'acceptance_criteria']),
   })
   const stale = !save.isPending && !save.isSuccess && given?.etag !== task?.etag
-  const dirty = useStore(form.store, (s) => !s.isDefaultValue && !s.isSubmitting && !s.isSubmitted)
+  const dirty = useStore(form.store, (s) => (!s.isDefaultValue || !!removed.length || !!files.items.length) && !s.isSubmitting && !s.isSubmitted)
   const values = useStore(form.store, (s) => s.values)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -65,12 +71,15 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
         description={task ? 'A change makes a new revision, which is reviewed again.' : 'A person reviews every proposal before anything happens.'}
         footer={
           <form.AppForm>
+            {/* Here and not in the form, which scrolls: why the button is off is always seen. */}
+            {files.reason && <OffBecause>{files.reason}</OffBecause>}
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <form.SubmitButton form="task-form">{task ? 'Save' : 'Propose'}</form.SubmitButton>
+            <form.SubmitButton form="task-form" disabled={!files.ready}>{task ? 'Save' : 'Propose'}</form.SubmitButton>
           </form.AppForm>
         }
+        {...takesFiles(files.add)}
       >
         <UnsavedChangesGuard when={dirty} />
         <form.AppForm>
@@ -92,12 +101,55 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
             </div>
             <form.AppField name="acceptance_criteria">{(f) => <f.TextareaField label="Done when" hint="One condition on each line" minRows={2} />}</form.AppField>
             <form.AppField name="labels">{(f) => <f.TagsField label="Labels" hint="Lower-case letters, digits and dashes" />}</form.AppField>
+            <TaskFiles had={had} removed={removed} onRemoved={setRemoved} files={files} />
           </form.FormRoot>
         </form.AppForm>
       </Dialog.Content>
     </Dialog>
   )
 }
+
+/** The files of a task in its form: those it has, and those that are added. */
+function TaskFiles({ had, removed, onRemoved, files }: { had: StoredFile[]; removed: string[]; onRemoved: (ids: string[]) => void; files: ReturnType<typeof useAttachments> }) {
+  const id = React.useId()
+  return (
+    <section aria-labelledby={id} className="grid grid-cols-1 gap-2">
+      <Text size="item" asChild>
+        <h3 id={id}>Files</h3>
+      </Text>
+      <Text size="meta" tone="secondary">
+        Everybody who can see the task can open them. You can also drop or paste files here.
+      </Text>
+      {!!had.length && (
+        <ul aria-label="Files of the task" className="grid gap-1">
+          {had.map((f) => {
+            const out = removed.includes(f.id)
+            return (
+              <li key={f.id} className="flex min-w-0 items-center gap-2">
+                <span className={out ? 'min-w-0 flex-1 text-secondary line-through wrap-anywhere' : 'min-w-0 flex-1 wrap-anywhere'}>{f.name}</span>
+                <Text as="span" size="meta" tone="secondary" className="shrink-0">
+                  {out ? 'goes when you save' : about(f)}
+                </Text>
+                <Button size="sm" variant="ghost" aria-label={`${out ? 'Keep' : 'Remove'} ${f.name}`} onClick={() => onRemoved(out ? removed.filter((x) => x !== f.id) : [...removed, f.id])}>
+                  {out ? 'Keep' : 'Remove'}
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <AttachList files={files} inDialog />
+      <AttachButton files={files} label />
+    </section>
+  )
+}
+
+/** Why the button beside it is off. In the footer of a dialog; on a phone it is above the buttons. */
+export const OffBecause = ({ children }: { children: React.ReactNode }) => (
+  <Text size="meta" tone="secondary" role="status" className="wrap-anywhere max-sm:order-last sm:mr-auto sm:min-w-0 sm:flex-1">
+    {children}
+  </Text>
+)
 
 function AssistantHint({ space }: { space?: string }) {
   const on = useCan('assistant:use')

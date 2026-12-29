@@ -43,9 +43,14 @@ First version.
   that need too much memory are kept as downloads
 - Files of any type can be sent in the web chat, up to the limits under Settings,
   Files. Images are shown, everything else is a download. The assistant cannot
-  open them yet, and tasks have none. Why a message cannot be sent yet is said
+  open them yet. Why a message cannot be sent yet is said
   above the message box. Sending again after a lost answer does not repeat the
   message
+- Tasks have files: the requester and the reviewers add and remove them until the
+  task is decided. They are part of a revision, so an approval counts only for the
+  files the reviewer saw, and the dialog names those that could not be checked.
+  They move with the task and stay when the conversation is deleted. SpaceMan does
+  not get them yet
 - An API token that is narrowed to some spaces no longer reads its owner's
   private conversations of other spaces
 - A name in code after a mentioned first line of a private key no longer takes

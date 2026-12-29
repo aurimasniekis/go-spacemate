@@ -4,8 +4,9 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 
 ## Not there yet
 
-- **Files and pictures** can be added in the web chat only. The assistant cannot
-  open them, tasks have none, and those of Slack and Telegram are not taken.
+- **Files and pictures** can be added in the web chat and to tasks on the web
+  only. The assistant cannot open them or put them into a task, SpaceMan does not
+  get them, and those of Slack and Telegram are not taken.
 - **Proposals from the public**, without an account or a channel, are not
   possible.
 - **Slack over HTTP.** Only Socket Mode, and one workspace.
