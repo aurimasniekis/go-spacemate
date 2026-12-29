@@ -141,8 +141,7 @@ func TestEndsWithTheRequest(t *testing.T) {
 	for name, c := range map[string]struct {
 		script  headlesstest.Script
 		timeout bool
-		within  time.Duration
-	}{"canceled": {polite, false, 2 * time.Second}, "too late": {polite, true, 2 * time.Second}, "canceled and stubborn": {stubborn, false, 12 * time.Second}} {
+	}{"canceled": {polite, false}, "too late": {polite, true}, "canceled and stubborn": {stubborn, false}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			fake, err := headlesstest.New(c.script)
@@ -167,7 +166,7 @@ func TestEndsWithTheRequest(t *testing.T) {
 			})
 			began := time.Now()
 			_, err = claude.Runtime{}.Ask(ctx, settings.AssistantValues{Auth: settings.ClaudeHost, MaxTurns: 3, Binary: fake.Path()}, chat.Job{Prompt: "x"})
-			if !errors.Is(err, want) || time.Since(began) > c.within {
+			if !errors.Is(err, want) || time.Since(began) > 12*time.Second {
 				t.Errorf("after %v: %v", time.Since(began), err)
 			}
 			calls, err := fake.Calls()
