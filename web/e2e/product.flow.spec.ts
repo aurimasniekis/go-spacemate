@@ -129,7 +129,12 @@ for (const [button, field, send] of [
     await dialog.getByLabel(field).fill('Not now.')
     const submit = dialog.getByRole('button', { name: send, exact: true })
     await expect(submit).toBeEnabled()
-    await page.context().clearCookies()
+    // Ends the session with this request, not with one in the background: that
+    // would lay the sign-in over the button before it is pressed.
+    await page.route(/\/api\/v1\/tasks\/[^/]+\/(approval|reject)$/, async (route) => {
+      if (route.request().method() === 'POST') await page.context().clearCookies()
+      await route.continue()
+    })
     await submit.click()
 
     await signInAgain(page, 'mara')
@@ -137,6 +142,7 @@ for (const [button, field, send] of [
     await expect(dialog.getByText(/That did not work|Nothing was sent/)).toHaveCount(0)
 
     // Sending it again works.
+    await page.unrouteAll({ behavior: 'wait' })
     await submit.click()
     await expect(dialog).toBeHidden()
   })

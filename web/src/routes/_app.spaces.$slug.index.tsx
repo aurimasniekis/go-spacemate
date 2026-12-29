@@ -295,7 +295,9 @@ function SpaceList({ filter, onOpen }: { filter: Filters; onOpen: (t: Task) => v
       rows={q.data?.items ?? undefined}
       rowId={(t) => t.id}
       rowLabel={(t) => `${t.key} ${t.title}`}
-      busy={q.isFetching}
+      // Dimmed only while these are the rows of another question. A reload
+      // behind the scenes, as after a live update, leaves them readable.
+      busy={q.isPlaceholderData}
       error={q.error}
       onRetry={() => void q.refetch()}
       onRowClick={onOpen}

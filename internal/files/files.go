@@ -128,13 +128,15 @@ type Service struct {
 	loading            chan struct{}
 	uploads, downloads *share
 	dir                string // for temporary files
+	// downloadTime is transferTime; a test shortens it.
+	downloadTime func(size int64) time.Duration
 }
 
 // New returns the service. dir is where files are while they come in and go
 // out; empty: the system's directory for temporary files.
 func New(st *store.Store, dir string) *Service {
 	return &Service{st: st, decoding: make(chan struct{}, 1), cleaning: make(chan struct{}, 1), reading: semaphore.NewWeighted(readingBytes),
-		loading: make(chan struct{}, 1), uploads: newShare(uploadsOfOne, uploadBytes, uploadBytes), downloads: newShare(0, downloadBytesOfOne, downloadBytes), dir: dir}
+		loading: make(chan struct{}, 1), uploads: newShare(uploadsOfOne, uploadBytes, uploadBytes), downloads: newShare(0, downloadBytesOfOne, downloadBytes), dir: dir, downloadTime: transferTime}
 }
 
 // Save stores what somebody uploads. Until it is used it belongs to by, an
@@ -359,6 +361,9 @@ func ToMessage(ctx context.Context, tx *sqlitedb.Tx, message int64, by string, i
 		return apperr.New(apperr.CodeInvalid, "a message may have at most %d files", cfg.MessageFiles)
 	}
 	for i, id := range ids {
+		if slices.Contains(ids[:i], id) {
+			return errTwice
+		}
 		ok, err := store.Changed(ctx, tx, `UPDATE files SET expires_at = NULL WHERE id = ? AND added_by = ? AND state = 'stored' AND expires_at > ?`, id, by, tx.NowMillis())
 		if err != nil {
 			return err
@@ -372,6 +377,9 @@ func ToMessage(ctx context.Context, tx *sqlitedb.Tx, message int64, by string, i
 	}
 	return nil
 }
+
+//nolint:gochecknoglobals // sentinel
+var errTwice = apperr.New(apperr.CodeInvalid, "a file is there twice")
 
 // What is wrong with a file of a message or task, as the message of the field
 // "body.file_ids[i]" says it. The web names the file by it.
@@ -450,7 +458,7 @@ func ToTask(ctx context.Context, tx *sqlitedb.Tx, task, by string, ids []string)
 	}
 	for i, id := range ids {
 		if slices.Contains(ids[:i], id) {
-			return apperr.New(apperr.CodeInvalid, "a file is there twice")
+			return errTwice
 		}
 		if slices.Contains(had, id) {
 			if _, err := tx.ExecContext(ctx, `UPDATE task_files SET position = ? WHERE task_id = ? AND file_id = ?`, i, task, id); err != nil {

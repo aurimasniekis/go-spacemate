@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -152,8 +153,25 @@ func (s *Service) list(ctx context.Context, space string) ([]Conversation, error
 	if err != nil {
 		return nil, err
 	}
+	// The spaces of a narrowed token, before the limit: what it may see must
+	// not be crowded out by what it may not.
+	only := []string{}
+	if a.TokenID != "" {
+		p, err := s.spaces.ClientPolicyOf(ctx, a.TokenID)
+		if err != nil {
+			return nil, err
+		}
+		if p != nil {
+			only = append(only, p.SpaceIDs...)
+		}
+	}
+	spaceIDs, err := json.Marshal(only)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.st.Read().QueryContext(ctx, `SELECT `+conversationColumns+` WHERE (?1 = '' OR c.space_id = ?1 OR s.slug = ?1) AND (c.private = 0 OR c.user_id = ?2 OR c.identity_id IN
-		(SELECT id FROM external_identities WHERE user_id = ?2)) ORDER BY c.updated_at DESC LIMIT 300`, space, a.UserID)
+		(SELECT id FROM external_identities WHERE user_id = ?2)) AND (json_array_length(?3) = 0 OR c.space_id IN (SELECT value FROM json_each(?3)))
+		ORDER BY c.updated_at DESC LIMIT 300`, space, a.UserID, string(spaceIDs))
 	all, err := store.Collect(rows, err, func(r *sql.Rows) (Conversation, error) { return scanConversation(r.Scan) })
 	if err != nil {
 		return nil, err
@@ -505,7 +523,7 @@ func (s *Service) operations(ops *httpapi.Operations) {
 				if err := files.Sweep(ctx, tx); err != nil {
 					return err
 				}
-				return s.st.Record(ctx, tx, store.Change{Kind: "conversation", Action: "delete", ID: c.ID, Owner: a.UserID})
+				return s.st.Record(ctx, tx, store.Change{Kind: "conversation", Action: "delete", ID: c.ID, Owner: a.UserID, Space: c.SpaceID})
 			})
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "inspect-conversation", Method: http.MethodPost, Path: "/conversations/{id}/inspect", Summary: "Read anybody's conversation to find a fault",

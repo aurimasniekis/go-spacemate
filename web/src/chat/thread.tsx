@@ -26,10 +26,16 @@ const toolNames: Record<string, string> = {
 export function ThreadView({ id, back }: { id: string; back?: React.ReactNode }) {
   const [inspected, setInspected] = React.useState<Thread>()
   const q = useQuery({ ...conversationQuery(id), enabled: !inspected })
+  // Why it could not be opened. Kept while it is asked for again: a query
+  // without data loses its error meanwhile, and a spinner in its place would
+  // take the reason that is being typed.
+  const [refused, setRefused] = React.useState<string>()
+  const why = q.isError ? errorMessage(q.error) : undefined
+  if (why !== undefined && why !== refused) setRefused(why)
   if (inspected) return <Shown thread={inspected} back={back} inspecting />
   // A conversation that is shown, and what is typed in it, stays when only loading it again failed.
   if (q.data) return <Shown thread={q.data} back={back} problem={q.isError ? q : undefined} />
-  return q.isError ? <Closed id={id} back={back} message={errorMessage(q.error)} onOpen={setInspected} /> : <Spinner className="m-6" />
+  return refused === undefined ? <Spinner className="m-6" /> : <Closed id={id} back={back} message={refused} onOpen={setInspected} />
 }
 
 /** A private conversation of somebody else. Administrators may open it with a reason, which the audit log keeps. */
@@ -83,7 +89,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
   const failed = t.requests?.at(-1)?.state === 'failed' ? t.requests.at(-1) : undefined
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex flex-wrap items-center gap-2 border-b border-subtle px-4 py-3">
+      <header className="flex flex-wrap items-center gap-2 border-b border-subtle px-4 py-3 low:py-1">
         {back}
         <Text size="item" asChild className="min-w-0 flex-1 truncate">
           <h2>{t.title || 'Conversation'}</h2>
@@ -263,17 +269,9 @@ export function MessageBox({ ref, text, onText, files, filesClosed, busy, disabl
   const can = !!text.trim() && files.ready && !disabled
   const go = () => can && !busy && onSend()
   const add = (list: FileList) => !filesClosed && files.add(list)
-  // The list of files makes the box taller. On a phone the page grows with it,
-  // and the field would end up behind the bar at the bottom.
-  const form = React.useRef<HTMLFormElement>(null)
-  const chosen = files.items.length
-  React.useEffect(() => {
-    if (chosen) form.current?.scrollIntoView({ block: 'nearest' })
-  }, [chosen, files.problem])
   return (
     <form
-      ref={form}
-      className="scroll-mb-16 border-t border-subtle p-3"
+      className="border-t border-subtle p-3 low:py-1.5"
       onSubmit={(e) => {
         e.preventDefault()
         go()
@@ -300,6 +298,8 @@ export function MessageBox({ ref, text, onText, files, filesClosed, busy, disabl
           placeholder="Ask about the project, or describe what you need"
           minRows={1}
           maxRows={10}
+          // In a low window the box leaves room for what is around it.
+          className="max-h-[max(3rem,30dvh)]"
           value={text}
           onChange={(e) => onText(e.target.value)}
           onKeyDown={(e) => {

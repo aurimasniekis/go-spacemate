@@ -51,6 +51,18 @@ First version.
   files the reviewer saw, and the dialog names those that could not be checked.
   They move with the task and stay when the conversation is deleted. SpaceMan does
   not get them yet
+- On a phone, a conversation fills the screen and scrolls inside, so the newest
+  message and the box to write in are both seen
+- The reason typed to open somebody else's conversation is not lost when the
+  conversation is loaded again
+- "Try again" on a picture keeps the keyboard's focus, and a small picture that
+  does not load keeps its place
+- The list of tasks is no longer dimmed every time it is loaded again in the
+  background
+- A very slow download is ended in the end, after about an hour for the largest
+  file
+- An API token that is narrowed to some spaces lists all of their conversations,
+  and no longer hears of deleted conversations of other spaces
 - An API token that is narrowed to some spaces no longer reads its owner's
   private conversations of other spaces
 - A name in code after a mentioned first line of a private key no longer takes

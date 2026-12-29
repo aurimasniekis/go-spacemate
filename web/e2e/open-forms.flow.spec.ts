@@ -392,6 +392,48 @@ test('a message being written stays when loading the conversation again fails', 
   await expect(page.getByLabel('Message')).toHaveValue('And what comes next?')
 })
 
+test('the reason for opening somebody else\'s conversation stays while it is loaded again', async ({ page, browser, server }) => {
+  const tomas = await another(browser, server, 'tomas')
+  const his = (await (await send(tomas, 'POST', '/conversations', { space_id: await spaceID(tomas, 'orbit'), text: 'Is this only mine?' })).json()) as { id: string }
+  await signIn(page, demo('admin'))
+  await page.goto(`/conversations/${his.id}`)
+  const reason = page.getByLabel('Reason')
+  await reason.fill('The answer was wrong')
+
+  const url = new RegExp(`/api/v1/conversations/${his.id}$`)
+  const release = await hold(page, 'GET', url)
+  const again = page.waitForRequest(url)
+  // A conversation of her own, so that the page hears of one and asks again.
+  await send(page, 'POST', '/conversations', { space_id: await spaceID(page, 'orbit'), text: 'And this is mine.' })
+  await again
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(reason).toHaveValue('The answer was wrong', { timeout: 1_000 })
+  const back = answered(page, 'GET', url)
+  release()
+  await back
+  await expect(reason).toHaveValue('The answer was wrong')
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.getByRole('log')).toContainText('Is this only mine?')
+})
+
+test('the list of tasks is not dimmed while it is loaded again behind the scenes', async ({ page, browser, server }) => {
+  await signIn(page, demo('tomas'))
+  await page.goto('/spaces/orbit?view=list')
+  const list = page.getByRole('table', { name: 'Tasks' })
+  await expect(list.getByRole('row').nth(1)).toBeVisible()
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+
+  const url = /\/api\/v1\/tasks\?/
+  const release = await hold(page, 'GET', url)
+  const again = page.waitForRequest(url)
+  await propose(await another(browser, server, 'mara'), 'Sort the list again')
+  await again
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(list).not.toHaveAttribute('aria-busy', 'true', { timeout: 1_000 })
+  release()
+  await expect(list.getByText('Sort the list again')).toBeVisible()
+})
+
 const listed = (page: Page, id: string) => page.locator(`a[href="/conversations/${id}"]`)
 
 async function deleteShown(page: Page) {
