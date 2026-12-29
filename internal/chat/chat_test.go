@@ -463,11 +463,11 @@ func TestDeletionTakesTheFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.sarah.Want(204, "DELETE", "/api/v1/conversations/"+th.ID, nil, nil)
-	if _, err := w.Files.Content(t.Context(), said); err == nil {
+	if _, _, err := w.Files.Open(t.Context(), said, false); err == nil {
 		t.Error("a file outlived its conversation")
 	}
 	for _, id := range []string{used, unused} {
-		if _, err := w.Files.Content(t.Context(), id); err != nil {
+		if _, _, err := w.Files.Open(t.Context(), id, false); err != nil {
 			t.Error(err)
 		}
 	}

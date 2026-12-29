@@ -35,7 +35,9 @@ SPACEMATE_FEATURES_PULSE=true
 
 ## Files
 
-SpaceMate keeps files of every type in its database. These limits are under
+SpaceMate keeps files of every type in its database. In the web chat, the button
+beside the message box adds them; dropping and pasting work too. A message needs
+some text, and the assistant cannot open files yet. These limits are under
 Settings, Files. A lower limit is for new files; what is stored stays.
 
 | Limit | At first |
@@ -53,7 +55,18 @@ One file can be at most 100 MB, whatever you set. A file is in memory as a whole
 while it is checked and stored, and nothing else is saved while it is written.
 Storing 100 MB took up to about 450 MB of memory. It took less than a second on a
 server with an SSD, and about 10 seconds for a text full of credentials. Uploads
-that arrive together share room for 100 MB; the others wait their turn.
+that are being checked share room for 100 MB; the others wait their turn.
+
+An upload is written to a temporary file in the data directory first, so a slow
+connection takes no memory. It is ended when nothing comes for 30 seconds, or
+when it takes longer than a minute plus the time the file needs at 256 kbit/s:
+about 12 minutes for 20 MB. One person can upload 3 files at once, and all
+uploads together can hold 512 MB on the disk; who is over is told to try again.
+
+A download is sent from a temporary file too. One file at a time is read from
+the database, whoever asks and however many. Downloads together hold at most
+512 MB on the disk, those of one person 200 MB; the others wait up to 30 seconds.
+The data directory therefore needs about 1 GB of room beside the database.
 
 An image needs memory for its pixels, not for its size. Images are opened one at
 a time, and only one that has at most 40 megapixels, no side longer than 16,384
@@ -72,7 +85,7 @@ a key may be left, the text is not marked as checked.
 
 Give the server at least 1 GB of memory. In trials with files and images at the
 limits, crafted ones too and sent together, it needed up to about 550 MB, and its
-limits add up to about 600 MB. The assistant runs Claude Code, which needs memory
+limits add up to about 800 MB. The assistant runs Claude Code, which needs memory
 of its own.
 
 Other systems have limits of their own. A Telegram bot downloads at most 20 MB.

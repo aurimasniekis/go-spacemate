@@ -707,6 +707,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/conversations/{id}/files/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a file of a conversation
+         * @description Images are shown; everything else is a download.
+         *
+         *     Requires `assistant:use`.
+         */
+        get: operations["get-conversation-file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/conversations/{id}/inspect": {
         parameters: {
             query?: never;
@@ -778,6 +800,48 @@ export interface paths {
         };
         /** What this installation has */
         get: operations["get-features"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload one file
+         * @description The file belongs to you and is removed after 24 hours unless a message uses it. Send its ID in file_ids.
+         *
+         *     Requires `assistant:use`.
+         */
+        post: operations["upload-file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How large and how many files may be
+         * @description Requires `assistant:use`.
+         */
+        get: operations["get-file-limits"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2678,6 +2742,7 @@ export interface components {
             at: string;
             author: string;
             author_id: string;
+            files: components["schemas"]["FilesFile"][] | null;
             id: string;
             kind: string;
             reply_to?: string;
@@ -2696,6 +2761,8 @@ export interface components {
             ok: boolean;
         };
         ChatTextInput: {
+            /** @description Files you uploaded, in this order */
+            file_ids?: string[] | null;
             text: string;
         };
         ChatThread: {
@@ -2720,6 +2787,49 @@ export interface components {
             url: string;
             /** @description An answer is being made */
             working: boolean;
+        };
+        FilesFile: {
+            /** @description Location data or credentials were looked for and removed. Only done for JPEG, PNG, WebP and plain text, and not said of a text that may still hold a part of a private key. */
+            checked: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            height: number;
+            id: string;
+            /** @enum {string} */
+            kind: "image" | "text" | "other";
+            /** @description From the content; only for an image is it certain */
+            media_type: string;
+            name: string;
+            /** @description Why it was not taken, or why an image is only a download */
+            reason: string;
+            /**
+             * Format: int64
+             * @description How many credentials were removed from the text
+             */
+            secrets_removed: number;
+            sha256: string;
+            /** Format: int64 */
+            size: number;
+            /** @enum {string} */
+            state: "waiting" | "stored" | "refused" | "failed" | "removed";
+            /**
+             * Format: int64
+             * @description Of an image, the right way up
+             */
+            width: number;
+        };
+        FilesLimits: {
+            /**
+             * Format: int64
+             * @description The most one file may have
+             */
+            file_bytes: number;
+            /**
+             * Format: int64
+             * @description The most files of one message
+             */
+            message_files: number;
         };
         HealthCheckResult: {
             code?: string;
@@ -3660,6 +3770,8 @@ export interface components {
             version: number;
         };
         "Start-conversationRequest": {
+            /** @description Files you uploaded, in this order */
+            file_ids?: string[] | null;
             /** @description ID or slug */
             space_id: string;
             text: string;
@@ -5090,6 +5202,41 @@ export interface operations {
             };
         };
     };
+    "get-conversation-file": {
+        parameters: {
+            query?: {
+                /** @description Of an image: a copy of at most 2000 pixels */
+                preview?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "inspect-conversation": {
         parameters: {
             query?: never;
@@ -5205,6 +5352,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HttpapiFeatures"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "upload-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesFile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-file-limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesLimits"];
                 };
             };
             /** @description Error */

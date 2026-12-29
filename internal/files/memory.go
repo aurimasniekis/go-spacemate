@@ -9,7 +9,7 @@ import (
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 )
 
-// What Save needs memory for, and what bounds it. Memory that is not used any
+// What Save and Open need memory for, and what bounds it. Memory that is not used any
 // more counts until it is given back, see Service.used.
 //
 //   - Reading: a buffer of the announced size, all together readingBytes.
@@ -18,6 +18,12 @@ import (
 //     time, at most maxDecodeMemory and previewMemory.
 //   - Storing: one file at a time, because the database has one writer. It
 //     copies the file twice.
+//   - Reading back: one file at a time from the database (Service.loading), so
+//     about twice the largest file, whoever asks and however many. It is sent
+//     from a temporary file.
+//
+// An upload is written to a temporary file first and read by Save from there,
+// so a slow connection holds no memory. transfer.go bounds the disk.
 //
 // The largest file that can be set takes all of readingBytes, so nothing else
 // is read next to it.

@@ -41,7 +41,9 @@ the latest one.
   opened is only a download; its metadata is removed all the same. **All other
   files are kept as they are and marked as not checked**: GIF, PDF, Office,
   archives, video, HEIC, and images that are damaged. They can hold a position,
-  an author or a secret.
+  an author or a secret. A file is only given to whoever may open what it hangs
+  on, asked at every download. A browser shows only the images; everything else
+  it saves, with a neutral type, `nosniff` and a sandboxing content policy.
 - **Logs and events** contain no message texts and no credentials.
 
 ## Scope

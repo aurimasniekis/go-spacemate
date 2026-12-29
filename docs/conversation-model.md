@@ -41,4 +41,10 @@ Threads of a channel can be read by the space's reviewers and by the members who
 wrote in them. An administrator can open somebody's conversation to find a
 fault; that goes into the audit log.
 
-You can delete your conversations. Tasks that came from them stay.
+A file of a conversation is for whoever can read the conversation, and nobody
+else. Opening somebody's conversation to find a fault shows the names and sizes
+of its files, not their content. An API token that is narrowed to some spaces
+sees no conversation of another space, or of none.
+
+You can delete your conversations, and their files go with them. Tasks that came
+from them stay.

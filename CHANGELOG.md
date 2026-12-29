@@ -40,8 +40,14 @@ First version.
   before, it could stay unseen until the next change or a reload
 - Storage for files of every type, with limits under Settings, Files. Location
   data is removed from JPEG, PNG and WebP, and credentials from plain text. Images
-  that need too much memory are kept as downloads. Files cannot be added to
-  conversations and tasks yet
+  that need too much memory are kept as downloads
+- Files of any type can be sent in the web chat, up to the limits under Settings,
+  Files. Images are shown, everything else is a download. The assistant cannot
+  open them yet, and tasks have none
+- An API token that is narrowed to some spaces no longer reads its owner's
+  private conversations of other spaces
+- A name in code after a mentioned first line of a private key no longer takes
+  the rest of a text file with it
 - A half-typed number is not sent: the field says to complete it or clear it
 - An open dialog or form keeps the record it was opened for, and does not save
   over a newer change; what was typed stays

@@ -11,6 +11,7 @@ import { Bot, Lock, SendHorizontal, Square, Trash2 } from 'lucide-react'
 import { api } from '@/api'
 import { sources } from '@/tasks/meta'
 import { Stale } from '@/tasks/stale'
+import { AttachButton, AttachList, MessageFiles, useAttachments, type Attachments } from './files'
 import { conversationQuery, type Thread } from './queries'
 import { useAnswer } from './stream'
 
@@ -101,14 +102,14 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
           <IconButton
             label="Delete the conversation"
             icon={<Trash2 />}
-            onClick={async () => (await confirm({ title: 'Delete this conversation?', description: 'Its messages are gone for good. Tasks it proposed stay.', confirmLabel: 'Delete', tone: 'danger' })) && deleteIt()}
+            onClick={async () => (await confirm({ title: 'Delete this conversation?', description: 'Its messages and files are gone for good. Tasks it proposed stay.', confirmLabel: 'Delete', tone: 'danger' })) && deleteIt()}
           />
         )}
       </header>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- what scrolls must be reachable with the keyboard */}
       <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="log" aria-label="Discussion">
         <ol className="mx-auto grid max-w-3xl gap-4 p-4">
-          {t.messages?.map((m) => <Message key={m.id} m={m} external={t.platform !== 'web'} request={t.requests?.find((r) => r.message_id === m.id)} />)}
+          {t.messages?.map((m) => <Message key={m.id} m={m} conversation={t.id} links={!inspecting} external={t.platform !== 'web'} request={t.requests?.find((r) => r.message_id === m.id)} />)}
           {(t.working || draft.text) && (
             <li className="flex gap-3">
               <BotMark />
@@ -157,7 +158,7 @@ const BotMark = () => (
   </span>
 )
 
-function Message({ m, external, request }: { m: NonNullable<Thread['messages']>[number]; external: boolean; request?: NonNullable<Thread['requests']>[number] }) {
+function Message({ m, conversation, links, external, request }: { m: NonNullable<Thread['messages']>[number]; conversation: string; links: boolean; external: boolean; request?: NonNullable<Thread['requests']>[number] }) {
   if (m.role === 'notice')
     return (
       <li className="rounded-md border border-subtle px-3 py-2 text-secondary">
@@ -179,6 +180,7 @@ function Message({ m, external, request }: { m: NonNullable<Thread['messages']>[
           {context && <Badge>Read along</Badge>}
         </div>
         <Markdown source={m.text} className={context ? 'text-secondary' : undefined} />
+        <MessageFiles conversation={conversation} files={m.files ?? []} links={links} />
         {request && (request.tools?.length || request.history_note) ? (
           <Collapsible title={<Text as="span" size="meta" tone="secondary">How it was answered</Text>} className="mt-1">
             <Text size="meta" tone="secondary">
@@ -235,23 +237,57 @@ function Composer({ conversation, working, onStop }: { conversation: string; wor
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
   }, [conversation, kept])
-  const send = useAppMutation({ mutationFn: (sent: string) => api.post('/conversations/{id}/messages', { path: { id: conversation }, body: { text: sent } }), invalidate: [['conversations']] })
-  // What was written while it was on its way stays.
-  return <MessageBox ref={box} text={text} onText={setText} busy={send.isPending} working={working} onStop={onStop} onSend={() => send.mutate(text, { onSuccess: () => setText((now) => (now === text ? '' : now)) })} />
+  const files = useAttachments()
+  const send = useAppMutation({ mutationFn: (sent: { text: string; file_ids: string[] }) => api.post('/conversations/{id}/messages', { path: { id: conversation }, body: sent }), invalidate: [['conversations']] })
+  // What was written or added while it was on its way stays.
+  const go = () => {
+    const sent = { text, file_ids: files.ids }
+    send.mutate(sent, {
+      onSuccess: () => {
+        setText((now) => (now === sent.text ? '' : now))
+        files.sent(sent.file_ids)
+      },
+    })
+  }
+  return <MessageBox ref={box} text={text} onText={setText} files={files} busy={send.isPending} working={working} onStop={onStop} onSend={go} />
 }
 
 /** The box to write in: Enter sends, Shift and Enter starts a line. */
-export function MessageBox({ ref, text, onText, busy, disabled, working, onSend, onStop }: { ref?: React.Ref<HTMLTextAreaElement>; text: string; onText: (t: string) => void; busy?: boolean; disabled?: boolean; working?: boolean; onSend: () => void; onStop?: () => void }) {
-  const go = () => text.trim() && !busy && !disabled && onSend()
+export function MessageBox({ ref, text, onText, files, filesClosed, busy, disabled, working, onSend, onStop }: { ref?: React.Ref<HTMLTextAreaElement>; text: string; onText: (t: string) => void; files: Attachments; filesClosed?: boolean; busy?: boolean; disabled?: boolean; working?: boolean; onSend: () => void; onStop?: () => void }) {
+  const can = !!text.trim() && files.ready && !disabled
+  const go = () => can && !busy && onSend()
+  const add = (list: FileList) => !filesClosed && files.add(list)
+  // The list of files makes the box taller. On a phone the page grows with it,
+  // and the field would end up behind the bar at the bottom.
+  const form = React.useRef<HTMLFormElement>(null)
+  const chosen = files.items.length
+  React.useEffect(() => {
+    if (chosen) form.current?.scrollIntoView({ block: 'nearest' })
+  }, [chosen])
   return (
     <form
-      className="border-t border-subtle p-3"
+      ref={form}
+      className="scroll-mb-16 border-t border-subtle p-3"
       onSubmit={(e) => {
         e.preventDefault()
         go()
       }}
+      // Without this a file dropped here would open in place of the page.
+      onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        add(e.dataTransfer.files)
+      }}
     >
+      <AttachList files={files} />
+      {!!files.items.length && !text.trim() && (
+        <Text size="meta" tone="secondary" className="mx-auto mb-2 max-w-3xl">
+          Write a message to send the files.
+        </Text>
+      )}
       <div className="mx-auto flex max-w-3xl items-end gap-2">
+        <AttachButton files={files} disabled={filesClosed} />
         <Textarea
           ref={ref}
           aria-label="Message"
@@ -260,6 +296,12 @@ export function MessageBox({ ref, text, onText, busy, disabled, working, onSend,
           maxRows={10}
           value={text}
           onChange={(e) => onText(e.target.value)}
+          onPaste={(e) => {
+            // A picture or a file that was copied. Copied text often brings a picture of itself, which is not meant.
+            if (!e.clipboardData.files.length || e.clipboardData.types.includes('text/plain')) return
+            e.preventDefault()
+            add(e.clipboardData.files)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
@@ -268,7 +310,7 @@ export function MessageBox({ ref, text, onText, busy, disabled, working, onSend,
           }}
         />
         {working && onStop && <IconButton label="Stop" icon={<Square />} onClick={onStop} />}
-        <Button type="submit" variant="primary" size="icon" aria-label="Send" loading={busy} disabled={disabled || !text.trim()}>
+        <Button type="submit" variant="primary" size="icon" aria-label="Send" loading={busy} disabled={!can}>
           <SendHorizontal aria-hidden="true" />
         </Button>
       </div>

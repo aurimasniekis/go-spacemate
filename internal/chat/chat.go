@@ -20,6 +20,7 @@ import (
 	"github.com/aurimasniekis/go-x/ulid"
 
 	"github.com/aurimasniekis/go-spacemate/internal/board"
+	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
@@ -84,6 +85,8 @@ type Incoming struct {
 	Until string `json:"until,omitempty"`
 	// Alone is a request without a discussion, such as a slash command.
 	Alone bool `json:"alone,omitempty"`
+	// Files are uploads of Actor that go with Message, as the web sends them.
+	Files []string `json:"files,omitempty"`
 }
 
 // Destination is where a message goes. The adapter adds the mention itself.
@@ -176,6 +179,7 @@ type Service struct {
 	st        *store.Store
 	spaces    *spaces.Service
 	board     *board.Service
+	files     *files.Service
 	runtime   Runtime
 	log       *slog.Logger
 	url       func() string
@@ -192,8 +196,8 @@ type Service struct {
 }
 
 // New returns the service. url gives the address of the web application.
-func New(st *store.Store, sp *spaces.Service, b *board.Service, rt Runtime, log *slog.Logger, url func() string) *Service {
-	s := &Service{st: st, spaces: sp, board: b, runtime: rt, log: log, url: url, live: pubsub.New[Live](), platforms: map[string]Platform{},
+func New(st *store.Store, sp *spaces.Service, b *board.Service, f *files.Service, rt Runtime, log *slog.Logger, url func() string) *Service {
+	s := &Service{st: st, spaces: sp, board: b, files: f, runtime: rt, log: log, url: url, live: pubsub.New[Live](), platforms: map[string]Platform{},
 		wake: make(chan struct{}, 1), wakeSender: make(chan struct{}, 1), running: map[string]context.CancelFunc{}}
 	s.knowledge.fetch = s.fetchFile
 	st.OnRecord(s.recorded)
@@ -258,6 +262,15 @@ func (s *Service) Accept(ctx context.Context, in Incoming) (id string, err error
 		}
 		if err := saveMessage(ctx, tx, conv, "trigger", in.Message); err != nil {
 			return err
+		}
+		if len(in.Files) > 0 {
+			var seq int64
+			if err := tx.QueryRowContext(ctx, `SELECT seq FROM conversation_messages WHERE conversation_id = ? AND external_id = ?`, conv, in.Message.ID).Scan(&seq); err != nil {
+				return err
+			}
+			if err := files.ToMessage(ctx, tx, seq, in.Actor.UserID, in.Files); err != nil {
+				return err
+			}
 		}
 		request, err := json.Marshal(in)
 		if err != nil {
