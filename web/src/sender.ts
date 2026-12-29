@@ -1,19 +1,34 @@
 import * as React from 'react'
 import { useAppMutation, type AppMutationOptions } from '@aurimasniekis/ts-x-ui/api'
-import { goxAuth, sessionQuery, stepFor } from '@aurimasniekis/ts-x-ui/auth'
+import { goxAuth, sessionQuery, stepFor, useAuth } from '@aurimasniekis/ts-x-ui/auth'
 import { announce } from '@aurimasniekis/ts-x-ui/notifications'
 import { useQueryClient } from '@tanstack/react-query'
 import { client } from './api'
 
 const session = sessionQuery(goxAuth(client)).queryKey
 
-type Say = (message: string, tone: 'success' | 'error') => void
+/** `ended`: the answer itself says that the session had ended. */
+type Say = (message: string, tone: 'success' | 'error', ended?: boolean) => void
+
+// Whether the dialog that asks to sign in again is open. The session in the
+// cache can still name the one who was signed in then.
+let asking = false
+
+/** For the frame of the signed-in pages, which outlives whoever sends. */
+export function useSessionWatch() {
+  const { expired } = useAuth()
+  React.useEffect(() => {
+    asking = expired
+    return () => void (asking = false)
+  }, [expired])
+}
 
 /**
  * An answer can come after somebody else has signed in, and must not tell them
  * what the one before did. Call what this returns when something is sent. It
- * gives back how to say what came of it, which says nothing once somebody else,
- * or nobody, is signed in.
+ * gives back how to say what came of it, which says nothing once somebody else
+ * is signed in. While nobody is, as after a session ended, it waits for the next
+ * sign-in, and says it only if that is who sent.
  */
 export function useSender() {
   const qc = useQueryClient()
@@ -24,8 +39,21 @@ export function useSender() {
       return stepFor(me) === 'done' ? me?.user?.id : undefined
     }
     const who = signedIn()
-    return (message, tone) => {
-      if (who && signedIn() === who) announce(message, tone)
+    return (message, tone, ended) => {
+      if (!who) return
+      const now = ended || asking ? undefined : signedIn()
+      if (now !== undefined) {
+        if (now === who) announce(message, tone)
+        return
+      }
+      // A sign-in stores the session anew.
+      const stop = qc.getQueryCache().subscribe((e) => {
+        if (e.type !== 'updated' || e.action.type !== 'success' || e.query.queryKey[0] !== session[0]) return
+        const next = signedIn()
+        if (next === undefined) return
+        stop()
+        if (next === who) announce(message, tone)
+      })
     }
   }, [qc])
 }
