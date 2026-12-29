@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Button, EmptyState, NativeSelect, Notice, RelativeTime, Skeleton, Text } from '@aurimasniekis/ts-x-ui'
+import { Button, EmptyState, NativeSelect, Notice, RelativeTime, Skeleton, Text, cn } from '@aurimasniekis/ts-x-ui'
 import { ApiError, errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { Page, SplitLayout } from '@aurimasniekis/ts-x-ui/layouts'
 import { announce } from '@aurimasniekis/ts-x-ui/notifications'
@@ -23,8 +23,15 @@ export function Conversations({ id, space, draft }: { id?: string; space?: strin
       All conversations
     </Link>
   )
+  const detail = id ? <ThreadView key={id} id={id} back={back} /> : draft || space ? <NewConversation space={space} back={back} /> : undefined
+  // A conversation fills the window between the bars, so that it scrolls inside
+  // and the message box stays in view. On a phone the layout does not do that
+  // itself, and the list alone scrolls with the page. `data-fill` takes the
+  // room the page otherwise leaves below.
   return (
+    <div data-fill="" className={cn('md:h-[calc(100dvh-var(--shell-top,0px))]', detail && 'max-md:h-[calc(100dvh-var(--shell-top,0px)-var(--tabbar-height)-var(--shell-above-tabs,0px)-env(safe-area-inset-top)-env(safe-area-inset-bottom))]')}>
     <SplitLayout
+      className={detail && 'h-full'}
       listLabel="Conversations"
       detailLabel="Conversation"
       listWidth={320}
@@ -69,8 +76,9 @@ export function Conversations({ id, space, draft }: { id?: string; space?: strin
         </div>
       }
       placeholder={<NewConversation space={space} />}
-      detail={id ? <ThreadView key={id} id={id} back={back} /> : draft || space ? <NewConversation space={space} back={back} /> : undefined}
+      detail={detail}
     />
+    </div>
   )
 }
 
@@ -164,7 +172,7 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
   return (
     <div className="flex h-full flex-col">
       {back && <div className="p-4 lg:hidden">{back}</div>}
-      <div className="grid flex-1 content-center justify-items-center gap-4 p-6 text-center">
+      <div className="grid min-h-0 flex-1 content-center-safe justify-items-center gap-4 overflow-y-auto p-6 text-center">
         <Text size="title" asChild>
           <h2>What do you want to know or change?</h2>
         </Text>

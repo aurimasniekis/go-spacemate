@@ -84,7 +84,7 @@ export function AttachList({ files }: { files: Attachments }) {
   }, [failed, files.busy])
   if (!files.items.length) return null
   return (
-    <div ref={box} className="mx-auto mb-2 grid max-h-36 max-w-3xl grid-cols-1 overflow-y-auto">
+    <div ref={box} className="mx-auto mb-2 grid max-h-36 max-w-3xl grid-cols-1 overflow-y-auto low:max-h-12">
       {/* The list of the library's drop zone, without the zone: the box below takes dropped files itself. */}
       <FileDropzone uploads={files} onFiles={files.add} className="[&>[role=group]]:hidden" />
     </div>
@@ -96,6 +96,9 @@ const address = (conversation: string, file: string) => client.url(`/conversatio
 /** The most room a small picture takes, in pixels. */
 const thumbnail = { width: 240, height: 180 }
 
+/** The least height of a picture's place: what says that it could not be loaded needs that much. */
+const lowest = 96
+
 /** How long after a failed try a picture is asked for again. */
 const retries = [2_000, 8_000]
 
@@ -103,19 +106,38 @@ const retries = [2_000, 8_000]
 function Picture({ src, file, href, width, height, onOpen }: { src: string; file: StoredFile; href: string; width: number; height: number; onOpen: () => void }) {
   const [{ load, failures, broken }, set] = React.useState({ load: 0, failures: 0, broken: false })
   const wait = retries[failures]
+  // "Try again" goes away when it is pressed. Without the focus the next keys
+  // would act as shortcuts, so it goes to what took the button's place.
+  const pressed = React.useRef(false)
+  const button = React.useRef<HTMLButtonElement>(null)
+  const gaveUp = broken && !wait
+  // A low picture, down to a single pixel, gets a place that the notice of a
+  // failure fits in, so that nothing moves when it fails.
+  const low = height < lowest
+  const place = low ? { width: thumbnail.width, minHeight: lowest } : { minWidth: width, minHeight: height }
+  React.useLayoutEffect(() => {
+    if (pressed.current && document.activeElement === document.body) button.current?.focus()
+  }, [gaveUp])
   React.useEffect(() => {
     if (!broken || !wait) return
     const timer = window.setTimeout(() => set((s) => ({ load: s.load + 1, failures: s.failures + 1, broken: false })), wait)
     return () => window.clearTimeout(timer)
   }, [broken, wait])
-  if (broken && !wait)
+  if (gaveUp)
     return (
-      <div className="grid max-w-full content-center justify-items-start gap-1 rounded-md border border-subtle p-2" style={{ minWidth: width, minHeight: height }}>
+      <div className="grid max-w-full content-center justify-items-start gap-1 rounded-md border border-subtle p-2" style={place}>
         <Text size="meta" tone="secondary" className="flex items-center gap-1 break-words">
           <ImageOff className="size-4 shrink-0" aria-hidden="true" /> {short(file.name)} could not be loaded.
         </Text>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => set({ load: load + 1, failures: 0, broken: false })}>
+          <Button
+            ref={button}
+            size="sm"
+            onClick={() => {
+              pressed.current = true
+              set({ load: load + 1, failures: 0, broken: false })
+            }}
+          >
             <RotateCw aria-hidden="true" /> Try again
           </Button>
           <Button asChild size="sm">
@@ -127,9 +149,9 @@ function Picture({ src, file, href, width, height, onOpen }: { src: string; file
       </div>
     )
   return (
-    <button type="button" aria-label={`Show ${file.name}`} onClick={onOpen} className="block max-w-full cursor-zoom-in overflow-hidden rounded-md border border-subtle">
+    <button ref={button} type="button" aria-label={`Show ${file.name}`} onClick={onOpen} style={low ? place : undefined} className="grid max-w-full cursor-zoom-in content-center justify-items-center overflow-hidden rounded-md border border-subtle">
       {/* Another address each time: a browser may remember that one failed. */}
-      <img src={load ? `${src}&try=${load}` : src} alt={file.name} loading="lazy" width={width} height={height} className="h-auto max-w-full" onError={() => set((s) => ({ ...s, broken: true }))} />
+      <img src={load ? `${src}&try=${load}` : src} alt={file.name} loading="lazy" width={width} height={height} className="h-auto max-w-full" onLoad={() => (pressed.current = false)} onError={() => set((s) => ({ ...s, broken: true }))} />
     </button>
   )
 }

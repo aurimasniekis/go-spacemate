@@ -1,3 +1,7 @@
 @import 'tailwindcss';
 @import '@aurimasniekis/ts-x-ui/fonts.css';
 @import '@aurimasniekis/ts-x-ui/tailwind.css';
+
+/* A window so low, as with a keyboard over half of it, that a conversation has
+   to give up its margins to keep the message box in view. */
+@custom-variant low (@media (max-height: 26rem));
