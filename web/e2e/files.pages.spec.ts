@@ -117,11 +117,9 @@ test('a picture that does not load is tried again, then offered as a download', 
   await expect(page).toHaveURL(/conversations\/cnv_/)
   const log = page.getByRole('log', { name: 'Discussion' })
   const img = log.getByRole('img', { name: 'screen.png' })
-  await expect.poll(() => asked).toBe(1)
-  await page.clock.fastForward(2_000)
-  await expect.poll(() => asked).toBe(2)
-  await page.clock.fastForward(8_000)
-  await expect(log.getByText('screen.png could not be loaded.')).toBeVisible()
+  // Each wait starts when the browser has seen the failure, which no request
+  // count tells: the clock moves on until the last try is over.
+  await expect.poll(() => page.clock.fastForward(10_000).then(() => log.getByText('screen.png could not be loaded.').isVisible())).toBe(true)
   await expect(log.getByRole('link', { name: 'Download' })).toBeVisible()
   expect(asked).toBe(3)
   await goodPage(page)
