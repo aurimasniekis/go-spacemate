@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { Field, Input } from '@aurimasniekis/ts-x-ui'
+import { Field, Input, Text } from '@aurimasniekis/ts-x-ui'
+import { useSession } from '@aurimasniekis/ts-x-ui/auth'
 import { UserDialog, UsersPage, type UserDialogProps } from '@aurimasniekis/ts-x-ui/users'
 import { createFileRoute } from '@tanstack/react-router'
 import type { Schemas } from '@/api'
@@ -21,8 +22,15 @@ function Dialog(props: Pick<UserDialogProps, 'user' | 'onClose'>) {
   // The dialog keeps the account it was opened for.
   const [user] = React.useState(props.user)
   const [email, setEmail] = React.useState(user ? emailOf(user.data) : '')
+  // Nobody sets their own password here.
+  const other = useSession()?.user?.id !== user?.data.id
   return (
     <UserDialog {...props} user={user} toInput={(input) => ({ ...input, email: email.trim() })}>
+      {user && other && (
+        <Text size="meta" tone="secondary">
+          A new password does not end their API tokens: they keep working.
+        </Text>
+      )}
       <Field label="E-mail address" hint="Slack can recognize the user by it, if that is on in the Slack settings.">
         {(p) => <Input {...p} type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />}
       </Field>

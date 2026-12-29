@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Avatar, Button, Drawer, EmptyState, Notice, RelativeTime, SearchInput, Segmented, Select, Skeleton } from '@aurimasniekis/ts-x-ui'
-import { errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { errorMessage } from '@aurimasniekis/ts-x-ui/api'
 import { Board } from '@aurimasniekis/ts-x-ui/board'
 import { useDebounced, useShortcut } from '@aurimasniekis/ts-x-ui/hooks'
 import { ListLayout, Page } from '@aurimasniekis/ts-x-ui/layouts'
@@ -17,6 +17,7 @@ import { changed, spacesQuery, taskPath, taskQuery, tasksQuery, type Space, type
 import { TaskDialog } from '@/tasks/task-form'
 import { StaleTask } from '@/tasks/stale'
 import { describe, TaskActions, TaskBody, TaskFacts } from '@/tasks/task-view'
+import { useSenderMutation } from '@/sender'
 
 const stateNames = Object.keys(states) as TaskState[]
 
@@ -179,7 +180,7 @@ function SpaceBoard({ filter, review, onOpen }: { filter: Filters; review: boole
   const [decision, setDecision] = React.useState<{ task: Task; decision: Decision }>()
   // A move that opens a dialog is only settled there: until then the promise of the card is open, and a refusal puts it back.
   const settle = React.useRef<(ok: boolean) => void>(undefined)
-  const ready = useAppMutation({ mutationFn: (t: Task) => api.post('/tasks/{id}/ready', { path: { id: t.id }, body: { revision: t.revision, version: t.version } }), success: 'It is ready for review.', invalidate: changed })
+  const ready = useSenderMutation({ mutationFn: (t: Task) => api.post('/tasks/{id}/ready', { path: { id: t.id }, body: { revision: t.revision, version: t.version } }), success: 'It is ready for review.', invalidate: changed })
   const tasks = q.data?.items ?? []
   const move = ({ card, to }: { card: Task; to: string }) => {
     if (to === card.state) return undefined
@@ -299,7 +300,9 @@ function SpaceList({ filter, onOpen }: { filter: Filters; onOpen: (t: Task) => v
       // behind the scenes, as after a live update, leaves them readable.
       busy={q.isPlaceholderData}
       error={q.error}
-      onRetry={() => void q.refetch()}
+      // Also said above rows that are shown, when only loading them again failed.
+      errorTitle={q.data ? 'The tasks could not be reloaded' : 'The tasks could not be loaded'}
+      onRetry={() => q.refetch()}
       onRowClick={onOpen}
       rowActions={(t) => [{ label: 'Open the page', icon: <Eye />, onSelect: () => void navigate({ to: taskPath(t) }) }]}
       cursor={{ hasPrevious: !!filter?.cursor, hasNext: !!q.data?.next_cursor, onPrevious: () => window.history.back(), onNext: () => void navigate({ search: (old) => ({ ...old, cursor: q.data?.next_cursor }) }) }}

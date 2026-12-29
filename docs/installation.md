@@ -66,3 +66,7 @@ connections. For Discord the server must reach `discord.com`, `*.discord.gg` and
 Replace the binary or the image and start it. The database is brought up to
 date at the start, after a snapshot into the data directory. Read the
 [changelog](changelog.md) first.
+
+A task with files that was approved before SpaceMate could give SpaceMan files,
+and is not delivered yet, goes to SpaceMan **without** its files. If you have
+such tasks waiting, let them be delivered first, then update.

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Badge, Button, Dialog, EmptyState, Field, Input, NativeSelect, Notice, Skeleton, SwitchRow } from '@aurimasniekis/ts-x-ui'
-import { errorMessage, QueryBoundary, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { errorMessage, QueryBoundary } from '@aurimasniekis/ts-x-ui/api'
 import { useConfirm } from '@aurimasniekis/ts-x-ui/notifications'
 import { SettingsList, SettingsPage, SettingsRow, SettingsSection } from '@aurimasniekis/ts-x-ui/settings'
 import { useQuery } from '@tanstack/react-query'
@@ -11,6 +11,7 @@ import { connectionsQuery } from '@/chat/queries'
 import { accessLevels, levelLabel, type Channel, type ChannelInput } from '@/spaces/meta'
 import { sources } from '@/tasks/meta'
 import { spacesQuery } from '@/tasks/queries'
+import { useSenderMutation } from '@/sender'
 
 export const Route = createFileRoute('/_app/settings/channels')({ component: Channels })
 
@@ -80,14 +81,14 @@ function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose: () =>
   const connections = useQuery(connectionsQuery)
   const confirm = useConfirm()
   const installation = v.installation || connections.data?.items?.find((c) => c.platform === v.platform)?.installation || ''
-  const save = useAppMutation({
+  const save = useSenderMutation({
     mutationFn: (): Promise<unknown> => {
       const body = { ...v, installation }
       return channel ? api.put('/channels/{id}', { path: { id: channel.id }, body, ifMatch: channel.etag }) : api.post('/channels', { body })
     },
     success: 'The channel was saved.', invalidate: [['channels']], silentErrors: true,
   })
-  const remove = useAppMutation({ mutationFn: () => api.delete('/channels/{id}', { path: { id: channel!.id } }), success: 'The channel was removed.', invalidate: [['channels']] })
+  const remove = useSenderMutation({ mutationFn: () => api.delete('/channels/{id}', { path: { id: channel!.id } }), success: 'The channel was removed.', invalidate: [['channels']] })
   const { slack, telegram, discord } = { slack: v.platform === 'slack', telegram: v.platform === 'telegram', discord: v.platform === 'discord' }
   const label = ids[v.platform]
   const choose = (platform: ChannelInput['platform']) => set({ platform, installation: '', topic_id: '', allow_foreign: false, reply_triggers: false, members_only: platform === 'discord' })
@@ -200,7 +201,7 @@ function ChannelDialog({ channel, onClose }: { channel?: Channel; onClose: () =>
 
 function People() {
   const q = useQuery({ queryKey: ['chat-accounts', 'all'], queryFn: ({ signal }) => api.get('/chat-accounts', { signal }) })
-  const unlink = useAppMutation({ mutationFn: (id: string) => api.delete('/chat-accounts/{id}/link', { path: { id } }), success: 'The accounts are not connected any more.', invalidate: [['chat-accounts']] })
+  const unlink = useSenderMutation({ mutationFn: (id: string) => api.delete('/chat-accounts/{id}/link', { path: { id } }), success: 'The accounts are not connected any more.', invalidate: [['chat-accounts']] })
   const confirm = useConfirm()
   return (
     <SettingsSection title="People" description="Everybody SpaceMate met in a chat. People connect their account themselves, under Chat accounts." bare>
