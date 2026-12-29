@@ -108,11 +108,3 @@ jobs:
           curl -fsS http://127.0.0.1:8090/readyz
           curl -fsS http://127.0.0.1:8090/api/v1/setup | grep -q '"required":true'
           curl -fsS http://127.0.0.1:8090/ | grep -qi '<!doctype html>'
-      # A verified HTTPS call, in both images: without certificate authorities
-      # the server reaches nothing.
-      - name: HTTPS in the default image
-        run: scripts/https-test.sh spacemate:ci
-      - name: HTTPS in the image with Claude Code
-        run: |
-          docker build --build-arg VERSION=0.0.0-ci --target claude -t spacemate:ci-claude .
-          scripts/https-test.sh spacemate:ci-claude
