@@ -43,8 +43,9 @@ function Closed({ id, back, message, onOpen }: { id: string; back?: React.ReactN
   const may = useCan('conversations:inspect')
   const [reason, setReason] = React.useState('')
   const open = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/inspect', { path: { id }, body: { reason } }) })
+  // It scrolls by itself: in a very low window the form is below the bottom bar.
   return (
-    <div className="grid content-start gap-4 p-6">
+    <div className="grid h-full content-start gap-4 overflow-y-auto p-6">
       {back}
       <Notice tone="warning" icon title="You cannot see this conversation">
         {message}
@@ -87,8 +88,9 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
   const confirm = useConfirm()
   const people = new Set(t.messages?.filter((m) => m.kind === 'human').map((m) => m.author_id))
   const failed = t.requests?.at(-1)?.state === 'failed' ? t.requests.at(-1) : undefined
+  // In a window too low for the header and the box, the whole column scrolls.
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <header className="flex flex-wrap items-center gap-2 border-b border-subtle px-4 py-3 low:py-1">
         {back}
         <Text size="item" asChild className="min-w-0 flex-1 truncate">

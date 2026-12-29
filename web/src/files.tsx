@@ -157,7 +157,7 @@ function Picture({ src, file, href, width, height, onOpen }: { src: string; file
   const low = height < lowest
   const place = low ? { width: thumbnail.width, minHeight: lowest } : { minWidth: width, minHeight: height }
   React.useLayoutEffect(() => {
-    if (pressed.current && document.activeElement === document.body) button.current?.focus()
+    if (pressed.current && document.activeElement === document.body) button.current?.focus({ preventScroll: true })
   }, [gaveUp])
   React.useEffect(() => {
     if (!broken || !wait) return

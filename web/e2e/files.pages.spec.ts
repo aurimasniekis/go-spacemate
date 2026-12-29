@@ -202,6 +202,30 @@ test('the box is seen in a very small window with a file that failed', async ({ 
   // Off, so nothing can be asked what is in front of it: the box beside it was.
   await expect(page.getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 })
   await goodPage(page)
+  // Lower still, as at 400% zoom: what does not fit is scrolled to.
+  await page.setViewportSize({ width: 320, height: 280 })
+  await message.fill('Here are the numbers\nof every office\nfor the last quarter\nand the one before')
+  const send = page.getByRole('button', { name: 'Send' })
+  await send.scrollIntoViewIfNeeded()
+  await expect(send).toBeInViewport({ ratio: 1 })
+  // It is off, so what is in front of its place is asked: nothing but its form.
+  expect(await send.evaluate((e) => ((r) => !!document.elementFromPoint(r.x + r.width / 2, r.bottom - 2)?.closest('form'))(e.getBoundingClientRect()))).toBe(true)
+  await goodPage(page)
+})
+
+test('a closed conversation can be opened in a very small window', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  const list = (await (await page.request.get('/api/v1/conversations')).json()) as { items: { id: string; private: boolean }[] }
+  const { id } = list.items.find((c) => c.private)!
+  await page.context().clearCookies()
+  await signIn(page, demo('admin'))
+  await page.setViewportSize({ width: 320, height: 280 })
+  await page.goto(`/conversations/${id}`)
+  await page.getByLabel('Reason').fill('The answer was wrong')
+  const open = page.getByRole('button', { name: 'Open', exact: true })
+  await open.scrollIntoViewIfNeeded()
+  await seen(open)
+  await goodPage(page)
 })
 
 test('files are added, sent and shown in the conversation', async ({ page }, info) => {
