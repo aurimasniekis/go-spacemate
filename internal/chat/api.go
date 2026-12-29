@@ -154,6 +154,22 @@ func (s *Service) list(ctx context.Context, space string) ([]Conversation, error
 	if err != nil {
 		return nil, err
 	}
+	// The spaces of a narrowed token, before the limit: what it may see must
+	// not be crowded out by what it may not.
+	only := []string{}
+	if a.TokenID != "" {
+		p, err := s.spaces.ClientPolicyOf(ctx, a.TokenID)
+		if err != nil {
+			return nil, err
+		}
+		if p != nil {
+			only = append(only, p.SpaceIDs...)
+		}
+	}
+	spaceIDs, err := json.Marshal(only)
+	if err != nil {
+		return nil, err
+	}
 	visible, err := s.spaces.For(ctx, a)
 	if err != nil {
 		return nil, err
@@ -174,10 +190,11 @@ func (s *Service) list(ctx context.Context, space string) ([]Conversation, error
 	out := []Conversation{}
 	at, before := int64(math.MaxInt64), ""
 	for {
-		rows, err := s.st.Read().QueryContext(ctx, `SELECT `+conversationColumns+` WHERE (?1 = '' OR c.space_id = ?1 OR s.slug = ?1) AND (c.updated_at, c.id) < (?3, ?4) AND CASE WHEN c.private = 1
+		rows, err := s.st.Read().QueryContext(ctx, `SELECT `+conversationColumns+` WHERE (?1 = '' OR c.space_id = ?1 OR s.slug = ?1) AND (c.updated_at, c.id) < (?3, ?4)
+			AND (json_array_length(?7) = 0 OR c.space_id IN (SELECT value FROM json_each(?7))) AND CASE WHEN c.private = 1
 			THEN c.user_id = ?2 OR c.identity_id IN (SELECT id FROM external_identities WHERE user_id = ?2)
 			ELSE c.space_id IN (SELECT value FROM json_each(?5)) OR EXISTS (SELECT 1 FROM external_identities e JOIN conversation_messages m ON m.conversation_id = c.id AND m.author_id = e.external_id
-				WHERE e.user_id = ?2 AND e.platform = c.platform AND e.installation = c.installation) END ORDER BY c.updated_at DESC, c.id DESC LIMIT ?6`, space, a.UserID, at, before, string(list), enough)
+				WHERE e.user_id = ?2 AND e.platform = c.platform AND e.installation = c.installation) END ORDER BY c.updated_at DESC, c.id DESC LIMIT ?6`, space, a.UserID, at, before, string(list), enough, string(spaceIDs))
 		page, err := store.Collect(rows, err, func(r *sql.Rows) (Conversation, error) { return scanConversation(r.Scan) })
 		if err != nil {
 			return nil, err
@@ -535,7 +552,7 @@ func (s *Service) operations(ops *httpapi.Operations) {
 				if err := files.Sweep(ctx, tx); err != nil {
 					return err
 				}
-				return s.st.Record(ctx, tx, store.Change{Kind: "conversation", Action: "delete", ID: c.ID, Owner: a.UserID})
+				return s.st.Record(ctx, tx, store.Change{Kind: "conversation", Action: "delete", ID: c.ID, Owner: a.UserID, Space: c.SpaceID})
 			})
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "inspect-conversation", Method: http.MethodPost, Path: "/conversations/{id}/inspect", Summary: "Read anybody's conversation to find a fault",

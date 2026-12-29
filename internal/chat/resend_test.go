@@ -80,4 +80,22 @@ func TestSendingAgain(t *testing.T) {
 	w.sarah.Want(201, "POST", "/api/v1/spaces/orbit/tasks", map[string]any{"title": "x", "description": "", "type": "other", "priority": "normal", "labels": []string{}, "acceptance_criteria": []string{}, "file_ids": []string{used}}, nil)
 	task("in a task already", "sent_already", used)
 	refused("more", "body.file_ids[0] used_elsewhere", used)
+
+	// To somebody else the same words and files are no repeat: they learn
+	// nothing of hers, and have no such files.
+	w.admin.Want(422, "POST", "/api/v1/conversations", start, &p)
+	if len(p.Errors) != 1 || p.Errors[0].Message != "not_there" {
+		t.Errorf("somebody else: %+v", p.Errors)
+	}
+	// Nor is it a repeat in another space.
+	var me struct {
+		User struct{ ID string }
+	}
+	w.sarah.Want(200, "GET", "/api/v1/auth/me", nil, &me)
+	w.admin.Want(204, "PUT", "/api/v1/spaces/"+w.foreman.ID+"/members/"+me.User.ID, map[string]string{"role": "contributor"}, nil)
+	p.Errors = nil
+	w.sarah.Want(422, "POST", "/api/v1/conversations", map[string]any{"space_id": "foreman", "text": "look", "file_ids": []string{a, b}}, &p)
+	if len(p.Errors) != 1 || p.Errors[0].Message != "sent_already" {
+		t.Errorf("another space: %+v", p.Errors)
+	}
 }

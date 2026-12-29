@@ -31,7 +31,7 @@ const (
 	// downloadBytesOfOne and downloadBytes bound what downloads hold there.
 	downloadBytesOfOne = 2 * settings.MaxFileMB * mb
 	downloadBytes      = 512 * mb
-	// slowest is the speed, in bytes a second, that an upload must keep on
+	// slowest is the speed, in bytes a second, that a transfer must keep on
 	// average: 256 kbit/s, less than a poor phone connection gives.
 	slowest = 32 << 10
 	// formRoom is what a multipart form has besides the file.
@@ -40,9 +40,9 @@ const (
 	patience = 30 * time.Second
 )
 
-// uploadTime is how long the body of an upload of size bytes may take. That
-// nothing comes for a while ends it earlier, see the server.
-func uploadTime(size int64) time.Duration {
+// transferTime is how long a transfer of size bytes may take, either way. That
+// nothing moves for a while ends it earlier, see the server.
+func transferTime(size int64) time.Duration {
 	return time.Minute + time.Duration(size/slowest)*time.Second
 }
 
@@ -247,7 +247,9 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, person string, f
 				disposition = d
 			}
 			h.Set("Content-Disposition", disposition)
-			http.ServeContent(w, r, "", time.Time{}, body)
+			// The server only asks that something moves, which a trickle
+			// meets for days while it holds room.
+			http.ServeContent(&until{ResponseWriter: w, end: time.Now().Add(s.downloadTime(size))}, r, "", time.Time{}, body)
 			return
 		}
 	}
@@ -255,6 +257,20 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, person string, f
 		err = errBusy
 	}
 	_ = apperr.WriteProblem(w, r, err)
+}
+
+// until is a response that ends at a time, however far it got. It is not a
+// write deadline: the server sets its own before every write.
+type until struct {
+	http.ResponseWriter
+	end time.Time
+}
+
+func (u *until) Write(p []byte) (int, error) {
+	if time.Now().After(u.end) {
+		return 0, os.ErrDeadlineExceeded
+	}
+	return u.ResponseWriter.Write(p)
 }
 
 func ext(name string) string {
@@ -308,7 +324,7 @@ func (s *Service) receive(w http.ResponseWriter, r *http.Request, person string)
 	}
 	defer free()
 	// In place of the server's time for a request, which is for small ones.
-	if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadTime(size))); err != nil {
+	if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(transferTime(size))); err != nil {
 		return f, err
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, most+formRoom)
