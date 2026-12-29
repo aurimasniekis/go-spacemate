@@ -1094,6 +1094,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Files settings
+         * @description Requires `settings:read`.
+         */
+        get: operations["get-settings-files"];
+        /**
+         * Change the files settings
+         * @description Requires `settings:manage`.
+         */
+        put: operations["update-settings-files"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/general": {
         parameters: {
             query?: never;
@@ -3248,6 +3272,33 @@ export interface components {
             /** Format: int64 */
             timeout_seconds: number;
         };
+        SettingsFilesValues: {
+            /**
+             * Format: int64
+             * @description Size of one file, in MB of 1024 × 1024 bytes. Telegram's bots download at most 20 MB, and SpaceMan takes 25 MB unless it is set otherwise.
+             */
+            file_mb: number;
+            /**
+             * Format: int64
+             * @description Files of one message
+             */
+            message_files: number;
+            /**
+             * Format: int64
+             * @description What one person may add in 24 hours; 0: no limit
+             */
+            person_daily_mb: number;
+            /**
+             * Format: int64
+             * @description Files of one task. SpaceMan takes 20.
+             */
+            task_files: number;
+            /**
+             * Format: int64
+             * @description All files together. The database and each of its backups grow by as much.
+             */
+            total_mb: number;
+        };
         SettingsGeneralValues: {
             /** @description Name of this installation, shown in the interface */
             instance_name: string;
@@ -3301,6 +3352,11 @@ export interface components {
              * @description Notifications and messages that were sent; 0: keep forever
              */
             notification_days: number;
+            /**
+             * Format: int64
+             * @description Content of the files of closed tasks; their names stay. A file that a conversation still shows stays as long as the conversation. 0: keep forever
+             */
+            task_file_days: number;
             /**
              * Format: int64
              * @description Messages of others that were read as context, and summaries; 0: keep forever
@@ -5663,6 +5719,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsAssistantValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-settings-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsFilesValues"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "update-settings-files": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Entity tag of the resource version this update is based on */
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsFilesValues"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsFilesValues"];
                 };
             };
             /** @description Error */

@@ -78,7 +78,7 @@ func (a *App) core() modules.Module {
 		Kinds: map[string]rbac.Permission{"settings": identity.SettingsRead},
 		Jobs: []scheduler.Job{
 			{Name: "housekeeping", Description: "Removes expired sessions, tokens and sign-in state, and old entries of the change feed.", Every: time.Hour, Run: a.housekeeping},
-			{Name: "retention", Description: "Deletes history older than the retention settings allow.", Every: 10 * time.Minute, Run: a.retain},
+			{Name: "retention", Description: "Deletes history older than the retention settings allow, and files that nothing uses.", Every: 10 * time.Minute, Run: a.retain},
 		},
 		Storage: []storage.Category{
 			a.auditStorage(),

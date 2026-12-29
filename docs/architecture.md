@@ -33,6 +33,7 @@ repository.
 | `internal/spaces` | which spaces exist, who may do what in them and through which channel |
 | `internal/board` | tasks, reviews, and the delivery to SpaceMan |
 | `internal/chat` | conversations: whose turn it is, what the assistant reads, its tools |
+| `internal/files` | what a file is, what is removed from it, the limits, and when it goes |
 | `internal/claude` | runs Claude Code for one request |
 | `internal/slackbot`, `internal/telegrambot` | when a message is a request, and how an answer looks there |
 | `internal/spaceman` | the client of SpaceMan's API |

@@ -6,12 +6,13 @@
 | `cmd/demo` | the server with demo data, for `make demo` |
 | `internal/app` | puts everything together; `modules.go` is the list of modules |
 | `internal/config` | configuration and names of the application |
-| `internal/spaces`, `internal/board`, `internal/chat`, `internal/claude`, `internal/slackbot`, `internal/telegrambot`, `internal/spaceman` | the product, see [Architecture](architecture.md#the-product) |
+| `internal/spaces`, `internal/board`, `internal/files`, `internal/chat`, `internal/claude`, `internal/slackbot`, `internal/telegrambot`, `internal/spaceman` | the product, see [Architecture](architecture.md#the-product) |
 | `internal/store` | database, transactions with `Record`, backup |
 | `internal/identity` | users, roles, permissions |
 | `internal/setup` | the first administrator |
 | `internal/httpapi` | operations of the built-in modules |
 | `internal/settings` | typed settings with sealed secrets |
+| `internal/secret` | finds credentials in text |
 | `internal/scheduler` | background jobs |
 | `internal/storage` | usage and cleanup |
 | `internal/publish` | webhooks and Pulse |

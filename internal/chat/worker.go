@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
 
+	"github.com/aurimasniekis/go-spacemate/internal/secret"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
@@ -205,12 +205,10 @@ func (s *Service) finish(ctx context.Context, inv invocation, r reply, cfg setti
 	})
 }
 
-var secretRE = regexp.MustCompile(`(?i)\b(spaceman_(at|rt)_[\w-]{8,}|spacemate_at_[\w-]{8,}|xox[abeprs]-[\w-]{8,}|xapp-[\w-]{8,}|sk-ant-[\w-]{8,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|[0-9]{6,}:[A-Za-z0-9_-]{30,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)`)
-
 // clean removes what looks like a credential, whoever wrote it, and cuts text
 // that is too long.
 func clean(text string, limit int) string {
-	text = strings.TrimSpace(secretRE.ReplaceAllString(text, "[removed]"))
+	text = strings.TrimSpace(secret.RemoveString(text))
 	if utf8.RuneCountInString(text) > limit {
 		text = string([]rune(text)[:limit]) + "\n\n… (cut: the answer was too long)"
 	}

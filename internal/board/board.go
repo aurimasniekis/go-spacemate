@@ -48,6 +48,7 @@ var (
 	Types      = []string{"feature", "bug", "improvement", "investigation", "documentation", "maintenance", "other"}
 	Priorities = []string{"low", "normal", "high", "urgent"}
 	unapproved = []string{Proposed, NeedsInformation, Ready}
+	closed     = []string{Done, Rejected, Duplicate, Withdrawn, Archived}
 )
 
 // Unapproved reports whether a task still waits for a decision.
@@ -413,7 +414,9 @@ func (s *Service) change(ctx context.Context, sc spaces.Scope, name, ref string,
 }
 
 func (s *Service) set(ctx context.Context, tx *sqlitedb.Tx, id, state string) (Task, error) {
-	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET state = ?, updated_at = ?, version = version + 1 WHERE id = ?`, state, tx.NowMillis(), id); err != nil {
+	// The first time it was closed counts: archiving later does not keep its files longer.
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET state = ?, closed_at = CASE WHEN ? THEN coalesce(closed_at, ?) END, updated_at = ?, version = version + 1 WHERE id = ?`,
+		state, slices.Contains(closed, state), tx.NowMillis(), tx.NowMillis(), id); err != nil {
 		return Task{}, err
 	}
 	return s.Find(ctx, tx, id)

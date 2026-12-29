@@ -16,9 +16,10 @@ while the server runs, or [Terraform](terralink.md) does.
 | Channels | which chat belongs to which space |
 | SpaceMan | its address and two tokens |
 | Assistant | Claude, limits and extra instructions |
+| Files | how large files may be, how many, and how much in all |
 | Slack, Telegram | the bots |
 | Webhooks, MCP, Pulse | connections to other systems |
-| Retention | how long conversations, logs and notifications are kept |
+| Retention | how long logs and the files of closed tasks are kept |
 
 <Shot name="settings-assistant" alt="The settings of the assistant with its credential, limits and state" />
 
@@ -32,6 +33,51 @@ SPACEMATE_FEATURES_WEBHOOKS=true
 SPACEMATE_FEATURES_PULSE=true
 ```
 
+## Files
+
+SpaceMate keeps files of every type in its database. These limits are under
+Settings, Files. A lower limit is for new files; what is stored stays.
+
+| Limit | At first |
+| ----- | -------- |
+| One file | 20 MB |
+| One person in 24 hours | 200 MB, 0 for no limit |
+| All files together | 1024 MB |
+| Files of a message | 10 |
+| Files of a task | 20 |
+
+When there is no more room, new files are refused. Settings, Storage removes old
+ones, but never those of open tasks.
+
+One file can be at most 100 MB, whatever you set. A file is in memory as a whole
+while it is checked and stored, and nothing else is saved while it is written.
+Storing 100 MB took up to about 450 MB of memory. It took less than a second on a
+server with an SSD, and about 10 seconds for a text full of credentials. Uploads
+that arrive together share room for 100 MB; the others wait their turn.
+
+An image needs memory for its pixels, not for its size. Images are opened one at
+a time, and only one that has at most 40 megapixels, no side longer than 16,384
+pixels and needs at most about 300 MB. Photos of up to 40 megapixels from phones
+fit. Large images with 16 bits for each colour, with four colours, or that are
+interlaced or progressive reach the limit sooner, and lossless or transparent
+WebP at about 8 to 10 megapixels. An image that is not opened is kept as a
+download; the metadata of JPEG, PNG and WebP is removed all the same. An image
+whose structure is damaged or unusual is kept as it is and not marked as checked.
+
+Credentials are removed from plain text. When data of a private key follows its
+first line and the last line is missing, everything up to the end of the text
+goes. When only the first line is there, only that goes; if a part of a key may
+be left, the text is not marked as checked.
+
+Give the server at least 1 GB of memory. In trials with files and images at the
+limits, crafted ones too and sent together, it needed up to about 550 MB, and its
+limits add up to about 600 MB. The assistant runs Claude Code, which needs memory
+of its own.
+
+Other systems have limits of their own. A Telegram bot downloads at most 20 MB.
+SpaceMan takes 20 files with a task, and files of 25 MB unless its administrator
+allows more.
+
 ## Secrets
 
 Tokens and keys are stored encrypted with the master key. The interface and the
@@ -40,5 +86,9 @@ API only say that one is stored. An empty field keeps it.
 ## How long things are kept
 
 Tasks, approved texts and their history stay. By default, conversations go 90
-days after their last message, what was read of others' messages after 30 days,
-notifications after 90 days and the audit log after a year.
+days after their last message together with their files, what was read of others' messages after 30 days,
+notifications after 90 days and the audit log after a year. The files of a task
+go 90 days after it was closed; their names stay. A file that a conversation
+still shows stays as long as the conversation, and for good when conversations
+are kept for good. A file that was added but never
+sent goes after a day.

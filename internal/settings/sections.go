@@ -42,6 +42,7 @@ type RetentionValues struct {
 	ConversationDays  int `json:"conversation_days" minimum:"0" maximum:"36500" doc:"Conversations nobody continued; 0: keep forever"`
 	ThreadContextDays int `json:"thread_context_days" minimum:"0" maximum:"36500" doc:"Messages of others that were read as context, and summaries; 0: keep forever"`
 	NotificationDays  int `json:"notification_days" minimum:"0" maximum:"36500" doc:"Notifications and messages that were sent; 0: keep forever"`
+	TaskFileDays      int `json:"task_file_days" minimum:"0" maximum:"36500" doc:"Content of the files of closed tasks; their names stay. A file that a conversation still shows stays as long as the conversation. 0: keep forever"`
 }
 
 // Retention is the section of RetentionValues.
@@ -49,7 +50,7 @@ type RetentionValues struct {
 //nolint:gochecknoglobals // read-only definition
 var Retention = Define("retention", "Retention",
 	func() RetentionValues {
-		return RetentionValues{AuditDays: 365, MCPDays: 30, DeliveriesDays: 30, ConversationDays: 90, ThreadContextDays: 30, NotificationDays: 90}
+		return RetentionValues{AuditDays: 365, MCPDays: 30, DeliveriesDays: 30, ConversationDays: 90, ThreadContextDays: 30, NotificationDays: 90, TaskFileDays: 90}
 	},
 	func(s *RetentionValues, v *apperr.Validation) {
 		v.Check(s.AuditDays >= 0, "audit_days", "must not be negative")
@@ -58,6 +59,7 @@ var Retention = Define("retention", "Retention",
 		v.Check(s.ConversationDays >= 0, "conversation_days", "must not be negative")
 		v.Check(s.ThreadContextDays >= 0, "thread_context_days", "must not be negative")
 		v.Check(s.NotificationDays >= 0, "notification_days", "must not be negative")
+		v.Check(s.TaskFileDays >= 0, "task_file_days", "must not be negative")
 	}, nil)
 
 // MCPValues limit what MCP clients may do, below what their token may.

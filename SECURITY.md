@@ -33,6 +33,15 @@ the latest one.
   stronger wall. What it reads goes to Anthropic.
 - **Secrets** are encrypted with the master key and never returned. SpaceMate
   uses two SpaceMan tokens, so that reading cannot write.
+- **Files** are never run or unpacked. What a file is comes from its content, not
+  from its name. Only PNG, JPEG, GIF and WebP that could be opened count as
+  images; anything else is only a download, also HTML and SVG.
+  Location data and other metadata are removed from JPEG, PNG and WebP, and what
+  looks like a credential from plain text. An image that is too large to be
+  opened is only a download; its metadata is removed all the same. **All other
+  files are kept as they are and marked as not checked**: GIF, PDF, Office,
+  archives, video, HEIC, and images that are damaged. They can hold a position,
+  an author or a secret.
 - **Logs and events** contain no message texts and no credentials.
 
 ## Scope

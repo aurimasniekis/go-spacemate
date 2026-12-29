@@ -2674,6 +2674,46 @@ components:
         - space_hourly_limit
         - summarize_long_talks
       type: object
+    SettingsFilesValues:
+      additionalProperties: false
+      properties:
+        file_mb:
+          description: Size of one file, in MB of 1024 × 1024 bytes. Telegram's bots download at most 20 MB, and SpaceMan takes 25 MB unless it is set otherwise.
+          format: int64
+          maximum: 100
+          minimum: 1
+          type: integer
+        message_files:
+          description: Files of one message
+          format: int64
+          maximum: 100
+          minimum: 1
+          type: integer
+        person_daily_mb:
+          description: "What one person may add in 24 hours; 0: no limit"
+          format: int64
+          maximum: 1048576
+          minimum: 0
+          type: integer
+        task_files:
+          description: Files of one task. SpaceMan takes 20.
+          format: int64
+          maximum: 100
+          minimum: 1
+          type: integer
+        total_mb:
+          description: All files together. The database and each of its backups grow by as much.
+          format: int64
+          maximum: 1048576
+          minimum: 1
+          type: integer
+      required:
+        - file_mb
+        - total_mb
+        - message_files
+        - task_files
+        - person_daily_mb
+      type: object
     SettingsGeneralValues:
       additionalProperties: false
       properties:
@@ -2773,6 +2813,12 @@ components:
           maximum: 36500
           minimum: 0
           type: integer
+        task_file_days:
+          description: "Content of the files of closed tasks; their names stay. A file that a conversation still shows stays as long as the conversation. 0: keep forever"
+          format: int64
+          maximum: 36500
+          minimum: 0
+          type: integer
         thread_context_days:
           description: "Messages of others that were read as context, and summaries; 0: keep forever"
           format: int64
@@ -2786,6 +2832,7 @@ components:
         - conversation_days
         - thread_context_days
         - notification_days
+        - task_file_days
       type: object
     SettingsSlackValues:
       additionalProperties: false
@@ -5714,6 +5761,76 @@ paths:
         - session: []
         - token: []
       summary: Change the assistant settings
+      tags:
+        - Settings
+      x-mcp-class: write
+      x-mcp-permission: settings:manage
+  /settings/files:
+    get:
+      description: Requires `settings:read`.
+      operationId: get-settings-files
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsFilesValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Files settings
+      tags:
+        - Settings
+      x-mcp-class: read
+      x-mcp-permission: settings:read
+    put:
+      description: Requires `settings:manage`.
+      operationId: update-settings-files
+      parameters:
+        - description: Entity tag of the resource version this update is based on
+          in: header
+          name: If-Match
+          schema:
+            description: Entity tag of the resource version this update is based on
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsFilesValues"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsFilesValues"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Change the files settings
       tags:
         - Settings
       x-mcp-class: write

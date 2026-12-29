@@ -1,5 +1,5 @@
 import { createSettingsRegistry } from '@aurimasniekis/ts-x-ui/settings'
-import { Activity, AtSign, Blocks, Bot, Hash, Layers, MonitorCog, Orbit, Send, MessageSquare, CalendarClock, HardDrive, Info, KeyRound, Palette, Radio, ScrollText, ShieldCheck, SlidersHorizontal, Timer, UserRound, Users, UsersRound, Webhook } from 'lucide-react'
+import { Activity, AtSign, Blocks, Bot, Files, Hash, Layers, MonitorCog, Orbit, Send, MessageSquare, CalendarClock, HardDrive, Info, KeyRound, Palette, Radio, ScrollText, ShieldCheck, SlidersHorizontal, Timer, UserRound, Users, UsersRound, Webhook } from 'lucide-react'
 
 /**
  * The settings pages. Remove the ones the application does not need together
@@ -23,6 +23,7 @@ export const settings = createSettingsRegistry({
     { id: 'general', group: 'application', to: '/settings/general', label: 'General', icon: SlidersHorizontal, description: 'Name and time zone', permission: 'settings:read', sections: ['Installation'] },
     { id: 'spaces', group: 'application', to: '/settings/spaces', label: 'Spaces', icon: Layers, description: 'Which SpaceMan spaces people work with, and who', permission: 'spaces:manage', keywords: ['members', 'knowledge'], sections: ['Connected spaces', 'More in SpaceMan'] },
     { id: 'channels', group: 'application', to: '/settings/channels', label: 'Channels', icon: Hash, description: 'Which chat belongs to which space', permission: 'spaces:manage', sections: ['Channels', 'People'] },
+    { id: 'files', group: 'application', to: '/settings/files', label: 'Files', icon: Files, description: 'How large files may be, and how many', permission: 'settings:read', keywords: ['upload', 'attachment', 'image', 'quota'], sections: ['Size', 'Number', 'Limits of other systems'] },
     { id: 'users', group: 'application', to: '/settings/users', label: 'Users', icon: Users, description: 'Who can sign in', permission: 'users:manage' },
     { id: 'roles', group: 'application', to: '/settings/roles', label: 'Roles', icon: UsersRound, description: 'What each role may do', permission: 'users:manage', sections: ['Roles', 'Effective permissions'] },
     { id: 'audit', group: 'application', to: '/settings/audit', label: 'Audit log', icon: ScrollText, description: 'Who did what', permission: 'audit:read' },
