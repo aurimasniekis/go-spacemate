@@ -598,11 +598,23 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 	if err := json.Unmarshal([]byte(to), &dest); err != nil {
 		return true, err
 	}
-	var external string
+	var external, withheld string
 	pf := s.platforms[platform]
-	if pf == nil {
+	release := strings.HasPrefix(key, releaseKey)
+	if release {
+		// It may have waited: a reviewer allowed one place, which must still
+		// be the one and still be allowed.
+		if withheld, err = s.board.MayPost(ctx, s.st.Read(), key); err != nil {
+			err = RetryError{Err: err}
+		}
+	}
+	switch {
+	case err != nil:
+	case withheld != "":
+		err = PermanentError{errors.New(withheld)}
+	case pf == nil:
 		err = PermanentError{errors.New("the platform is not there")}
-	} else {
+	default:
 		one, cancel := context.WithTimeout(ctx, 30*time.Second)
 		external, err = pf.Send(one, dest, body)
 		cancel()
@@ -611,7 +623,7 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 		return true, nil // sent again after the restart
 	}
 	state, wait, reason := "sent", time.Duration(0), ""
-	release, how := strings.HasPrefix(key, releaseKey), board.Posted
+	how := board.Posted
 	if err != nil {
 		reason = clean(err.Error(), 500)
 		state, wait = "pending", min(maxSendWait, time.Second<<min(attempts, 9))
@@ -631,6 +643,9 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 		}
 		if release && !notSent(err, external) {
 			state, how = "failed", board.Unclear
+		}
+		if withheld != "" {
+			state, how, reason = "dropped", board.NotPosted, withheld
 		}
 		s.log.Warn("a message was not sent", "platform", platform, "state", state, "error", reason)
 	}

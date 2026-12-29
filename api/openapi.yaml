@@ -714,6 +714,9 @@ components:
     BoardPlace:
       additionalProperties: false
       properties:
+        id:
+          description: "Names this place; send it back with what is to be posted there. Empty: nowhere"
+          type: string
         reason:
           description: Why nothing can be posted there
           type: string
@@ -721,6 +724,7 @@ components:
           description: "In words, with who can read it; empty: nowhere"
           type: string
       required:
+        - id
         - where
         - reason
       type: object
@@ -811,6 +815,9 @@ components:
     BoardRelease:
       additionalProperties: false
       properties:
+        can_post:
+          description: "For reviewers: there is a conversation that it could be posted to again"
+          type: boolean
         created_at:
           format: date-time
           type: string
@@ -832,6 +839,7 @@ components:
         - released_by
         - created_at
         - state
+        - can_post
         - reason
       type: object
     BoardReleaseDecision:
@@ -842,6 +850,9 @@ components:
           enum:
             - posted
             - post_again
+          type: string
+        place:
+          description: "With post_again: the id of the place you were shown"
           type: string
       required:
         - action
@@ -854,6 +865,9 @@ components:
           format: int64
           minimum: 0
           type: integer
+        place:
+          description: "The id of the place you were shown. Empty: you were shown that it is not posted anywhere"
+          type: string
         text:
           description: Markdown. Credentials are taken out.
           maxLength: 10000
@@ -862,6 +876,7 @@ components:
       required:
         - text
         - after
+        - place
       type: object
     BoardResolution:
       additionalProperties: false

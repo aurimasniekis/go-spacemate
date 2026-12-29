@@ -44,6 +44,7 @@ test('a reviewer releases a result, and only then the requester reads of it', as
   await dialog.getByRole('button', { name: 'Release', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByText('It was not posted')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0) // not asked for in a chat
   await expect(page.getByRole('button', { name: 'Tell the requester more' })).toBeVisible()
   await page.getByText('What came of it').first().scrollIntoViewIfNeeded()
   await goodPage(page)
@@ -59,9 +60,9 @@ test('a reviewer releases a result, and only then the requester reads of it', as
 
 test('the dialog says where it goes, and an unclear posting asks for a decision', async ({ page }, info) => {
   await signIn(page, demo('mara'))
-  const release = { id: 'rel_1', text: 'Offline changes survive an update.', released_by: 'Mara Lind', created_at: '2026-01-01T00:00:00Z', state: 'unclear', reason: 'The server stopped while it was posting this.' }
+  const release = { id: 'rel_1', text: 'Offline changes survive an update.', released_by: 'Mara Lind', created_at: '2026-01-01T00:00:00Z', state: 'unclear', reason: 'The server stopped while it was posting this.', can_post: true }
   const id = await change(page, 'ORB-2', (t) => ({ ...t, result: { text: 'Fixed.', secrets_removed: true, received_at: '2026-01-01T00:00:00Z' }, releases: [release] }))
-  await page.route(`**/api/v1/tasks/${id}/releases`, (route) => route.fulfill({ json: { where: 'The thread in #orbit-dev in Slack. Everybody there can read it.', reason: '' } }))
+  await page.route(`**/api/v1/tasks/${id}/releases`, (route) => route.fulfill({ json: { id: 'thread', where: 'The thread in #orbit-dev in Slack. Everybody there can read it.', reason: '' } }))
   let decided: unknown
   await page.route(`**/api/v1/tasks/${id}/releases/rel_1`, async (route) => {
     decided = route.request().postDataJSON()
@@ -73,8 +74,11 @@ test('the dialog says where it goes, and an unclear posting asks for a decision'
   await page.getByText('It may have been posted').scrollIntoViewIfNeeded()
   await goodPage(page)
   await picture(page, `release-unclear-${info.project.name}`)
+  await expect(page.getByText('Posting it now goes here: The thread in #orbit-dev in Slack. Everybody there can read it.')).toBeVisible()
   await page.getByRole('button', { name: 'It is there', exact: true }).click()
-  await expect.poll(() => decided).toEqual({ action: 'posted' })
+  await expect.poll(() => decided).toEqual({ action: 'posted', place: 'thread' })
+  await page.getByRole('button', { name: 'It is not there, post it' }).click()
+  await expect.poll(() => decided).toEqual({ action: 'post_again', place: 'thread' })
   await page.getByRole('button', { name: 'Tell the requester more' }).click()
   await expect(page.getByRole('dialog').getByText('The thread in #orbit-dev in Slack. Everybody there can read it.')).toBeVisible()
   await goodPage(page)

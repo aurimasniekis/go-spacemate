@@ -22,6 +22,7 @@ import (
 
 // Place is where a task was asked for, and where its requester hears about it.
 type Place struct {
+	ID     string `json:"id" doc:"Names this place; send it back with what is to be posted there. Empty: nowhere"`
 	Where  string `json:"where" doc:"In words, with who can read it; empty: nowhere"`
 	Reason string `json:"reason" doc:"Why nothing can be posted there"`
 }
@@ -63,6 +64,7 @@ type Release struct {
 	ReleasedBy string    `json:"released_by"`
 	CreatedAt  time.Time `json:"created_at"`
 	State      string    `json:"state" doc:"For reviewers. waiting: on its way; posted; unclear: it may have been posted; failed, not_posted: it was not"`
+	CanPost    bool      `json:"can_post" doc:"For reviewers: there is a conversation that it could be posted to again"`
 	Reason     string    `json:"reason" doc:"For reviewers: why it was not posted"`
 }
 
@@ -70,12 +72,14 @@ type Release struct {
 type ReleaseInput struct {
 	Text string `json:"text" minLength:"1" maxLength:"10000" doc:"Markdown. Credentials are taken out."`
 	// After makes a release happen once, however often it is sent.
-	After int `json:"after" minimum:"0" doc:"How many releases the task had when you wrote this"`
+	After int    `json:"after" minimum:"0" doc:"How many releases the task had when you wrote this"`
+	Place string `json:"place" doc:"The id of the place you were shown. Empty: you were shown that it is not posted anywhere"`
 }
 
 // ReleaseDecision is what a reviewer does about a release that was not posted.
 type ReleaseDecision struct {
 	Action string `json:"action" enum:"posted,post_again" doc:"posted: it is there; post_again: it is not, post it"`
+	Place  string `json:"place" required:"false" doc:"With post_again: the id of the place you were shown"`
 }
 
 // keepResult stores the result of a task and reports whether it is new.
@@ -106,13 +110,15 @@ func result(ctx context.Context, q querier, taskID string) (*Result, error) {
 const releaseState = `CASE WHEN state = 'waiting' AND NOT EXISTS (SELECT 1 FROM outgoing_messages o WHERE o.dedupe_key = 'release:' || task_releases.id || ':' || posts) THEN 'failed' ELSE state END`
 
 func releases(ctx context.Context, q querier, taskID string, reviewer bool) ([]Release, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, body, released_name, created_at, `+releaseState+`, reason FROM task_releases WHERE task_id = ? ORDER BY number`, taskID)
+	rows, err := q.QueryContext(ctx, `SELECT id, body, released_name, created_at, `+releaseState+`, reason,
+		EXISTS (SELECT 1 FROM tasks t JOIN conversations c ON c.id = t.conversation_id WHERE t.id = task_releases.task_id)
+		FROM task_releases WHERE task_id = ? ORDER BY number`, taskID)
 	return store.Collect(rows, err, func(r *sql.Rows) (x Release, err error) {
 		var at int64
-		err = r.Scan(&x.ID, &x.Text, &x.ReleasedBy, &at, &x.State, &x.Reason)
+		err = r.Scan(&x.ID, &x.Text, &x.ReleasedBy, &at, &x.State, &x.Reason, &x.CanPost)
 		x.CreatedAt = sqlitedb.FromMillis(at)
 		if !reviewer {
-			x.State, x.Reason = "", ""
+			x.State, x.Reason, x.CanPost = "", "", false
 		}
 		return x, err
 	})
@@ -162,6 +168,10 @@ func (s *Service) Release(ctx context.Context, sc spaces.Scope, ref string, in R
 		if had != in.After {
 			return apperr.New(apperr.CodeConflict, "something was released since you opened this; look at the task before you release more")
 		}
+		to, err := s.shown(ctx, tx, v.Task, in.Place)
+		if err != nil {
+			return err
+		}
 		id, err := ulid.NewPrefixed("rel")
 		if err != nil {
 			return err
@@ -170,7 +180,7 @@ func (s *Service) Release(ctx context.Context, sc spaces.Scope, ref string, in R
 			id, v.ID, had+1, text, sc.Actor.UserID, sc.Actor.Name, tx.NowMillis()); err != nil {
 			return err
 		}
-		state, err := s.post(ctx, tx, v.Task, id, text, 1)
+		state, err := s.post(ctx, tx, v.Task, to, id, text, 1)
 		if err != nil {
 			return err
 		}
@@ -183,12 +193,49 @@ func (s *Service) Release(ctx context.Context, sc spaces.Scope, ref string, in R
 	})
 }
 
-// post posts a release for the nth time, when there is a place for it.
-func (s *Service) post(ctx context.Context, tx *sqlitedb.Tx, t Task, id, text string, nth int) (state string, err error) {
-	to, err := s.places.Place(ctx, tx, t)
+// shown returns where a release of a task goes now, if that is the place its
+// reviewer was shown: nothing is posted where nobody saw that it would be.
+func (s *Service) shown(ctx context.Context, q settings.Querier, t Task, place string) (Place, error) {
+	to, err := s.places.Place(ctx, q, t)
+	if err != nil || to.ID == place {
+		return to, err
+	}
+	now := to.Where
+	if to.Reason != "" {
+		now = "Nowhere. " + to.Reason
+	}
+	return to, apperr.New(apperr.CodeConflict, "where this would be posted has changed. Now: %s Look, and release again if that is right", now)
+}
+
+// MayPost says why the posting with a key of Post must not be sent any more:
+// where it goes has changed, or is not allowed, since the reviewer saw it.
+// Empty: send it. To be asked directly before sending.
+func (s *Service) MayPost(ctx context.Context, q querier, key string) (reason string, err error) {
+	id, nth, _ := strings.Cut(strings.TrimPrefix(key, "release:"), ":")
+	var taskID, place string
+	err = q.QueryRowContext(ctx, `SELECT task_id, place FROM task_releases WHERE id = ? AND posts = ?`, id, nth).Scan(&taskID, &place)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "The release is not there any more.", nil
+	}
 	if err != nil {
 		return "", err
 	}
+	t, err := s.Find(ctx, q, taskID)
+	if err != nil {
+		return "", err
+	}
+	to, err := s.places.Place(ctx, q, t)
+	switch {
+	case err != nil || to.Reason != "":
+		return to.Reason, err
+	case to.ID != place:
+		return "Where it would be posted has changed since it was released.", nil
+	}
+	return "", nil
+}
+
+// post posts a release for the nth time, when there is a place for it.
+func (s *Service) post(ctx context.Context, tx *sqlitedb.Tx, t Task, to Place, id, text string, nth int) (state string, err error) {
 	state = NotPosted
 	if to.Reason == "" {
 		done, err := s.places.Post(ctx, tx, t, "release:"+id+":"+strconv.Itoa(nth), text)
@@ -199,7 +246,7 @@ func (s *Service) post(ctx context.Context, tx *sqlitedb.Tx, t Task, id, text st
 			state = Posted
 		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE task_releases SET state = ?, reason = ?, posts = ? WHERE id = ?`, state, to.Reason, nth, id)
+	_, err = tx.ExecContext(ctx, `UPDATE task_releases SET state = ?, reason = ?, posts = ?, place = ? WHERE id = ?`, state, to.Reason, nth, to.ID, id)
 	return state, err
 }
 
@@ -214,14 +261,18 @@ func (s *Service) Posted(ctx context.Context, tx *sqlitedb.Tx, key, state, reaso
 	if err != nil {
 		return err
 	}
-	if state != Unclear && state != Failed {
+	if state == Waiting || state == Posted {
 		return s.st.Notify(ctx, tx, store.Change{Kind: "task", Action: "update", ID: taskID})
 	}
 	t, err := s.Find(ctx, tx, taskID)
 	if err != nil {
 		return err
 	}
-	return s.record(ctx, tx, "release_failed", t, "SpaceMate", "is not certain that the requester was told; a reviewer must look at it", map[string]any{"release_id": id, "posting": state})
+	said := "is not certain that the requester was told; a reviewer must look at it"
+	if state == NotPosted {
+		said = "did not post what came of this; a reviewer must look at it"
+	}
+	return s.record(ctx, tx, "release_failed", t, "SpaceMate", said, map[string]any{"release_id": id, "posting": state})
 }
 
 // ResolveRelease continues a release that was not posted, or may not have been.
@@ -246,7 +297,10 @@ func (s *Service) ResolveRelease(ctx context.Context, sc spaces.Scope, ref, id s
 			_, err = tx.ExecContext(ctx, `UPDATE task_releases SET state = 'posted', reason = '' WHERE id = ?`, id)
 		case in.Action == "post_again" && (state == Unclear || state == Failed || state == NotPosted):
 			said = "asked to tell the requester again"
-			state, err = s.post(ctx, tx, v.Task, id, text, posts+1)
+			var to Place
+			if to, err = s.shown(ctx, tx, v.Task, in.Place); err == nil {
+				state, err = s.post(ctx, tx, v.Task, to, id, text, posts+1)
+			}
 		default:
 			return apperr.New(apperr.CodeConflict, "there is nothing to decide about this release")
 		}

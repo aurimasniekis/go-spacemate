@@ -265,7 +265,12 @@ func (s *Service) Place(ctx context.Context, q settings.Querier, t board.Task) (
 		return board.Place{}, err
 	}
 	o, err := s.origin(ctx, q, t, sp)
-	return board.Place{Where: o.where, Reason: o.why}, err
+	p := board.Place{Where: o.where, Reason: o.why}
+	if err == nil && o.why == "" {
+		// What decides who reads it, and not names, which change.
+		p.ID = hash(o.in.Platform, t.ConversationID(), o.to.Installation, o.to.ChannelID, o.to.TopicID, o.to.ThreadID, o.to.MentionID, strconv.FormatBool(o.to.Private))
+	}
+	return p, err
 }
 
 // releaseKey is how the keys of releases start. Such a message is never sent

@@ -44,6 +44,13 @@ The dialog says where the text goes and who can read it there. It starts with th
 result: take out what is not for the requester, and release it. This never happens
 by itself, and it cannot be taken back.
 
+The text goes only to the place the dialog named. If that changed while the dialog
+was open, nothing is released, and you are shown the new one. A release can wait,
+for example while Slack is away. SpaceMate then looks once more directly before
+posting: if the place changed or is not allowed any more, it does not post, says
+why on the task and notifies the managers. **Try again** names where it would go
+now.
+
 The text is then on the task, for everybody who can see the task. It is also
 posted where the task was asked for: in the web chat, in the thread, or as a direct
 message after a slash command. If that is not possible, the dialog and the task say

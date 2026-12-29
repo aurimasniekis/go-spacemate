@@ -2,13 +2,22 @@ import * as React from 'react'
 import { Badge, Button, Card, Dialog, Field, Notice, RelativeTime, Skeleton, Text, Textarea } from '@aurimasniekis/ts-x-ui'
 import { errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { Markdown } from '@aurimasniekis/ts-x-ui/markdown'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
 import { api, type Schemas } from '@/api'
 import { changed, type TaskDetail } from './queries'
 import { OffBecause } from './task-form'
 
 const longest = 10_000
+
+/** Where a release goes. What is posted is sent with the id of the place that was shown. */
+function usePlace(task: TaskDetail, enabled = true) {
+  const client = useQueryClient()
+  const key = ['tasks', 'place', task.id]
+  const place = useQuery({ queryKey: [...key, task.version], queryFn: ({ signal }) => api.get('/tasks/{id}/releases', { path: { id: task.id }, signal }), enabled })
+  // A refusal may say that the place changed: show the new one.
+  return { place, reload: () => client.invalidateQueries({ queryKey: key }) }
+}
 
 /** What came of a task: what the requester was told, and for reviewers what SpaceMan wrote. */
 export function Outcome({ task }: { task: TaskDetail }) {
@@ -64,10 +73,13 @@ export function Outcome({ task }: { task: TaskDetail }) {
 
 /** How the posting went, and what a reviewer can do about it. */
 function Posting({ task, release: r }: { task: TaskDetail; release: Schemas['BoardRelease'] }) {
+  const open = r.state !== 'posted' && r.state !== 'waiting'
+  const { place, reload } = usePlace(task, open && r.can_post)
   const resolve = useAppMutation({
-    mutationFn: (action: Schemas['BoardReleaseDecision']['action']) => api.post('/tasks/{id}/releases/{release}', { path: { id: task.id, release: r.id }, body: { action } }),
+    mutationFn: (action: Schemas['BoardReleaseDecision']['action']) => api.post('/tasks/{id}/releases/{release}', { path: { id: task.id, release: r.id }, body: { action, place: place.data?.id ?? '' } }),
     success: 'Noted.',
     invalidate: changed,
+    onError: () => void reload(),
   })
   if (r.state === 'posted') return <Text size="meta" tone="secondary">Posted where it was asked for.</Text>
   if (r.state === 'waiting') return <Text size="meta" tone="secondary">On its way to where it was asked for. {r.reason}</Text>
@@ -77,15 +89,18 @@ function Posting({ task, release: r }: { task: TaskDetail; release: Schemas['Boa
       <div className="grid gap-2">
         <p className="wrap-anywhere">{r.reason || 'The conversation in which it was asked for was deleted.'}</p>
         {unclear && <p>Look there first. Posting again could say it twice.</p>}
+        {r.can_post && place.data && <p className="wrap-anywhere">{place.data.reason ? `It cannot be posted now. ${place.data.reason}` : `Posting it now goes here: ${place.data.where}`}</p>}
         <div className="flex flex-wrap gap-2">
           {unclear && (
             <Button size="sm" disabled={resolve.isPending} onClick={() => resolve.mutate('posted')}>
               It is there
             </Button>
           )}
-          <Button size="sm" disabled={resolve.isPending} onClick={() => resolve.mutate('post_again')}>
-            {unclear ? 'It is not there, post it' : 'Try again'}
-          </Button>
+          {r.can_post && (
+            <Button size="sm" disabled={resolve.isPending || !place.data} onClick={() => resolve.mutate('post_again')}>
+              {unclear ? 'It is not there, post it' : 'Try again'}
+            </Button>
+          )}
         </div>
       </div>
     </Notice>
@@ -96,12 +111,13 @@ function ReleaseDialog({ task, onClose }: { task: TaskDetail; onClose: () => voi
   // What is released is what was written here, also when the result changes meanwhile.
   const [after] = React.useState(task.releases?.length ?? 0)
   const [text, setText] = React.useState(task.result?.text ?? '')
-  const place = useQuery({ queryKey: ['tasks', 'place', task.id, task.version], queryFn: ({ signal }) => api.get('/tasks/{id}/releases', { path: { id: task.id }, signal }) })
+  const { place, reload } = usePlace(task)
   const release = useAppMutation({
-    mutationFn: () => api.post('/tasks/{id}/releases', { path: { id: task.id }, body: { text, after } }),
+    mutationFn: () => api.post('/tasks/{id}/releases', { path: { id: task.id }, body: { text, after, place: place.data?.id ?? '' } }),
     success: 'The requester can read it now.',
     invalidate: changed,
     silentErrors: true,
+    onError: () => void reload(),
   })
   const length = [...text.trim()].length
   const off =

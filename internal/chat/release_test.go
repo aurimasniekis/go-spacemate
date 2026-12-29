@@ -114,9 +114,22 @@ func (w *world) detail(c *apptest.Client, id string) (d board.Detail) {
 	return d
 }
 
+// place is what the release dialog shows.
+func (w *world) place(task board.Task) (p board.Place) {
+	w.t.Helper()
+	w.admin.Want(200, "GET", "/api/v1/tasks/"+task.ID+"/releases", nil, &p)
+	return p
+}
+
+// release releases to the place that is shown now.
 func (w *world) release(status int, task board.Task, text string, after int) {
 	w.t.Helper()
-	w.admin.Want(status, "POST", "/api/v1/tasks/"+task.ID+"/releases", map[string]any{"text": text, "after": after}, nil)
+	w.releaseTo(status, task, text, after, w.place(task).ID)
+}
+
+func (w *world) releaseTo(status int, task board.Task, text string, after int, place string) {
+	w.t.Helper()
+	w.admin.Want(status, "POST", "/api/v1/tasks/"+task.ID+"/releases", map[string]any{"text": text, "after": after, "place": place}, nil)
 }
 
 func (w *world) state(task board.Task, want string) board.Release {
@@ -194,7 +207,7 @@ func TestResultIsForReviewers(t *testing.T) {
 		}
 	}
 	for who, c := range others {
-		for path, in := range map[string]any{"/releases": map[string]any{"text": "x", "after": 0}, "/releases/rel_x": map[string]any{"action": "post_again"}} {
+		for path, in := range map[string]any{"/releases": map[string]any{"text": "x", "after": 0, "place": ""}, "/releases/rel_x": map[string]any{"action": "post_again"}} {
 			if status, b := body(t, c, "POST", "/tasks/"+task.ID+path, in); status != 403 {
 				t.Errorf("%s releases at %s: %d %s", who, path, status, b)
 			}
@@ -245,7 +258,7 @@ func TestReleaseIsPostedOnce(t *testing.T) {
 	results := make([]int, 6)
 	for i := range results {
 		wg.Go(func() {
-			res := w.admin.Do(t.Context(), "POST", "/api/v1/tasks/"+task.ID+"/releases", map[string]any{"text": "It works.", "after": 0}, nil)
+			res := w.admin.Do(t.Context(), "POST", "/api/v1/tasks/"+task.ID+"/releases", map[string]any{"text": "It works.", "after": 0, "place": place.ID}, nil)
 			_ = res.Body.Close()
 			results[i] = res.StatusCode
 		})
@@ -296,7 +309,7 @@ func TestReleaseThatMayBePosted(t *testing.T) {
 	task := w.asked(p, nil)
 	resolve := func(status int, id, action string) {
 		t.Helper()
-		w.admin.Want(status, "POST", "/api/v1/tasks/"+task.ID+"/releases/"+id, map[string]string{"action": action}, nil)
+		w.admin.Want(status, "POST", "/api/v1/tasks/"+task.ID+"/releases/"+id, map[string]string{"action": action, "place": w.place(task).ID}, nil)
 	}
 	for i, c := range []struct {
 		name, state string
@@ -413,6 +426,109 @@ func TestReleaseWithoutPlace(t *testing.T) {
 			t.Errorf("sent to %+v", p.to)
 		}
 	})
+}
+
+// A release that waits is posted only where the reviewer saw that it goes, and
+// only while that is still allowed.
+func TestReleaseThatWaits(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, why     string
+		before, after string
+	}{
+		{"channel of another space", "does not belong to this space", "", `UPDATE chat_bindings SET space_id = (SELECT id FROM spaces WHERE slug = 'foreman')`},
+		{"channel removed", "does not belong to this space", "", `DELETE FROM chat_bindings`},
+		{"channel off", "is turned off", "", `UPDATE chat_bindings SET enabled = 0`},
+		{"notifications off", "does not want notifications", "", `UPDATE chat_bindings SET notify = 0`},
+		{"private, may not see the task", "may not see this task", `UPDATE conversations SET private = 1; UPDATE invocations SET request = json_set(request, '$.private', json('true'))`, `UPDATE spaces SET enabled = 0 WHERE slug = 'orbit'`},
+		{"somewhere else now", "has changed", "", `UPDATE invocations SET request = json_set(request, '$.to.thread_id', '9.9')`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w := setup(t)
+			p := &teller{}
+			w.Work()
+			task := w.asked(p, nil)
+			run := func(queries string) {
+				for q := range strings.SplitSeq(queries, "; ") {
+					w.exec(q)
+				}
+			}
+			if c.before != "" {
+				run(c.before)
+			}
+			p.fail(func(context.Context) (string, error) { return "", chat.RetryError{Err: errors.New("busy")} })
+			w.release(200, task, "It works.", 0)
+			apptest.Eventually(t, "the first try", func() bool { return p.count() == 1 })
+			w.state(task, "waiting")
+			run(c.after)
+			p.fail(nil)
+			// Read from the database: in a space that is off nobody can look.
+			var state, reason string
+			apptest.Eventually(t, "the release is not posted", func() bool {
+				if err := w.Store.Read().QueryRow(`SELECT state, reason FROM task_releases`).Scan(&state, &reason); err != nil {
+					t.Fatal(err)
+				}
+				return state != "waiting"
+			})
+			if state != "not_posted" || !strings.Contains(reason, c.why) || p.count() != 1 {
+				t.Errorf("%s, %q, after %d tries", state, reason, p.count())
+			}
+		})
+	}
+}
+
+// What the dialog showed is what happens: when the place changes while it is
+// open, the reviewer is shown the new one first.
+func TestReleaseToTheShownPlace(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	p := &teller{}
+	w.Work()
+	task := w.asked(p, nil)
+	channel := w.place(task)
+	w.exec(`UPDATE chat_bindings SET notify = 0`)
+	nowhere := w.place(task)
+	if channel.ID == "" || nowhere.ID != "" {
+		t.Fatalf("the places are %+v and %+v", channel, nowhere)
+	}
+	refused := func(path string, in map[string]any, says string) {
+		t.Helper()
+		if status, b := body(t, w.admin, "POST", "/tasks/"+task.ID+path, in); status != 409 || !strings.Contains(b, says) {
+			t.Errorf("%s: %d %s", path, status, b)
+		}
+	}
+	// Shown a channel, there is none any more.
+	refused("/releases", map[string]any{"text": "It works.", "after": 0, "place": channel.ID}, "Now: Nowhere.")
+	// Shown nowhere, it would be posted now.
+	w.exec(`UPDATE chat_bindings SET notify = 1`)
+	refused("/releases", map[string]any{"text": "It works.", "after": 0, "place": ""}, "#orbit-dev")
+	if n := len(w.detail(w.admin, task.ID).Releases); n != 0 || p.count() != 0 {
+		t.Fatalf("%d releases, %d posted", n, p.count())
+	}
+
+	w.exec(`UPDATE chat_bindings SET notify = 0`)
+	w.releaseTo(200, task, "It works.", 0, "")
+	r := w.state(task, "not_posted")
+	if !r.CanPost {
+		t.Error("it can be tried again")
+	}
+	w.exec(`UPDATE chat_bindings SET notify = 1`)
+	// "Try again" from a page that showed something else.
+	refused("/releases/"+r.ID, map[string]any{"action": "post_again", "place": ""}, "#orbit-dev")
+	refused("/releases/"+r.ID, map[string]any{"action": "post_again"}, "#orbit-dev")
+	if p.count() != 0 {
+		t.Fatal("it was posted")
+	}
+	w.admin.Want(200, "POST", "/api/v1/tasks/"+task.ID+"/releases/"+r.ID, map[string]any{"action": "post_again", "place": channel.ID}, nil)
+	w.state(task, "posted")
+	if p.count() != 1 {
+		t.Errorf("posted %d times", p.count())
+	}
+	w.exec(`UPDATE tasks SET conversation_id = NULL`)
+	if w.detail(w.admin, task.ID).Releases[0].CanPost {
+		t.Error("without a conversation nothing can be tried again")
+	}
 }
 
 func (w *world) task(id string) board.Task {

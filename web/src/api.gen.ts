@@ -2603,6 +2603,8 @@ export interface components {
             urgency: string;
         };
         BoardPlace: {
+            /** @description Names this place; send it back with what is to be posted there. Empty: nowhere */
+            id: string;
             /** @description Why nothing can be posted there */
             reason: string;
             /** @description In words, with who can read it; empty: nowhere */
@@ -2638,6 +2640,8 @@ export interface components {
             title: string;
         };
         BoardRelease: {
+            /** @description For reviewers: there is a conversation that it could be posted to again */
+            can_post: boolean;
             /** Format: date-time */
             created_at: string;
             id: string;
@@ -2654,6 +2658,8 @@ export interface components {
              * @enum {string}
              */
             action: "posted" | "post_again";
+            /** @description With post_again: the id of the place you were shown */
+            place?: string;
         };
         BoardReleaseInput: {
             /**
@@ -2661,6 +2667,8 @@ export interface components {
              * @description How many releases the task had when you wrote this
              */
             after: number;
+            /** @description The id of the place you were shown. Empty: you were shown that it is not posted anywhere */
+            place: string;
             /** @description Markdown. Credentials are taken out. */
             text: string;
         };

@@ -8,7 +8,8 @@ CREATE TABLE task_results (
 ) STRICT;
 
 -- What a reviewer let the requester know of it. number is what makes a release
--- happen once: whoever releases says how many there were.
+-- happen once: whoever releases says how many there were. place names where the
+-- reviewer saw that it goes, and it is posted there or not at all.
 --
 -- waiting: in outgoing_messages, as release:<id>:<posts>; unclear: it may have
 -- been posted, and a person decides; not_posted: there is no place for it.
@@ -22,6 +23,7 @@ CREATE TABLE task_releases (
     state         TEXT NOT NULL CHECK (state IN ('waiting', 'posted', 'unclear', 'failed', 'not_posted')),
     reason        TEXT NOT NULL DEFAULT '',
     posts         INTEGER NOT NULL DEFAULT 1,
+    place         TEXT NOT NULL DEFAULT '',
     created_at    INTEGER NOT NULL,
     UNIQUE (task_id, number)
 ) STRICT;

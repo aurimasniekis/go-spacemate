@@ -56,7 +56,9 @@ First version.
   and can send the task without its files
 - Reviewers see the result that the agents wrote for a task, and can tell the
   requester what came of it. The text they release is on the task and is posted
-  where the task was asked for, once. When it could not be posted, they read why
+  where the task was asked for, once, and only where the dialog said: if that
+  changed or stopped being allowed, it is not posted. When it could not be
+  posted, they read why
 - On a phone, a conversation fills the screen and scrolls inside, so the newest
   message and the box to write in are both seen
 - The reason typed to open somebody else's conversation is not lost when the
