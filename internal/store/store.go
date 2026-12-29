@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/aurimasniekis/go-x/audit"
 	"github.com/aurimasniekis/go-x/auditchain"
@@ -142,6 +143,9 @@ type Change struct {
 	// some may see. Nobody can look it up anymore, so this is who hears of it
 	// on GET /changes.
 	Owner string
+	// Space is the ID of the space it belonged to, if it did: an API token that
+	// is narrowed to spaces hears only of those. It goes with Owner.
+	Space string
 	// Details go to the audit log. Never put secrets here.
 	Details map[string]any
 	// Event is what a published event says about the change; nil: the
@@ -184,6 +188,20 @@ func (s *Store) Record(ctx context.Context, tx *sqlitedb.Tx, c Change) error {
 	return s.Notify(ctx, tx, c)
 }
 
+// The change feed has one field for who may hear of a deletion.
+func scope(owner, space string) string {
+	if space == "" {
+		return owner
+	}
+	return owner + " " + space
+}
+
+// OwnerAndSpace reads that field of a change.
+func OwnerAndSpace(scope string) (owner, space string) {
+	owner, space, _ = strings.Cut(scope, " ")
+	return owner, space
+}
+
 // Notify only tells watching browsers, for what the server does by itself.
 func (s *Store) Notify(ctx context.Context, tx *sqlitedb.Tx, c Change) error {
 	action := changefeed.Updated
@@ -193,7 +211,7 @@ func (s *Store) Notify(ctx context.Context, tx *sqlitedb.Tx, c Change) error {
 	case "delete":
 		action = changefeed.Deleted
 	}
-	_, err := s.recorder.Record(ctx, tx, changefeed.Change{Type: c.Kind, ID: c.ID, Action: action, Version: c.Version, Scope: c.Owner})
+	_, err := s.recorder.Record(ctx, tx, changefeed.Change{Type: c.Kind, ID: c.ID, Action: action, Version: c.Version, Scope: scope(c.Owner, c.Space)})
 	return err
 }
 

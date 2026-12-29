@@ -358,7 +358,14 @@ func (a *App) routes(info buildinfo.Info) error {
 			see := visible[c.Type]
 			if see != nil && c.Action == changefeed.Deleted {
 				// There is nothing left to ask see about.
-				see = func(context.Context, string) bool { return c.Scope == p.UserID }
+				see = func(ctx context.Context, _ string) bool {
+					owner, space := store.OwnerAndSpace(c.Scope)
+					if owner != p.UserID || p.TokenID == "" {
+						return owner == p.UserID
+					}
+					reaches, err := a.Spaces.Reaches(ctx, p.TokenID, space)
+					return reaches && err == nil
+				}
 			}
 			return known && ok && p.Can(perm) && (see == nil || see(ctx, c.ID))
 		}),
