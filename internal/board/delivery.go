@@ -91,6 +91,7 @@ type delivery struct {
 	attempts                                          int
 	first                                             time.Time // when the item was first sent; now, if it never was
 	tried                                             bool      // the item was sent before
+	renewed                                           bool      // the files were uploaded again after a refusal
 	files                                             []upload
 }
 
@@ -126,6 +127,8 @@ type outcome struct {
 	// file has just been uploaded; renew: all have to be uploaded again.
 	file  *upload
 	renew bool
+	// refused: the renewal follows a refusal of the item.
+	refused bool
 	// audit is said of err in the audit log, which has no names of files.
 	audit string
 }
@@ -135,9 +138,9 @@ func (s *Service) due(ctx context.Context) (*delivery, error) {
 	var d delivery
 	var first sql.NullInt64
 	q := s.st.Read()
-	err := q.QueryRowContext(ctx, `SELECT id, task_id, state, upstream_space, correlation_id, credential, title, body, urgency, attempts, first_attempt_at FROM deliveries
+	err := q.QueryRowContext(ctx, `SELECT id, task_id, state, upstream_space, correlation_id, credential, title, body, urgency, attempts, first_attempt_at, renewed FROM deliveries
 		WHERE state IN ('pending', 'retrying', 'uncertain') AND needs_admin = 0 AND next_attempt_at <= ? ORDER BY next_attempt_at, id LIMIT 1`, time.Now().UnixMilli()).
-		Scan(&d.id, &d.taskID, &d.state, &d.space, &d.correlation, &d.credential, &d.item.Title, &d.item.Body, &d.item.Urgency, &d.attempts, &first)
+		Scan(&d.id, &d.taskID, &d.state, &d.space, &d.correlation, &d.credential, &d.item.Title, &d.item.Body, &d.item.Urgency, &d.attempts, &first, &d.renewed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // nothing is due
 	}
@@ -253,9 +256,9 @@ func (s *Service) attempt(ctx context.Context, d delivery) (outcome, error) {
 		// Refused before anything happened; an administrator can repair it.
 		status == http.StatusUnauthorized, status == http.StatusForbidden:
 		return d.again(err, true), nil
-	case status == http.StatusUnprocessableEntity && d.uploaded(func(f upload) bool { return time.Since(f.at) > justUploaded }):
+	case status == http.StatusUnprocessableEntity && !d.renewed && d.uploaded(func(f upload) bool { return time.Since(f.at) > justUploaded }):
 		// A file may be gone there. The refused key can be used again.
-		return outcome{state: statePending, renew: true, counted: true, cred: cred}, nil
+		return outcome{state: statePending, renew: true, refused: true, counted: true, cred: cred}, nil
 	case status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusConflict:
 		return outcome{state: stateFailed, err: err, counted: true, cred: cred}, nil
 	default:
@@ -312,6 +315,21 @@ func renewUploads(ctx context.Context, tx *sqlitedb.Tx, delivery string) error {
 	return err
 }
 
+// tryAgain prepares the files of a refused delivery. When an upload was
+// refused, those before it are still there and count against the quota: only
+// the others get new keys, and old ones are renewed by the attempt. When the
+// item was refused, one of them may be gone, so all are uploaded again.
+func tryAgain(ctx context.Context, tx *sqlitedb.Tx, delivery string) error {
+	res, err := tx.ExecContext(ctx, `UPDATE delivery_files SET upload_key = `+newUploadKey+` WHERE delivery_id = ? AND attachment_id = ''`, delivery)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return renewUploads(ctx, tx, delivery)
+}
+
 func wait(attempts int) time.Duration {
 	return min(maxWait, 5*time.Second<<min(attempts, 10))
 }
@@ -339,9 +357,19 @@ func (s *Service) settle(ctx context.Context, d delivery, o outcome) error {
 		if cred == "" {
 			cred = d.credential
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET state = ?, attempts = ?, credential = ?, next_attempt_at = ?, needs_admin = ?, last_error = ?, updated_at = ? WHERE id = ?`,
-			o.state, attempts, cred, tx.Now().Add(o.wait).UnixMilli(), o.admin, reason(o.err), tx.NowMillis(), d.id); err != nil {
+		// A reviewer may have decided while a file was on its way. The decision
+		// stands: what was found out before it is dropped. While the item is
+		// sent, nothing can be decided.
+		res, err := tx.ExecContext(ctx, `UPDATE deliveries SET state = ?, attempts = ?, credential = ?, next_attempt_at = ?, needs_admin = ?, last_error = ?, renewed = max(renewed, ?), updated_at = ?
+			WHERE id = ? AND state IN (?, 'delivering')`,
+			o.state, attempts, cred, tx.Now().Add(o.wait).UnixMilli(), o.admin, reason(o.err), o.refused, tx.NowMillis(), d.id, d.state)
+		if err != nil {
 			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			o = outcome{file: o.file}
 		}
 		if o.renew {
 			if err := renewUploads(ctx, tx, d.id); err != nil {
@@ -354,6 +382,8 @@ func (s *Service) settle(ctx context.Context, d delivery, o outcome) error {
 			}
 		}
 		switch {
+		case o.state == "": // overruled
+			return nil
 		case o.state == stateDelivered:
 			return s.delivered(ctx, tx, d.id, o.item, "SpaceMan")
 		case o.state == stateFailed || o.admin:
@@ -439,8 +469,13 @@ func (s *Service) Resolve(ctx context.Context, sc spaces.Scope, ref string, in R
 		}
 		said, details := "", map[string]any(nil)
 		if state == stateFailed && (in.Action == "retry" || in.Action == "send_again") {
-			// Nothing of it is in SpaceMan, and what was uploaded may be gone.
-			if err := renewUploads(ctx, tx, id); err != nil {
+			if err := tryAgain(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		if in.Action != "confirm" {
+			// A person looked: one more renewal by itself is fine.
+			if _, err := tx.ExecContext(ctx, `UPDATE deliveries SET renewed = 0 WHERE id = ?`, id); err != nil {
 				return err
 			}
 		}

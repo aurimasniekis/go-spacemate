@@ -353,6 +353,91 @@ func TestDeliveryWithoutFiles(t *testing.T) {
 	})
 }
 
+// What a full quota refused is tried again without uploading the others a
+// second time: they count against the same quota.
+func TestDeliveryKeepsUploadsOnRetry(t *testing.T) {
+	w := approvedWith(t)
+	w.step()
+	w.up.UploadFault(func(rw http.ResponseWriter, _ *http.Request, _ bool) bool {
+		rw.WriteHeader(http.StatusConflict)
+		return true
+	})
+	w.step()
+	w.delivery("failed", false, 0)
+	w.up.UploadFault(nil)
+	before, _ := w.up.Uploads()
+	w.resolve(200, "retry")
+	w.steps(2)
+	w.arrived(true)
+	if tried, _ := w.up.Uploads(); tried != before+1 {
+		t.Errorf("uploaded %d more files, want 1", tried-before)
+	}
+}
+
+// A refusal of the item that stays is not answered with uploads for ever.
+func TestDeliveryRenewsOnce(t *testing.T) {
+	w := approvedWith(t)
+	var items atomic.Int32
+	w.up.Fault(func(rw http.ResponseWriter, before bool) bool {
+		if before {
+			items.Add(1)
+			rw.WriteHeader(http.StatusUnprocessableEntity)
+		}
+		return before
+	})
+	for range 30 {
+		w.exec(`UPDATE delivery_files SET uploaded_at = uploaded_at - 11 * 60000`) // the uploads take long
+		w.steps(1)
+	}
+	w.delivery("failed", false, 0)
+	if tried, _ := w.up.Uploads(); tried != 4 || items.Load() != 2 {
+		t.Errorf("%d uploads and %d requests for the item", tried, items.Load())
+	}
+}
+
+// A decision taken while a file is on its way is not undone by what became of
+// that upload.
+func TestDeliveryDecidedDuringUpload(t *testing.T) {
+	for _, status := range []int{http.StatusUnprocessableEntity, 0} {
+		name := "the upload is refused"
+		if status == 0 {
+			name = "the upload works"
+		}
+		t.Run(name, func(t *testing.T) {
+			w := approvedWith(t)
+			w.up.UploadFault(func(rw http.ResponseWriter, _ *http.Request, _ bool) bool {
+				rw.WriteHeader(http.StatusServiceUnavailable)
+				return true
+			})
+			w.step()
+			w.delivery("retrying", false, 0)
+			var once atomic.Bool
+			var clicked atomic.Int32
+			w.up.UploadFault(func(rw http.ResponseWriter, _ *http.Request, before bool) bool {
+				if before && once.CompareAndSwap(false, true) {
+					res := w.admin.Do(t.Context(), "POST", "/api/v1/tasks/ORB-1/delivery", map[string]string{"action": "without_files"}, nil)
+					_ = res.Body.Close()
+					clicked.Store(int32(res.StatusCode))
+					if status != 0 {
+						rw.WriteHeader(status)
+						return true
+					}
+				}
+				return false
+			})
+			w.steps(1)
+			if clicked.Load() != 200 {
+				t.Fatalf("the click was answered %d", clicked.Load())
+			}
+			if d := w.get(w.admin, "ORB-1"); d.Submitted.State != "pending" {
+				t.Fatalf("after the upload: %+v", d.Submitted)
+			}
+			w.steps(1)
+			w.arrived(false)
+		})
+	}
+}
+
 // Uploads that nothing used are gone after a day.
 func TestDeliveryOfOldUploads(t *testing.T) {
 	old := func(w *world) { w.exec(`UPDATE delivery_files SET uploaded_at = uploaded_at - 21 * 3600000`) }

@@ -62,7 +62,13 @@ information, not a request.
 | SpaceMan is too old to take files | the same |
 
 Then a reviewer decides: **Try again**, or **Send without files**. The second is
-written into the history, and the text for SpaceMan names what was left out.
+written into the history, and the text for SpaceMan names what was left out. A
+decision taken while a file is on its way stands, however that upload ends. When
+an upload was refused, **Try again** uploads only what is missing: what is there
+already counts against the same limit.
+
+If SpaceMan refuses the item itself although the files were uploaded a while ago,
+SpaceMate uploads them again, once. After that it says "Not delivered".
 
 SpaceMan takes 25 MB for one file, unless its `http.max_upload_bytes` says
 otherwise, and 20 files for an item. It does not tell its limit, so enter it under

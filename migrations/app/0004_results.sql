@@ -7,6 +7,10 @@ CREATE TABLE task_results (
     received_at     INTEGER NOT NULL
 ) STRICT;
 
+-- 1: a refused item already made SpaceMate upload its files again. Once is
+-- enough; after that a reviewer looks.
+ALTER TABLE deliveries ADD COLUMN renewed INTEGER NOT NULL DEFAULT 0 CHECK (renewed IN (0, 1));
+
 -- What a reviewer let the requester know of it. number is what makes a release
 -- happen once: whoever releases says how many there were. place names where the
 -- reviewer saw that it goes, and it is posted there or not at all.
