@@ -335,8 +335,18 @@ components:
             - high
             - urgent
           type: string
+        releases:
+          description: What the requester was told came of it
+          items:
+            $ref: "#/components/schemas/BoardRelease"
+          type:
+            - array
+            - "null"
         requester_name:
           type: string
+        result:
+          $ref: "#/components/schemas/BoardResult"
+          description: What the agents wrote at the end. Only reviewers in the web application get it, until they release something.
         reviewer_name:
           type: string
         reviews:
@@ -419,6 +429,7 @@ components:
         - history
         - reviews
         - revisions
+        - releases
         - id
         - key
         - space_id
@@ -700,6 +711,19 @@ components:
         - urgency
         - files
       type: object
+    BoardPlace:
+      additionalProperties: false
+      properties:
+        reason:
+          description: Why nothing can be posted there
+          type: string
+        where:
+          description: "In words, with who can read it; empty: nowhere"
+          type: string
+      required:
+        - where
+        - reason
+      type: object
     BoardProposalInput:
       additionalProperties: false
       properties:
@@ -784,6 +808,61 @@ components:
         - status
         - checked_at
       type: object
+    BoardRelease:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        reason:
+          description: "For reviewers: why it was not posted"
+          type: string
+        released_by:
+          type: string
+        state:
+          description: "For reviewers. waiting: on its way; posted; unclear: it may have been posted; failed, not_posted: it was not"
+          type: string
+        text:
+          type: string
+      required:
+        - id
+        - text
+        - released_by
+        - created_at
+        - state
+        - reason
+      type: object
+    BoardReleaseDecision:
+      additionalProperties: false
+      properties:
+        action:
+          description: "posted: it is there; post_again: it is not, post it"
+          enum:
+            - posted
+            - post_again
+          type: string
+      required:
+        - action
+      type: object
+    BoardReleaseInput:
+      additionalProperties: false
+      properties:
+        after:
+          description: How many releases the task had when you wrote this
+          format: int64
+          minimum: 0
+          type: integer
+        text:
+          description: Markdown. Credentials are taken out.
+          maxLength: 10000
+          minLength: 1
+          type: string
+      required:
+        - text
+        - after
+      type: object
     BoardResolution:
       additionalProperties: false
       properties:
@@ -801,6 +880,22 @@ components:
           type: string
       required:
         - action
+      type: object
+    BoardResult:
+      additionalProperties: false
+      properties:
+        received_at:
+          format: date-time
+          type: string
+        secrets_removed:
+          description: Something that looked like a credential was taken out
+          type: boolean
+        text:
+          type: string
+      required:
+        - text
+        - secrets_removed
+        - received_at
       type: object
     BoardReview:
       additionalProperties: false
@@ -8135,6 +8230,126 @@ paths:
         - session: []
         - token: []
       summary: Decline a proposal
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/releases:
+    get:
+      description: Requires `tasks:review`.
+      operationId: preview-release
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardPlace"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Where a release would be posted
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+    post:
+      description: |-
+        Only a signed-in reviewer can. The text is shown on the task and posted where it was asked for.
+
+        Requires `tasks:review`.
+      operationId: release-result
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardReleaseInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Tell the requester what came of a task
+      tags:
+        - Review
+      x-mcp-class: excluded
+      x-mcp-permission: tasks:review
+  /tasks/{id}/releases/{release}:
+    post:
+      description: Requires `tasks:review`.
+      operationId: resolve-release
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: release
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardReleaseDecision"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardTask"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Decide about a release that was not posted
       tags:
         - Review
       x-mcp-class: excluded

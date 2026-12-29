@@ -171,6 +171,7 @@ type Service struct {
 	files  *files.Service
 	log    *slog.Logger
 	url    func() string // where the web application is
+	places Places
 	wake   chan struct{}
 }
 
@@ -689,6 +690,8 @@ type Detail struct {
 	Reviews   []Review      `json:"reviews"`
 	Revisions []Revision    `json:"revisions"`
 	Submitted *DeliveryInfo `json:"submitted,omitempty"`
+	Result    *Result       `json:"result,omitempty" doc:"What the agents wrote at the end. Only reviewers in the web application get it, until they release something."`
+	Releases  []Release     `json:"releases" doc:"What the requester was told came of it"`
 }
 
 // Detail returns a task with its history.
@@ -726,7 +729,15 @@ func (s *Service) Detail(ctx context.Context, sc spaces.Scope, ref string) (d De
 	}); err != nil {
 		return d, err
 	}
-	d.Submitted, err = s.submitted(ctx, q, v)
+	if d.Submitted, err = s.submitted(ctx, q, v); err != nil {
+		return d, err
+	}
+	if v.reviewer(sc) == nil {
+		if d.Result, err = result(ctx, q, v.ID); err != nil {
+			return d, err
+		}
+	}
+	d.Releases, err = releases(ctx, q, v.ID, v.reviewer(sc) == nil)
 	return d, err
 }
 

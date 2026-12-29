@@ -354,7 +354,7 @@ func (b *Bot) Working(ctx context.Context, in chat.Incoming) {
 func (b *Bot) Send(ctx context.Context, to chat.Destination, text string) (string, error) {
 	api, me, err := b.current()
 	if err != nil {
-		return "", err
+		return "", chat.RetryError{Err: err} // nothing was sent
 	}
 	if to.Installation != strconv.FormatInt(me.ID, 10) {
 		return "", chat.PermanentError{Err: errors.New("the bot is not the connected one")}

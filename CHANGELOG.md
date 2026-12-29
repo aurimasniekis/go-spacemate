@@ -54,6 +54,9 @@ First version.
   `attachment:write` for the inbox token: until it is there, tasks with files
   wait. When SpaceMan does not take a file, the reviewer reads which one and why,
   and can send the task without its files
+- Reviewers see the result that the agents wrote for a task, and can tell the
+  requester what came of it. The text they release is on the task and is posted
+  where the task was asked for, once. When it could not be posted, they read why
 - On a phone, a conversation fills the screen and scrolls inside, so the newest
   message and the box to write in are both seen
 - The reason typed to open somebody else's conversation is not lost when the

@@ -513,7 +513,7 @@ func (b *Bot) Working(ctx context.Context, in chat.Incoming) {
 func (b *Bot) Send(ctx context.Context, to chat.Destination, markdown string) (string, error) {
 	c, err := b.current()
 	if err != nil {
-		return "", err
+		return "", chat.RetryError{Err: err} // nothing was sent
 	}
 	if to.Installation != c.team {
 		return "", chat.PermanentError{Err: errors.New("the workspace is not the connected one")}

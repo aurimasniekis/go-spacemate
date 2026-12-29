@@ -122,8 +122,8 @@ var errReviewer = apperr.New(apperr.CodeForbidden, "only a reviewer of the space
 func (s *Service) review(ctx context.Context, sc spaces.Scope, ref string, seen Seen, from []string, f func(tx *sqlitedb.Tx, v view) error) (Task, error) {
 	return s.change(ctx, sc, "task.review", ref, func(tx *sqlitedb.Tx, v view) error {
 		// Access gives Review to nobody but a session of the web application.
-		if !v.acc.Review || sc.Actor.UserID == "" || sc.Actor.TokenID != "" {
-			return errReviewer
+		if err := v.reviewer(sc); err != nil {
+			return err
 		}
 		found := false
 		for _, st := range from {

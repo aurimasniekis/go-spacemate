@@ -53,6 +53,7 @@ func (s *Service) Module() modules.Module {
 			event("withdrawn", "The requester took a proposal back."), event("reopened", "A closed proposal came back."), event("archived", "A task was put away."),
 			event("delivered", "SpaceMan has an approved task in its inbox."), event("delivery_failed", "An approved task needs a reviewer: SpaceMan refused it, or nobody knows whether it arrived."),
 			event("progress", "SpaceMan's view of a task changed."), event("completed", "SpaceMan completed a task."),
+			event("released", "A reviewer told the requester what came of a task. The text is not in the event."),
 		},
 		Routes:  []modules.Route{{Pattern: "GET /tasks/{id}/files/{file}", Rule: httpapi.Can(identity.TasksRead), Handler: http.HandlerFunc(s.download)}},
 		Jobs:    []scheduler.Job{{Name: "follow-tasks", Description: "Asks SpaceMan what became of delivered tasks.", Every: time.Minute, Run: s.Follow}},
@@ -414,6 +415,28 @@ func (s *Service) operations(ops *httpapi.Operations) {
 			Body Resolution
 		}) (*httpapi.Versioned[Task], error) {
 			return httpapi.VersionedOf(at(ctx, s, in.ID, func(sc spaces.Scope) (Task, error) { return s.Resolve(ctx, sc, in.ID, in.Body) }))
+		})
+	httpapi.Add(ops, huma.Operation{OperationID: "preview-release", Method: http.MethodGet, Path: "/tasks/{id}/releases", Summary: "Where a release would be posted", Tags: reviews, Extensions: spaces.ByHand()}, review,
+		func(ctx context.Context, in *httpapi.ByID) (*httpapi.Body[Place], error) {
+			return httpapi.BodyOf(at(ctx, s, in.ID, func(sc spaces.Scope) (Place, error) { return s.ReleasePlace(ctx, sc, in.ID) }))
+		})
+	httpapi.Add(ops, huma.Operation{OperationID: "release-result", Method: http.MethodPost, Path: "/tasks/{id}/releases", Summary: "Tell the requester what came of a task",
+		Description: "Only a signed-in reviewer can. The text is shown on the task and posted where it was asked for.", Tags: reviews, Extensions: spaces.ByHand()}, review,
+		func(ctx context.Context, in *struct {
+			httpapi.ByID
+			Body ReleaseInput
+		}) (*httpapi.Versioned[Task], error) {
+			return httpapi.VersionedOf(at(ctx, s, in.ID, func(sc spaces.Scope) (Task, error) { return s.Release(ctx, sc, in.ID, in.Body) }))
+		})
+	httpapi.Add(ops, huma.Operation{OperationID: "resolve-release", Method: http.MethodPost, Path: "/tasks/{id}/releases/{release}", Summary: "Decide about a release that was not posted", Tags: reviews, Extensions: spaces.ByHand()}, review,
+		func(ctx context.Context, in *struct {
+			httpapi.ByID
+			Release string `path:"release"`
+			Body    ReleaseDecision
+		}) (*httpapi.Versioned[Task], error) {
+			return httpapi.VersionedOf(at(ctx, s, in.ID, func(sc spaces.Scope) (Task, error) {
+				return s.ResolveRelease(ctx, sc, in.ID, in.Release, in.Body)
+			}))
 		})
 }
 

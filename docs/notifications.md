@@ -10,7 +10,8 @@ the bell.
 | A question to the requester | ✓ | | ✓ |
 | Approved, rejected, duplicate, moved | ✓ | | ✓ |
 | In SpaceMan's inbox, completed | ✓ | | ✓ |
-| The delivery needs a decision | | ✓ | |
+| A reviewer [released a result](task-lifecycle.md#what-came-of-it) | ✓ | | ✓, with the text |
+| The delivery or the posting of a result needs a decision | | ✓ | |
 
 Nobody is told about what they did themselves. For each space you choose
 which of the usual ones are sent, and each channel can be silent.

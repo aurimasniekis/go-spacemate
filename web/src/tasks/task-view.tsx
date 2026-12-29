@@ -10,6 +10,7 @@ import { ShownFiles } from '@/files'
 import { DecisionDialog, type Decision } from './decide'
 import { DeliveryBadge, Labels, PriorityLabel, sources, StateBadge, states, TypeLabel, undecided, upstreamLabel } from './meta'
 import { changed, spacesQuery, type Task, type TaskDetail } from './queries'
+import { Outcome } from './release'
 import { Similar, TaskDialog } from './task-form'
 
 /** The buttons of a task for whoever looks at it. */
@@ -131,6 +132,7 @@ export function TaskBody({ task, similar }: { task: TaskDetail; similar?: boolea
         </section>
       )}
       {similar && task.access.review && undecided.includes(task.state) && <Similar space={task.space_slug} text={task.title} except={task.id} />}
+      <Outcome task={task} />
       {task.submitted && <Delivery task={task} />}
       <Discussion task={task} />
     </div>

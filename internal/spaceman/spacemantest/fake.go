@@ -200,7 +200,18 @@ func (f *Fake) Triage(correlation, status, reason, task string) {
 			if i.LinkedID == "" {
 				i.LinkedKind, i.LinkedID = "task", must("tsk")
 			}
-			f.tasks[i.LinkedID] = map[string]string{"id": i.LinkedID, "title": i.Title, "status": task}
+			f.tasks[i.LinkedID] = map[string]string{"id": i.LinkedID, "title": i.Title, "status": task, "result": f.tasks[i.LinkedID]["result"]}
+		}
+	}
+}
+
+// Result writes the result of the task that Triage linked to an item.
+func (f *Fake) Result(correlation, result string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, i := range f.items {
+		if t := f.tasks[i.LinkedID]; i.CorrelationID == correlation && t != nil {
+			t["result"] = result
 		}
 	}
 }

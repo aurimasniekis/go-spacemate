@@ -589,6 +589,15 @@ func (s *Service) followed(ctx context.Context, id, taskID string, item spaceman
 				}
 			}
 		}
+		if task != nil {
+			news, err := keepResult(ctx, tx, taskID, task.Result)
+			if err != nil {
+				return err
+			}
+			if news && !changed {
+				return s.st.Notify(ctx, tx, store.Change{Kind: "task", Action: "update", ID: taskID})
+			}
+		}
 		if !changed {
 			return nil
 		}

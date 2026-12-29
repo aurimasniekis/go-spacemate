@@ -294,6 +294,9 @@ type Task struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Status string `json:"status"`
+	// Result is what the agent wrote at the end, for its space: internal until a
+	// reviewer decides otherwise.
+	Result string `json:"result"`
 }
 
 // Task returns a task; a token with queue:read_own sees those its own inbox

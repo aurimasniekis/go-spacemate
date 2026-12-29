@@ -32,6 +32,35 @@ is reviewed again there. Its files go with it: the people of the new space can
 open them, and those of the old one no longer can. The discussion stays behind,
 because the new space has other readers.
 
+## What came of it
+
+The agents can write a result at the end of a task. They write it for their space
+in SpaceMan, so only the reviewers see it on the task here, without anything that
+looks like a password or a token. The requester, API tokens and the assistant do
+not get it.
+
+A reviewer who is signed in to the web application chooses **Tell the requester**.
+The dialog says where the text goes and who can read it there. It starts with the
+result: take out what is not for the requester, and release it. This never happens
+by itself, and it cannot be taken back.
+
+The text is then on the task, for everybody who can see the task. It is also
+posted where the task was asked for: in the web chat, in the thread, or as a direct
+message after a slash command. If that is not possible, the dialog and the task say
+why:
+
+- the task was not asked for in a chat, or its conversation was deleted
+- the task was moved here from another space
+- the requester may not see the task any more
+- the channel does not belong to the space any more, is turned off, or does not
+  want notifications
+
+A release is posted once. When SpaceMate cannot know whether it was, for example
+because the server stopped in the middle, it does not post again by itself. The
+managers of the space are notified, and a reviewer looks and decides.
+
+## Files
+
 The content of a task's files goes 90 days after the task was closed, or as set
 under Settings, Retention. When such a task is reopened, its files are shown as
 removed. They must be taken out before it can be approved.

@@ -91,6 +91,13 @@ On the task, a reviewer can:
 An item that was handled without a task is not shown as completed work, because
 nobody knows that it was.
 
+## The result
+
+SpaceMate also reads the result the agents wrote at the end of the task. Only
+reviewers see it, until one of them
+[tells the requester](task-lifecycle.md#what-came-of-it). Files that agents made
+stay in SpaceMan.
+
 ## When SpaceMan is down
 
 Boards, reviews and approvals go on. Approved tasks wait. The assistant answers
