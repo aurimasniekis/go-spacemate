@@ -27,7 +27,7 @@ function Files() {
       <SettingsSection title="Limits of other systems" description="You can set more here, but it does not change these.">
         <ul className="grid list-disc gap-1 pl-5 text-sm">
           <li>A Telegram bot can download files of at most 20 MB.</li>
-          <li>SpaceMan takes at most 20 files with a task, and files of at most 25 MB unless its administrator allows more.</li>
+          <li>SpaceMan takes at most 20 files with a task, and files of at most 25 MB unless its administrator allows more. The page SpaceMan has to know that too.</li>
         </ul>
       </SettingsSection>
     </SettingsPage>

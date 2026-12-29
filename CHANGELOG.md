@@ -49,8 +49,11 @@ First version.
 - Tasks have files: the requester and the reviewers add and remove them until the
   task is decided. They are part of a revision, so an approval counts only for the
   files the reviewer saw, and the dialog names those that could not be checked.
-  They move with the task and stay when the conversation is deleted. SpaceMan does
-  not get them yet
+  They move with the task and stay when the conversation is deleted
+- SpaceMan gets the files of an approved task. This needs the permission
+  `attachment:write` for the inbox token: until it is there, tasks with files
+  wait. When SpaceMan does not take a file, the reviewer reads which one and why,
+  and can send the task without its files
 - On a phone, a conversation fills the screen and scrolls inside, so the newest
   message and the box to write in are both seen
 - The reason typed to open somebody else's conversation is not lost when the

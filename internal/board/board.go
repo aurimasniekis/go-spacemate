@@ -669,6 +669,15 @@ type DeliveryInfo struct {
 	UpstreamReason string      `json:"upstream_reason"`
 	CheckedAt      time.Time   `json:"checked_at,omitzero" doc:"When SpaceMan was last asked"`
 	References     []Reference `json:"references"`
+	// Files are those that go with it, or went.
+	Files []DeliveryFile `json:"files"`
+}
+
+// DeliveryFile is a file on its way to SpaceMan.
+type DeliveryFile struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Uploaded bool   `json:"uploaded" doc:"SpaceMan has it"`
 }
 
 // Detail is a task with everything that happened to it.
@@ -763,12 +772,19 @@ func (s *Service) submitted(ctx context.Context, q querier, v view) (*DeliveryIn
 	if checked.Valid {
 		d.CheckedAt = sqlitedb.FromMillis(checked.Int64)
 	}
+	rows, err := q.QueryContext(ctx, `SELECT f.id, f.name, r.attachment_id <> '' FROM delivery_files r JOIN files f ON f.id = r.file_id WHERE r.delivery_id = ? ORDER BY r.position`, id)
+	if d.Files, err = store.Collect(rows, err, func(r *sql.Rows) (x DeliveryFile, err error) {
+		err = r.Scan(&x.ID, &x.Name, &x.Uploaded)
+		return x, err
+	}); err != nil {
+		return nil, err
+	}
 	d.References = []Reference{}
 	if !v.acc.Review && !v.acc.Manage {
 		d.LastError = "" // may name hosts
 		return &d, nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT kind, ref_id, title, status, checked_at FROM upstream_references WHERE delivery_id = ? ORDER BY kind, ref_id`, id)
+	rows, err = q.QueryContext(ctx, `SELECT kind, ref_id, title, status, checked_at FROM upstream_references WHERE delivery_id = ? ORDER BY kind, ref_id`, id)
 	d.References, err = store.Collect(rows, err, func(r *sql.Rows) (x Reference, err error) {
 		var at int64
 		err = r.Scan(&x.Kind, &x.ID, &x.Title, &x.Status, &at)

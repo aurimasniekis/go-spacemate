@@ -40,7 +40,7 @@ function FilesToApprove({ task, files }: { task: Task; files: StoredFile[] }) {
       <Notice tone={unchecked.length || pictures ? 'warning' : 'info'} icon title="Look at the files before you approve">
         <div className="grid grid-cols-1 gap-2">
           {/* First: a long list of names would push it out of view on a small phone. */}
-          <p>The files stay in SpaceMate. SpaceMan does not get them.</p>
+          <p>SpaceMan gets the files with the task, as they are.</p>
           {!!unchecked.length && (
             <div>
               <p>SpaceMate could not check {unchecked.length === 1 ? 'this file' : 'these files'} for passwords and location data:</p>
@@ -140,7 +140,7 @@ function ApproveDialog({ task, stale, edit, onClose }: { task: Task; stale: bool
               {preview.data ? (
                 <>
                   <Text size="item" className="wrap-anywhere">{preview.data.title}</Text>
-                  <Markdown source={preview.data.body} className="mt-2" />
+                  <Markdown source={preview.data.body} className="mt-2 wrap-anywhere" />
                 </>
               ) : (
                 <Skeleton className="h-24" />

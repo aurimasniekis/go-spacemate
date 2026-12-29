@@ -3,6 +3,7 @@ package spaceman_test
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 //
 //	SPACEMATE_TEST_SPACEMAN_URL, _READ_TOKEN, _INBOX_TOKEN, _SPACE
 //
-// It files one inbox item there, so point it at a SpaceMan made for tests.
+// It files two inbox items and two files there, so point it at a SpaceMan made for tests.
 func TestContract(t *testing.T) {
 	t.Run("stand-in", func(t *testing.T) {
 		const space = "spc_01m9d27ymwed59kcc8p0yftccw"
@@ -63,6 +64,31 @@ func contract(t *testing.T, url, readToken, inboxToken, space string) {
 	again, err := inbox.CreateInboxItem(ctx, space, correlation, in)
 	if err != nil || again.ID != first.ID {
 		t.Errorf("a repeated key made %q after %q, %v", again.ID, first.ID, err)
+	}
+	file := func(key, content string) string {
+		t.Helper()
+		id, err := inbox.Upload(ctx, space, correlation+key, spaceman.NewAttachment{Name: "a “name”.txt", MediaType: "text/plain", Size: int64(len(content)), Content: strings.NewReader(content)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	upload := file(":1", "content")
+	if again := file(":1", "content"); again != upload {
+		t.Errorf("a repeated key made %q after %q", again, upload)
+	}
+	with := in
+	with.CorrelationID += ":files"
+	with.AttachmentIDs = []string{upload, file(":2", "more")}
+	if it, err := inbox.CreateInboxItem(ctx, space, with.CorrelationID, with); err != nil || it.ID == "" {
+		t.Errorf("with files: %+v, %v", it, err)
+	}
+	with.AttachmentIDs = []string{"att_00000000000000000000000000"}
+	if _, err := inbox.CreateInboxItem(ctx, space, with.CorrelationID+":unknown", with); spaceman.Status(err) != 422 {
+		t.Errorf("an unknown attachment: %v", err)
+	}
+	if _, err := read.Upload(ctx, space, correlation+":3", spaceman.NewAttachment{Name: "a", MediaType: "text/plain", Size: 1, Content: strings.NewReader("a")}); spaceman.Status(err) != 403 {
+		t.Errorf("the reading token uploaded: %v", err)
 	}
 	in.Title = "Something else"
 	if _, err := inbox.CreateInboxItem(ctx, space, correlation, in); spaceman.Status(err) != 409 && spaceman.Status(err) != 422 {

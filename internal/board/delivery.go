@@ -1,16 +1,21 @@
 package board
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-x/apperr"
 	"github.com/aurimasniekis/go-x/sqlitedb"
 
+	"github.com/aurimasniekis/go-spacemate/internal/files"
+	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaceman"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
@@ -29,6 +34,11 @@ const (
 	// keyLifetime is how long the same idempotency key is certain to be
 	// answered with the first item; SpaceMan keeps keys for 24 hours.
 	keyLifetime = 23 * time.Hour
+	// uploadLifetime is how long an upload that no item uses is certain to be
+	// there; SpaceMan removes it after 24 hours.
+	uploadLifetime = 20 * time.Hour
+	// justUploaded is how old an upload may be to be certainly there.
+	justUploaded = 10 * time.Minute
 	// settle is how long to wait before looking for an item whose request
 	// may still be running.
 	settle = 30 * time.Second
@@ -76,11 +86,32 @@ func (s *Service) Deliver(ctx context.Context) {
 }
 
 type delivery struct {
-	id, taskID, space, correlation, credential string
-	item                                       spaceman.NewInboxItem
-	attempts                                   int
-	first                                      time.Time
-	uncertain                                  bool // an earlier attempt may have arrived
+	id, taskID, space, correlation, credential, state string
+	item                                              spaceman.NewInboxItem
+	attempts                                          int
+	first                                             time.Time // when the item was first sent; now, if it never was
+	tried                                             bool      // the item was sent before
+	files                                             []upload
+}
+
+// upload is a file of a delivery. attachment is its ID in SpaceMan, once it is
+// there.
+type upload struct {
+	id, name, mediaType, key, attachment string
+	size                                 int64
+	at                                   time.Time
+}
+
+// newUploadKey is the SQL of a key that no upload had before. The same key gives
+// the same attachment, so it changes only when that one cannot be used any more.
+const newUploadKey = `'spacemate:file:' || lower(hex(randomblob(16)))`
+
+// uncertain says that an earlier attempt may have arrived.
+func (d delivery) uncertain() bool { return d.state == stateUncertain }
+
+// uploaded reports whether SpaceMan has a file that test holds for.
+func (d delivery) uploaded(test func(upload) bool) bool {
+	return slices.ContainsFunc(d.files, func(f upload) bool { return f.attachment != "" && test(f) })
 }
 
 // outcome is what an attempt led to.
@@ -92,97 +123,193 @@ type outcome struct {
 	admin   bool
 	counted bool // a request was made
 	cred    string
+	// file has just been uploaded; renew: all have to be uploaded again.
+	file  *upload
+	renew bool
+	// audit is said of err in the audit log, which has no names of files.
+	audit string
 }
 
-// DeliverNext makes one attempt at the delivery that is due longest and
-// reports whether there was one.
-func (s *Service) DeliverNext(ctx context.Context) (bool, error) {
+// due returns the delivery that is due longest, or nil.
+func (s *Service) due(ctx context.Context) (*delivery, error) {
 	var d delivery
-	found := false
-	err := s.st.Tx(ctx, "delivery.claim", func(tx *sqlitedb.Tx) error {
-		var state string
-		var first sql.NullInt64
-		err := tx.QueryRowContext(ctx, `SELECT id, task_id, state, upstream_space, correlation_id, credential, title, body, urgency, attempts, first_attempt_at FROM deliveries
-			WHERE state IN ('pending', 'retrying', 'uncertain') AND needs_admin = 0 AND next_attempt_at <= ? ORDER BY next_attempt_at, id LIMIT 1`, tx.NowMillis()).
-			Scan(&d.id, &d.taskID, &state, &d.space, &d.correlation, &d.credential, &d.item.Title, &d.item.Body, &d.item.Urgency, &d.attempts, &first)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		found, d.uncertain = true, state == stateUncertain
-		d.first = tx.Now()
-		if first.Valid {
-			d.first = sqlitedb.FromMillis(first.Int64)
-		}
-		d.item.ContentType, d.item.CorrelationID = "text/markdown", d.correlation
-		_, err = tx.ExecContext(ctx, `UPDATE deliveries SET state = 'delivering', first_attempt_at = coalesce(first_attempt_at, ?), updated_at = ? WHERE id = ?`, tx.NowMillis(), tx.NowMillis(), d.id)
-		return err
+	var first sql.NullInt64
+	q := s.st.Read()
+	err := q.QueryRowContext(ctx, `SELECT id, task_id, state, upstream_space, correlation_id, credential, title, body, urgency, attempts, first_attempt_at FROM deliveries
+		WHERE state IN ('pending', 'retrying', 'uncertain') AND needs_admin = 0 AND next_attempt_at <= ? ORDER BY next_attempt_at, id LIMIT 1`, time.Now().UnixMilli()).
+		Scan(&d.id, &d.taskID, &d.state, &d.space, &d.correlation, &d.credential, &d.item.Title, &d.item.Body, &d.item.Urgency, &d.attempts, &first)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil //nolint:nilnil // nothing is due
+	}
+	if err != nil {
+		return nil, err
+	}
+	d.first, d.tried = time.Now(), first.Valid
+	if first.Valid {
+		d.first = sqlitedb.FromMillis(first.Int64)
+	}
+	d.item.ContentType, d.item.CorrelationID = "text/markdown", d.correlation
+	rows, err := q.QueryContext(ctx, `SELECT f.id, f.name, f.media_type, f.size, r.upload_key, r.attachment_id, coalesce(r.uploaded_at, 0) FROM delivery_files r JOIN files f ON f.id = r.file_id
+		WHERE r.delivery_id = ? ORDER BY r.position`, d.id)
+	d.files, err = store.Collect(rows, err, func(r *sql.Rows) (f upload, err error) {
+		var at int64
+		err = r.Scan(&f.id, &f.name, &f.mediaType, &f.size, &f.key, &f.attachment, &at)
+		f.at = sqlitedb.FromMillis(at)
+		return f, err
 	})
-	if err != nil || !found {
+	return &d, err
+}
+
+// DeliverNext takes one step of the delivery that is due longest, an upload or
+// the item itself, and reports whether there was one. What it did is stored
+// before the next step, so it can stop anywhere.
+func (s *Service) DeliverNext(ctx context.Context) (bool, error) {
+	d, err := s.due(ctx)
+	if err != nil || d == nil {
 		return false, err
 	}
-	out := s.attempt(ctx, d)
+	out, err := s.attempt(ctx, *d)
+	if err != nil || out.state == "" {
+		return true, err
+	}
 	// The result is kept even when the server is stopping.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	return true, s.settle(ctx, d, out)
+	return true, s.settle(ctx, *d, out)
 }
 
-func (s *Service) attempt(ctx context.Context, d delivery) outcome {
-	// again keeps what is known: whether an earlier attempt may have arrived.
-	again := func(err error, counted bool) outcome {
-		o := outcome{state: stateRetrying, err: err, wait: wait(d.attempts), counted: counted}
-		if d.uncertain {
-			o.state = stateUncertain
-		}
-		return o
+// begin says that the item is about to be sent: from here on it may have
+// arrived. It returns false when somebody decided about the delivery meanwhile.
+func (s *Service) begin(ctx context.Context, d delivery) (ok bool, err error) {
+	err = s.st.Tx(ctx, "delivery.begin", func(tx *sqlitedb.Tx) error {
+		ok, err = store.Changed(ctx, tx, `UPDATE deliveries SET state = 'delivering', first_attempt_at = coalesce(first_attempt_at, ?), updated_at = ? WHERE id = ? AND state = ? AND needs_admin = 0`,
+			tx.NowMillis(), tx.NowMillis(), d.id, d.state)
+		return err
+	})
+	return ok, err
+}
+
+// again is the outcome of an attempt that changed nothing. It keeps what is
+// known: whether an earlier one may have arrived.
+func (d delivery) again(err error, counted bool) outcome {
+	o := outcome{state: stateRetrying, err: err, wait: wait(d.attempts), counted: counted}
+	if d.uncertain() {
+		o.state = stateUncertain
 	}
+	var e *spaceman.Error
+	if errors.As(err, &e) {
+		o.wait = max(o.wait, min(e.RetryAfter, time.Hour))
+	}
+	return o
+}
+
+func (s *Service) attempt(ctx context.Context, d delivery) (outcome, error) {
 	c, err := s.spaces.SpaceMan(ctx, spaces.ForInbox)
 	if err != nil {
-		return again(err, false)
+		return d.again(err, false), nil
 	}
 	cred := c.Fingerprint()
-	if d.uncertain {
+	// Uploads that may be gone, or that another token made.
+	renew := d.uploaded(func(f upload) bool { return time.Since(f.at) > uploadLifetime }) ||
+		!d.uncertain() && d.credential != "" && d.credential != cred && d.uploaded(func(upload) bool { return true })
+	// With files, what is sent again may differ, and then the key does not help:
+	// so the item is looked for first, also when it certainly was refused.
+	if d.uncertain() || d.tried && len(d.files) > 0 {
 		item, err := c.FindInboxItem(ctx, d.space, d.correlation, d.first.Add(-clockSkew))
 		switch {
 		case errors.Is(err, spaceman.ErrTooMany):
-			return outcome{state: stateUncertain, err: err, admin: true, cred: d.credential}
+			return outcome{state: stateUncertain, err: err, admin: true, cred: d.credential}, nil
 		case err != nil:
-			return again(err, false)
+			return d.again(err, false), nil
 		case item != nil:
-			return outcome{state: stateDelivered, item: *item, cred: cred}
+			return outcome{state: stateDelivered, item: *item, cred: cred}, nil
+		case !d.uncertain(): // it certainly was refused
 		case d.credential != "" && d.credential != cred:
 			return outcome{state: stateUncertain, admin: true, cred: d.credential,
-				err: errors.New("the inbox token was replaced, and the new one cannot see what the old one sent")}
+				err: errors.New("the inbox token was replaced, and the new one cannot see what the old one sent")}, nil
 		case time.Since(d.first) > keyLifetime:
 			return outcome{state: stateUncertain, admin: true, cred: d.credential,
-				err: errors.New("SpaceMan shows no such item, but it is too late to send it again without risking a second one")}
+				err: errors.New("SpaceMan shows no such item, but it is too late to send it again without risking a second one")}, nil
 		}
+	}
+	if renew {
+		return outcome{state: statePending, renew: true, cred: cred}, nil
+	}
+	for _, f := range d.files {
+		if f.attachment == "" {
+			return s.upload(ctx, c, d, f), nil
+		}
+		d.item.AttachmentIDs = append(d.item.AttachmentIDs, f.attachment)
+	}
+	if ok, err := s.begin(ctx, d); err != nil || !ok {
+		return outcome{}, err
 	}
 	item, err := c.CreateInboxItem(ctx, d.space, d.correlation, d.item)
 	status := spaceman.Status(err)
 	switch {
 	case err == nil:
-		return outcome{state: stateDelivered, item: item, counted: true, cred: cred}
-	case spaceman.NotSent(err):
-		return again(err, true)
-	case status == http.StatusTooManyRequests:
-		o := again(err, true)
-		var e *spaceman.Error
-		if errors.As(err, &e) {
-			o.wait = max(o.wait, min(e.RetryAfter, time.Hour))
-		}
-		return o
-	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return outcome{state: stateDelivered, item: item, counted: true, cred: cred}, nil
+	case spaceman.NotSent(err), status == http.StatusTooManyRequests,
 		// Refused before anything happened; an administrator can repair it.
-		return again(err, true)
+		status == http.StatusUnauthorized, status == http.StatusForbidden:
+		return d.again(err, true), nil
+	case status == http.StatusUnprocessableEntity && d.uploaded(func(f upload) bool { return time.Since(f.at) > justUploaded }):
+		// A file may be gone there. The refused key can be used again.
+		return outcome{state: statePending, renew: true, counted: true, cred: cred}, nil
 	case status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusConflict:
-		return outcome{state: stateFailed, err: err, counted: true, cred: cred}
+		return outcome{state: stateFailed, err: err, counted: true, cred: cred}, nil
 	default:
-		return outcome{state: stateUncertain, err: err, wait: max(settle, wait(d.attempts)), counted: true, cred: cred}
+		return outcome{state: stateUncertain, err: err, wait: max(settle, wait(d.attempts)), counted: true, cred: cred}, nil
 	}
+}
+
+// upload gives SpaceMan one file. Doing it twice is harmless: the same key gives
+// the same attachment, and one that no item uses is removed there.
+func (s *Service) upload(ctx context.Context, c *spaceman.Client, d delivery, f upload) outcome {
+	refused := func(err error) outcome {
+		return outcome{state: stateFailed, err: err, counted: true, cred: c.Fingerprint(), audit: fmt.Sprintf("the file %s was not taken (status %d)", f.id, spaceman.Status(err))}
+	}
+	cfg, err := settings.SpaceMan.Get(ctx, s.st.Read())
+	if err != nil {
+		return d.again(err, false)
+	}
+	// Asked first: in the middle of a file that is too large, SpaceMan may only
+	// close the connection.
+	if f.size > int64(cfg.MaxFileMB)<<20 {
+		return refused(fmt.Errorf("the file “%s” (%s) is larger than SpaceMan takes, %d MB. When SpaceMan allows more, change it under Settings, SpaceMan", f.name, size(f.size), cfg.MaxFileMB))
+	}
+	content, _, err := s.files.Open(ctx, f.id, false)
+	if err != nil {
+		return d.again(err, false)
+	}
+	defer func() { _ = content.Close() }()
+	id, err := c.Upload(ctx, d.space, f.key, spaceman.NewAttachment{Name: f.name, MediaType: f.mediaType, Size: f.size, Content: content})
+	if err == nil {
+		f.attachment = id
+		return outcome{state: statePending, file: &f, cred: c.Fingerprint()}
+	}
+	// What each answer of SpaceMan to an upload means is decided here only.
+	var answer *spaceman.Error
+	errors.As(err, &answer)
+	switch status := spaceman.Status(err); {
+	case status == http.StatusForbidden, status == http.StatusNotFound && answer.Code == "not_found":
+		// To a token that may not know, SpaceMan says that there is nothing.
+		o := d.again(err, true)
+		o.err = errors.New("SpaceMan does not take files for this space: the inbox token needs the permission attachment:write, or the space is not there any more. SpaceMate goes on by itself once that is repaired")
+		return o
+	case status == 0, status == http.StatusUnauthorized, status == http.StatusRequestTimeout, status == http.StatusTooManyRequests,
+		status >= 500 && status != http.StatusInsufficientStorage:
+		return d.again(err, true)
+	case status == http.StatusNotFound, status == http.StatusMethodNotAllowed:
+		return refused(errors.New("this SpaceMan does not take files; it may be too old"))
+	}
+	return refused(fmt.Errorf("SpaceMan did not take the file “%s” (%s): %w", f.name, size(f.size), err))
+}
+
+// renewUploads makes all files of a delivery be uploaded again.
+func renewUploads(ctx context.Context, tx *sqlitedb.Tx, delivery string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE delivery_files SET attachment_id = '', uploaded_at = NULL, upload_key = `+newUploadKey+` WHERE delivery_id = ?`, delivery)
+	return err
 }
 
 func wait(attempts int) time.Duration {
@@ -216,6 +343,16 @@ func (s *Service) settle(ctx context.Context, d delivery, o outcome) error {
 			o.state, attempts, cred, tx.Now().Add(o.wait).UnixMilli(), o.admin, reason(o.err), tx.NowMillis(), d.id); err != nil {
 			return err
 		}
+		if o.renew {
+			if err := renewUploads(ctx, tx, d.id); err != nil {
+				return err
+			}
+		}
+		if o.file != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE delivery_files SET attachment_id = ?, uploaded_at = ? WHERE delivery_id = ? AND upload_key = ?`, o.file.attachment, tx.NowMillis(), d.id, o.file.key); err != nil {
+				return err
+			}
+		}
 		switch {
 		case o.state == stateDelivered:
 			return s.delivered(ctx, tx, d.id, o.item, "SpaceMan")
@@ -228,7 +365,7 @@ func (s *Service) settle(ctx context.Context, d delivery, o outcome) error {
 			if o.admin {
 				said = "is not certain that SpaceMan got this; a reviewer must look at it"
 			}
-			return s.record(ctx, tx, "delivery_failed", t, "SpaceMate", said, map[string]any{"error": reason(o.err)})
+			return s.record(ctx, tx, "delivery_failed", t, "SpaceMate", said, map[string]any{"error": cmp.Or(o.audit, reason(o.err))})
 		}
 		return s.st.Notify(ctx, tx, store.Change{Kind: "task", Action: "update", ID: d.taskID})
 	})
@@ -263,7 +400,7 @@ func reference(ctx context.Context, tx *sqlitedb.Tx, delivery, kind, id, title, 
 
 // Resolution is what a reviewer does about a delivery that stopped.
 type Resolution struct {
-	Action string `json:"action" enum:"retry,confirm,send_again" doc:"retry: look again and send it if it is safe; confirm: it arrived; send_again: it did not arrive, send it"`
+	Action string `json:"action" enum:"retry,confirm,send_again,without_files" doc:"retry: look again and send it if it is safe; confirm: it arrived; send_again: it did not arrive, send it; without_files: SpaceMan does not take the files, send it without them"`
 	ItemID string `json:"inbox_item_id" required:"false" pattern:"^(inb_[0-9a-z]{26})?$" doc:"With confirm: the inbox item in SpaceMan"`
 }
 
@@ -297,10 +434,16 @@ func (s *Service) Resolve(ctx context.Context, sc spaces.Scope, ref string, in R
 		var id, state string
 		var admin bool
 		err := tx.QueryRowContext(ctx, `SELECT id, state, needs_admin FROM deliveries WHERE task_id = ? AND revision = ?`, v.ID, v.ApprovedRevision).Scan(&id, &state, &admin)
-		if err != nil || state != stateFailed && !admin && (state != stateRetrying || in.Action != "retry") {
+		if err != nil || state != stateFailed && !admin && (state != stateRetrying || in.Action != "retry" && in.Action != "without_files") {
 			return apperr.New(apperr.CodeConflict, "there is nothing to decide about this delivery")
 		}
-		said := ""
+		said, details := "", map[string]any(nil)
+		if state == stateFailed && (in.Action == "retry" || in.Action == "send_again") {
+			// Nothing of it is in SpaceMan, and what was uploaded may be gone.
+			if err := renewUploads(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		switch in.Action {
 		case "confirm":
 			if state == stateFailed {
@@ -318,6 +461,25 @@ func (s *Service) Resolve(ctx context.Context, sc spaces.Scope, ref string, in R
 			said = "checked that SpaceMan does not have this and sent it again"
 			_, err = tx.ExecContext(ctx, `UPDATE deliveries SET state = 'pending', needs_admin = 0, first_attempt_at = NULL, credential = '', next_attempt_at = ?, updated_at = ? WHERE id = ?`,
 				tx.NowMillis(), tx.NowMillis(), id)
+		case "without_files":
+			attached, ferr := files.OfTask(ctx, tx, v.ID)
+			if ferr != nil {
+				return ferr
+			}
+			res, ferr := tx.ExecContext(ctx, `DELETE FROM delivery_files WHERE delivery_id = ?`, id)
+			if ferr != nil {
+				return ferr
+			}
+			if n, ferr := res.RowsAffected(); ferr != nil || n == 0 || state == stateUncertain {
+				return errors.Join(ferr, apperr.New(apperr.CodeConflict, "only a task whose files SpaceMan does not take can be sent without them"))
+			}
+			ids := []string{}
+			for _, f := range attached {
+				ids = append(ids, f.ID)
+			}
+			said, details = "decided to send this to SpaceMan without its files", map[string]any{"files_left_out": ids}
+			_, err = tx.ExecContext(ctx, `UPDATE deliveries SET state = 'pending', body = ?, next_attempt_at = ?, updated_at = ? WHERE id = ?`,
+				s.payload(v.Task, v.space, attached, true).Body, tx.NowMillis(), tx.NowMillis(), id)
 		default:
 			return apperr.New(apperr.CodeInvalid, "%q is not an action", in.Action)
 		}
@@ -329,7 +491,7 @@ func (s *Service) Resolve(ctx context.Context, sc spaces.Scope, ref string, in R
 			return err
 		}
 		tx.AfterCommit(s.Wake)
-		return s.record(ctx, tx, "delivery_"+in.Action, t, sc.Actor.Name, said, nil)
+		return s.record(ctx, tx, "delivery_"+in.Action, t, sc.Actor.Name, said, details)
 	})
 }
 

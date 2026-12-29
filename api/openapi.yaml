@@ -185,6 +185,21 @@ components:
         - revision
         - version
       type: object
+    BoardDeliveryFile:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        uploaded:
+          description: SpaceMan has it
+          type: boolean
+      required:
+        - id
+        - name
+        - uploaded
+      type: object
     BoardDeliveryInfo:
       additionalProperties: false
       properties:
@@ -200,6 +215,12 @@ components:
         delivered_at:
           format: date-time
           type: string
+        files:
+          items:
+            $ref: "#/components/schemas/BoardDeliveryFile"
+          type:
+            - array
+            - "null"
         last_error:
           description: For reviewers
           type: string
@@ -229,6 +250,7 @@ components:
         - upstream_state
         - upstream_reason
         - references
+        - files
       type: object
     BoardDetail:
       additionalProperties: false
@@ -656,7 +678,7 @@ components:
         body:
           type: string
         files:
-          description: "The files of the task. They stay in SpaceMate: SpaceMan does not get them."
+          description: The files of the task, which go with it
           items:
             $ref: "#/components/schemas/FilesFile"
           type:
@@ -766,11 +788,12 @@ components:
       additionalProperties: false
       properties:
         action:
-          description: "retry: look again and send it if it is safe; confirm: it arrived; send_again: it did not arrive, send it"
+          description: "retry: look again and send it if it is safe; confirm: it arrived; send_again: it did not arrive, send it; without_files: SpaceMan does not take the files, send it without them"
           enum:
             - retry
             - confirm
             - send_again
+            - without_files
           type: string
         inbox_item_id:
           description: "With confirm: the inbox item in SpaceMan"
@@ -3096,10 +3119,16 @@ components:
           readOnly: true
           type: boolean
         inbox_token:
-          description: "API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own and queue:read_own; leave out to keep the stored one"
+          description: "API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one"
           maxLength: 500
           type: string
           writeOnly: true
+        max_file_mb:
+          description: "The largest file SpaceMan takes, its http.max_upload_bytes; 0: its default of 25 MB. A task with a larger file is not sent before somebody decides"
+          format: int64
+          maximum: 1024
+          minimum: 0
+          type: integer
         read_token:
           description: "API token for discovery and knowledge: a viewer grant narrowed to space:read and memory:read; leave out to keep the stored one"
           maxLength: 500
