@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aurimasniekis/go-spacemate/internal/apptest"
@@ -119,16 +120,16 @@ func TestDeliveryStopsAnywhere(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				w := approvedWith(t)
 				var restore func()
-				reached := false
+				var reached atomic.Bool
 				stop := func() bool {
-					reached = true
 					if killed {
 						restore = w.snapshot()
 					}
+					reached.Store(true) // after restore, which the test reads then
 					panic(http.ErrAbortHandler)
 				}
 				w.up.UploadFault(func(_ http.ResponseWriter, r *http.Request, before bool) bool {
-					if tried := w.tried(); tried+1 == p.at && !reached && before != p.read {
+					if tried := w.tried(); tried+1 == p.at && !reached.Load() && before != p.read {
 						if before { // in the middle of the file
 							_, _ = r.Body.Read(make([]byte, 100))
 						}
@@ -137,17 +138,17 @@ func TestDeliveryStopsAnywhere(t *testing.T) {
 					return false
 				})
 				w.up.Fault(func(_ http.ResponseWriter, before bool) bool {
-					if p.at == 0 && !reached && before != p.read {
+					if p.at == 0 && !reached.Load() && before != p.read {
 						return stop()
 					}
 					return false
 				})
 				for range 3 {
-					if !reached {
+					if !reached.Load() {
 						w.step()
 					}
 				}
-				if !reached {
+				if !reached.Load() {
 					t.Fatal("it did not stop")
 				}
 				if killed {
