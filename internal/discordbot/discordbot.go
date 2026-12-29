@@ -431,8 +431,10 @@ func (b *Bot) message(ctx context.Context, c *connected, m discord.Message) (too
 			in.Command, in.Message.Text = "help", "(only a mention)"
 		}
 	}
-	if !private {
-		in.To.Title = title(in.Message.Text)
+	if !private { // everybody who sees the channel reads the title
+		own := at
+		own.guild = ""
+		in.To.Title = title(b.text(ctx, c, m, text, own))
 	}
 	_, err = b.chat.Accept(ctx, in)
 	return err == nil, err
@@ -537,7 +539,11 @@ func link(guild, channel, message string) string {
 
 // place is where a message is: its channel, which a space is connected to, and
 // the thread, if it is in one.
-type place struct{ channel, thread, name string }
+type place struct {
+	channel, thread, name string
+	// guild is the server whose other channels a text may name; empty: none.
+	guild string
+}
 
 // place looks up a channel. ok is false when Discord does not show it to the
 // bot: then there is nobody to answer.
@@ -546,7 +552,7 @@ func (b *Bot) place(ctx context.Context, c *connected, guild, id string) (p plac
 	if err != nil || !ok {
 		return p, ok, err
 	}
-	p.channel = id
+	p.channel, p.guild = id, guild
 	if ch.Thread() {
 		p.channel, p.thread = ch.ParentID, id
 		if ch, _, err = b.channel(ctx, c, ch.ParentID); err != nil {
@@ -626,8 +632,10 @@ func seen[T any](b *Bot, in func() map[string]known[T], id string) (T, bool) {
 }
 
 // named is how a text may call the channel it speaks of: by its name if that is
-// already known and it is the channel of the request, or one connected to the
-// same space. Others may be on another server, or be hidden from who reads it.
+// already known and it is the channel of the request, or one of the same server
+// connected to the same space. No answer to somebody who may not ask repeats the
+// text, so only the title of a thread, which everybody sees, is read without a
+// server.
 func (b *Bot) named(ctx context.Context, c *connected, at place, id string) string {
 	const unnamed = "#channel"
 	ch, ok := seen(b, func() map[string]known[discord.Channel] { return b.channels }, id)
@@ -635,7 +643,7 @@ func (b *Bot) named(ctx context.Context, c *connected, at place, id string) stri
 		return unnamed
 	}
 	if id != at.channel && id != at.thread {
-		if ch.Thread() {
+		if ch.Thread() || at.guild == "" || ch.GuildID != at.guild {
 			return unnamed
 		}
 		here, ok1, err1 := b.spaces.Resolve(ctx, b.st.Read(), chat.Discord, c.app, at.channel, "")

@@ -72,7 +72,7 @@ func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, er
 			}
 			return
 		}
-		if one, ok := b.said(ctx, c, guild, m, place{channel: in.ChannelID, thread: in.ThreadID}); ok {
+		if one, ok := b.said(ctx, c, guild, m, place{channel: in.ChannelID, thread: in.ThreadID, guild: guild}); ok {
 			h.Messages = append(h.Messages, one)
 		}
 	}

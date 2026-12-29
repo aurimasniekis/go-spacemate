@@ -92,7 +92,8 @@ stays stopped until you do that.
   a longer failure the first ones can appear twice.
 - The bot asks Discord nothing about the text of a message. A channel that is
   mentioned reads "#channel", unless the bot already knows it and it is the channel
-  of the request or one connected to the same space.
+  of the request, or one of the same server that is connected to the same space.
+  The title of a thread names no other channel than the one of the request.
 - If the answer to a command takes longer than about 15 minutes, it comes as a
   direct message.
 - If the bot may not start a thread, it does not answer openly in the channel. It

@@ -28,13 +28,6 @@ func (w *world) patient(quiet, refused, giveUp time.Duration) {
 	w.connected()
 }
 
-func prompts(w *world) (all string) {
-	for _, turn := range w.brain.Turns() {
-		all += turn.Prompt
-	}
-	return all
-}
-
 // The text of a message asks Discord for nothing, and names no channel that is
 // not of the request or of its space.
 func TestChannelsInText(t *testing.T) {
@@ -68,22 +61,71 @@ func TestChannelsInText(t *testing.T) {
 	if name := w.discord.Name(m.ID); !strings.HasPrefix(name, "look #channel at #channel") {
 		t.Errorf("the thread is called %q", name)
 	}
-
-	// A member: the same, and a channel of the same space has its name.
-	w.discord.Tell(lab, by(max, at+"help"))
-	w.sent(5)
-	asked := w.discord.Tell(dev, by(max, at+"compare <#"+secret+"> with <#"+lab+"> and <#"+dev+">"))
-	w.sent(6)
-	if name := w.discord.Name(asked.ID); name != "compare #channel with #lab and #orbit-dev" {
-		t.Errorf("the thread is called %q", name)
-	}
-	if p := prompts(w); strings.Contains(p, "layoffs") || !strings.Contains(p, "#lab") {
-		t.Errorf("prompts: %s", p)
-	}
 	for _, s := range w.discord.Sent() {
 		if strings.Contains(s.Content, "layoffs") {
 			t.Errorf("said %q", s.Content)
 		}
+	}
+}
+
+// Two servers in one space. A title names only the channel of the request. What
+// a member asks names the space's channels of the same server, and no answer to
+// a stranger names any.
+func TestNamesOfChannels(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	const design = "606" // of acme, as closed is; lab is on the other server
+	w.discord.Channel(closed, acme, "staff", 0, "")
+	w.discord.Channel(design, acme, "design", 0, "")
+	w.channel(closed, map[string]any{"members_only": true})
+	w.channel(design, map[string]any{"members_only": true})
+	w.link(max)
+	// The bot gets to know both.
+	w.discord.Tell(design, by(max, at+"help"))
+	w.discord.Tell(lab, by(max, at+"help"))
+	w.sent(3)
+	both := "<#" + design + "> and <#" + lab + ">"
+	noNames := func(what, text string) {
+		t.Helper()
+		if strings.Contains(text, "design") || strings.Contains(text, "#lab") {
+			t.Errorf("%s names a channel: %s", what, text)
+		}
+	}
+
+	// A stranger.
+	refused := w.discord.Tell(closed, by(sarah, at+"see "+both+" in <#"+closed+">"))
+	w.discord.Slash(closed, sarah, "task see "+both, "")
+	chosen := w.discord.Say(closed, by(sarah, "see "+both))
+	w.discord.Shortcut(closed, sarah, chosen)
+	for _, s := range w.sent(6)[3:] {
+		noNames("an answer to a stranger", s.Content)
+	}
+	if name := w.discord.Name(refused.ID); name != "see #channel and #channel in #staff" {
+		t.Errorf("the thread of a stranger is called %q", name)
+	}
+	if len(w.brain.Turns()) != 0 || len(w.tasks()) != 0 {
+		t.Fatal("the stranger was not refused")
+	}
+
+	// A member.
+	asked := w.discord.Tell(closed, by(max, at+"compare "+both))
+	w.sent(7)
+	if name := w.discord.Name(asked.ID); name != "compare #channel and #channel" {
+		t.Errorf("the thread of a member is called %q", name)
+	}
+	if p := w.brain.Last().Prompt; !strings.Contains(p, "compare #design and #channel") {
+		t.Errorf("mention: %s", p)
+	}
+	w.discord.Slash(closed, max, "task Tidy "+both, "")
+	w.sent(8)
+	if list := w.tasks(); len(list) != 1 || list[0].Title != "Tidy #design and #channel" {
+		t.Errorf("command: %+v", list)
+	}
+	chosen = w.discord.Say(closed, by(max, "move "+both))
+	w.discord.Shortcut(closed, max, chosen)
+	w.sent(9)
+	if p := w.brain.Last().Prompt; !strings.Contains(p, "move #design and #channel") || strings.Contains(p, "#lab") {
+		t.Errorf("shortcut: %s", p)
 	}
 }
 
