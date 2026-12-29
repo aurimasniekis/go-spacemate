@@ -18,6 +18,13 @@ test('a half-typed limit of a token is not sent', async ({ page }) => {
   await expect(dialog.getByText('Complete the number, or clear it')).toBeVisible()
   await expect(limit).toBeFocused()
 
+  // A minus is not turned into 0, which would mean "no limit".
+  await limit.fill('-5')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByText('Enter 0 for no limit, or a larger number.')).toBeVisible()
+  await expect(limit).toHaveValue('-5')
+  await expect(limit).toBeFocused()
+
   await limit.fill('60')
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toBeHidden()

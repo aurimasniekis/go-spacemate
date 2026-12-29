@@ -299,7 +299,9 @@ function SpaceList({ filter, onOpen }: { filter: Filters; onOpen: (t: Task) => v
       // behind the scenes, as after a live update, leaves them readable.
       busy={q.isPlaceholderData}
       error={q.error}
-      onRetry={() => void q.refetch()}
+      // Also said above rows that are shown, when only loading them again failed.
+      errorTitle={q.data ? 'The tasks could not be reloaded' : 'The tasks could not be loaded'}
+      onRetry={() => q.refetch()}
       onRowClick={onOpen}
       rowActions={(t) => [{ label: 'Open the page', icon: <Eye />, onSelect: () => void navigate({ to: taskPath(t) }) }]}
       cursor={{ hasPrevious: !!filter?.cursor, hasNext: !!q.data?.next_cursor, onPrevious: () => window.history.back(), onNext: () => void navigate({ search: (old) => ({ ...old, cursor: q.data?.next_cursor }) }) }}

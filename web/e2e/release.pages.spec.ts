@@ -85,6 +85,17 @@ test('the dialog says where it goes, and an unclear posting asks for a decision'
   await picture(page, `release-place-${info.project.name}`)
 })
 
+test('a posting whose place cannot be loaded says why it cannot be tried again', async ({ page }) => {
+  await signIn(page, demo('mara'))
+  const release = { id: 'rel_1', text: 'Offline changes survive an update.', released_by: 'Mara Lind', created_at: '2026-01-01T00:00:00Z', state: 'failed', reason: 'Slack did not answer.', can_post: true }
+  const id = await change(page, 'ORB-2', (t) => ({ ...t, releases: [release] }))
+  await page.route(`**/api/v1/tasks/${id}/releases`, (route) => route.fulfill({ status: 400, contentType: 'application/problem+json', body: JSON.stringify({ status: 400, detail: 'No answer this time.' }) }))
+  await page.goto('/spaces/orbit/tasks/ORB-2')
+  await expect(page.getByText('Where it would be posted could not be loaded: No answer this time. Reload the page to try again.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeDisabled()
+  await goodPage(page)
+})
+
 test('a file that SpaceMan does not take is named, and the task can go without it', async ({ page }, info) => {
   await signIn(page, demo('mara'))
   const id = await change(page, 'ORB-2', (t) => {

@@ -73,9 +73,12 @@ function PolicyDialog({ token, onClose }: { token: Token; onClose: () => void })
   })
   const v = q.data && { ...q.data, ...draft }
   const fields = React.useRef<HTMLDivElement>(null)
+  // Said at the field, not turned into 0, which would mean "no limit".
+  const negative = !!v && (v.requests_per_hour ?? 0) < 0
   const send = () => {
     // Half a number is not sent: the field still holds the last whole one.
     if (!v || !fields.current || holdIncomplete(fields.current)) return
+    if (negative) return fields.current.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus()
     save.mutate({ space_ids: v.space_ids, inquiry_access: v.inquiry_access, requests_per_hour: v.requests_per_hour ?? 0 }, { onSuccess: onClose })
   }
   return (
@@ -116,8 +119,8 @@ function PolicyDialog({ token, onClose }: { token: Token; onClose: () => void })
                 </NativeSelect>
               )}
             </Field>
-            <Field label="Questions and proposals in an hour" hint="0: no limit">
-              {(p) => <NumberInput {...p} integer value={v.requests_per_hour} onValueChange={(n) => setDraft({ ...draft, requests_per_hour: n === undefined ? undefined : Math.max(0, n) })} />}
+            <Field label="Questions and proposals in an hour" hint="0: no limit" error={negative ? 'Enter 0 for no limit, or a larger number.' : undefined}>
+              {(p) => <NumberInput {...p} integer value={v.requests_per_hour} onValueChange={(n) => setDraft({ ...draft, requests_per_hour: n })} />}
             </Field>
           </div>
         ) : (

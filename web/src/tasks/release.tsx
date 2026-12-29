@@ -89,6 +89,7 @@ function Posting({ task, release: r }: { task: TaskDetail; release: Schemas['Boa
       <div className="grid gap-2">
         <p className="wrap-anywhere">{r.reason || 'The conversation in which it was asked for was deleted.'}</p>
         {unclear && <p>Look there first. Posting again could say it twice.</p>}
+        {r.can_post && !place.data && place.isError && <p className="wrap-anywhere">Where it would be posted could not be loaded: {errorMessage(place.error).replace(/\.$/, '')}. Reload the page to try again.</p>}
         {r.can_post && place.data && <p className="wrap-anywhere">{place.data.reason ? `It cannot be posted now. ${place.data.reason}` : `Posting it now goes here: ${place.data.where}`}</p>}
         <div className="flex flex-wrap gap-2">
           {unclear && (
