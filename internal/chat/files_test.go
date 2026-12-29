@@ -272,38 +272,53 @@ func TestUploadsOfOneAtOnce(t *testing.T) {
 	t.Parallel()
 	w := setup(t)
 	body, h := form(t, "a.txt", []byte("a"))
-	// Three requests that have sent their headers and only a part of the form.
+	// Three requests that have sent their headers and none of the form. Each is
+	// told to go on only when the server reads it, which is after it has its
+	// place: from then on all three are held.
 	token := w.sarah.Token("assistant:use")
-	var open []net.Conn
-	for range 3 {
+	type waiting struct {
+		conn    net.Conn
+		answers *bufio.Reader
+	}
+	var open []waiting
+	answer := func(c waiting) int {
+		t.Helper()
+		res, err := http.ReadResponse(c.answers, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	for i := range 3 {
 		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", strings.TrimPrefix(w.URL, "http://"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = conn.Close() }()
-		open = append(open, conn)
-		head := fmt.Sprintf("POST /api/v1/files HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n", token, h.Get("Content-Type"), len(body))
-		if _, err := conn.Write(append([]byte(head), body[:20]...)); err != nil {
+		// An answer that never comes ends the test, not the run.
+		_ = conn.SetDeadline(time.Now().Add(time.Minute))
+		open = append(open, waiting{conn, bufio.NewReader(conn)})
+		head := fmt.Sprintf("POST /api/v1/files HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n", token, h.Get("Content-Type"), len(body))
+		if _, err := conn.Write([]byte(head)); err != nil {
 			t.Fatal(err)
+		}
+		if status := answer(open[i]); status != http.StatusContinue {
+			t.Fatalf("open upload %d: %d", i+1, status)
 		}
 	}
-	apptest.Eventually(t, "the refusal of a fourth upload", func() bool {
-		res := send(t, w.sarah, "POST", "/api/v1/files", bytes.NewReader(body), h)
-		return res.status == 429 && res.header.Get("Retry-After") != "" && strings.Contains(string(res.body), "uploading several files")
-	})
+	res := send(t, w.sarah, "POST", "/api/v1/files", bytes.NewReader(body), h)
+	if res.status != 429 || res.header.Get("Retry-After") == "" || !strings.Contains(string(res.body), "uploading several files") {
+		t.Errorf("a fourth upload: %d %s", res.status, res.body)
+	}
 	// Somebody else goes on.
 	upload(t, w.admin, "b.txt", []byte("b"))
-	for _, conn := range open {
-		if _, err := conn.Write(body[20:]); err != nil {
+	for _, c := range open {
+		if _, err := c.conn.Write(body); err != nil {
 			t.Fatal(err)
 		}
-		res, err := http.ReadResponse(bufio.NewReader(conn), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = res.Body.Close()
-		if res.StatusCode != http.StatusCreated {
-			t.Errorf("an upload that waited for its bytes: %d", res.StatusCode)
+		if status := answer(c); status != http.StatusCreated {
+			t.Errorf("an upload that waited for its bytes: %d", status)
 		}
 	}
 	upload(t, w.sarah, "c.txt", []byte("c"))
