@@ -1,4 +1,4 @@
-import type { Browser, Page } from '@playwright/test'
+import type { Browser, Page, Route } from '@playwright/test'
 import { csrf, demo, expect, signIn, test, type Server } from './fixtures'
 
 test.use({ serverName: 'open-forms', demo: true })
@@ -509,12 +509,20 @@ test('a conversation deleted elsewhere says so', async ({ page, browser, server 
 test('a task that could not be loaded again can be tried again', async ({ page, browser, server }) => {
   await signIn(page, demo('tomas'))
   const task = await propose(page, 'Fold a list')
+  // The test is the live update: there is one, and no other can load the task
+  // and take the button away. The real stream would, also with the proposal
+  // above, which it replays when it opens.
+  const streams: Route[] = []
+  await page.route('**/api/v1/changes*', (route) => void streams.push(route))
   await page.goto(`/spaces/orbit/tasks/${task.key}`)
   await expect(page.getByRole('heading', { level: 1, name: task.title })).toBeVisible()
 
   const url = new RegExp(`/api/v1/tasks/${task.key}$`)
   await failReads(page, url)
   await comment(await another(browser, server, 'mara'), task, 'Fold it how?')
+  await expect.poll(() => streams.length).toBe(1)
+  const change = { seq: 1, type: 'task', id: task.id, action: 'update' }
+  await streams[0]!.fulfill({ contentType: 'text/event-stream', body: `event: change\ndata: ${JSON.stringify(change)}\n\n` })
   await expect(page.getByText('No answer this time. What you see is what was loaded before.')).toBeVisible()
 
   await page.unroute(url)
