@@ -28,5 +28,10 @@ What was approved once is never changed or reopened. If something else is
 needed, propose a new task.
 
 A proposal can go to another space before it is approved. It gets a new key and
-is reviewed again there. The discussion stays behind, because the new space has
-other readers.
+is reviewed again there. Its files go with it: the people of the new space can
+open them, and those of the old one no longer can. The discussion stays behind,
+because the new space has other readers.
+
+The content of a task's files goes 90 days after the task was closed, or as set
+under Settings, Retention. When such a task is reopened, its files are shown as
+removed. They must be taken out before it can be approved.

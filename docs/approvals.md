@@ -19,8 +19,14 @@ The dialog shows exactly what SpaceMan will get, and where. You can change the
 priority and add a note. You can also reword the task: that makes a new revision
 in your name, and approves it.
 
-Your approval counts for the text you looked at. If somebody changed it in the
-meantime, SpaceMate refuses and shows you the new one.
+Your approval counts for the text and the files you looked at. If somebody
+changed them in the meantime, SpaceMate refuses and shows you the new ones.
+
+If the task has files, the dialog lists them, and you can open each one there. It
+names those that SpaceMate could not check for passwords and location data. Look
+at pictures and PDF files too: SpaceMate does not see what they show. A task with
+a file whose content was removed cannot be approved, because nobody can look at
+it. The files stay in SpaceMate for now; SpaceMan does not get them.
 
 Who asked for it stays here; SpaceMan is not told. It gets the text, the type,
 the labels and a link.

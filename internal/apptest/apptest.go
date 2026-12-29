@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -369,6 +371,27 @@ func (c *Client) Send(ctx context.Context, method, path string, r io.Reader, hea
 		c.srv.tb.Fatal(err)
 	}
 	return res
+}
+
+// Upload uploads a file and returns its ID.
+func (c *Client) Upload(name string, content []byte) string {
+	c.srv.tb.Helper()
+	var b bytes.Buffer
+	form := multipart.NewWriter(&b)
+	part, err := form.CreateFormFile("file", name)
+	if err == nil {
+		_, err = part.Write(content)
+	}
+	if err = errors.Join(err, form.Close()); err != nil {
+		c.srv.tb.Fatal(err)
+	}
+	res := c.Send(c.srv.tb.Context(), "POST", "/api/v1/files", &b, http.Header{"Content-Type": {form.FormDataContentType()}})
+	defer func() { _ = res.Body.Close() }()
+	var f struct{ ID string }
+	if err := json.NewDecoder(res.Body).Decode(&f); err != nil || res.StatusCode != http.StatusCreated {
+		c.srv.tb.Fatalf("upload %s: %d, %v", name, res.StatusCode, err)
+	}
+	return f.ID
 }
 
 // Want sends a request, requires the status, decodes the answer into out

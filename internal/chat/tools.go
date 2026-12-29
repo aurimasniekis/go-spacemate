@@ -404,7 +404,7 @@ func (x *session) proposalTools(srv *mcp.Server) {
 		proposal
 	}
 	tool(x, srv, "update_task_proposal", "Reword a proposal of the current person that nobody decided about yet. Give every field: it replaces the old text.", func(ctx context.Context, in change) (any, error) {
-		t, err := x.s.board.Edit(ctx, x.scope, in.Key, in.input(), nil)
+		t, err := x.s.board.Edit(ctx, x.scope, in.Key, in.input(), nil, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -441,7 +441,7 @@ func keys(list []board.Task) string {
 // propose creates a proposal of a request. The same title makes one task,
 // however often the request is tried.
 func (s *Service) propose(ctx context.Context, inv invocation, sc spaces.Scope, in board.Input) (board.Task, bool, error) {
-	return s.board.Create(ctx, sc, in, board.Origin{Source: source(inv.in), URL: inv.in.URL, Message: inv.in.Message.ID, ConversationID: inv.conversation,
+	return s.board.Create(ctx, sc, in, nil, board.Origin{Source: source(inv.in), URL: inv.in.URL, Message: inv.in.Message.ID, ConversationID: inv.conversation,
 		Key: inv.id + ":" + hash(strings.ToLower(strings.Join(strings.Fields(in.Title), " ")))})
 }
 

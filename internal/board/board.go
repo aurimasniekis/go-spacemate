@@ -22,6 +22,7 @@ import (
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
 
+	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
@@ -122,6 +123,7 @@ type Task struct {
 	SourceURL         string `json:"source_url"`
 	Mine              bool   `json:"mine" doc:"The caller requested it"`
 	Comments          int    `json:"comments"`
+	FileCount         int    `json:"file_count"`
 	Delivery          string `json:"delivery" enum:"not_submitted,pending,delivering,delivered,retrying,uncertain,failed"`
 	NeedsAdmin        bool   `json:"needs_admin" doc:"Nobody knows whether SpaceMan got it: a reviewer must decide"`
 	UpstreamState     string `json:"upstream_state" enum:"unknown,received,acknowledged,planned,in_progress,completed,cancelled,failed" doc:"What SpaceMan says about it"`
@@ -166,14 +168,15 @@ var ErrChanged = apperr.New(apperr.CodeConflict, "the task has changed since you
 type Service struct {
 	st     *store.Store
 	spaces *spaces.Service
+	files  *files.Service
 	log    *slog.Logger
 	url    func() string // where the web application is
 	wake   chan struct{}
 }
 
 // New returns the service. url gives the address of the web application.
-func New(st *store.Store, sp *spaces.Service, log *slog.Logger, url func() string) *Service {
-	return &Service{st: st, spaces: sp, log: log, url: url, wake: make(chan struct{}, 1)}
+func New(st *store.Store, sp *spaces.Service, fl *files.Service, log *slog.Logger, url func() string) *Service {
+	return &Service{st: st, spaces: sp, files: fl, log: log, url: url, wake: make(chan struct{}, 1)}
 }
 
 // Link is the address of a task in the web application.
@@ -186,7 +189,7 @@ const columns = `t.seq, t.number, t.id, t.task_key, t.space_id, s.slug, s.name, 
 	coalesce((SELECT coalesce(nullif(u.display_name, ''), u.username) FROM users u WHERE u.id = t.reviewer_id), ''),
 	t.requester_name, coalesce(t.requester_user, ''), coalesce(t.requester_identity, ''), t.source, t.source_url, coalesce(t.conversation_id, ''),
 	(SELECT count(*) FROM task_comments c WHERE c.task_id = t.id AND c.space_id = t.space_id AND c.kind <> 'activity'),
-	coalesce(d.state, 'not_submitted'), coalesce(d.needs_admin, 0), coalesce(d.upstream_state, 'unknown'), t.created_at, t.updated_at, t.version
+	(SELECT count(*) FROM task_files f WHERE f.task_id = t.id), coalesce(d.state, 'not_submitted'), coalesce(d.needs_admin, 0), coalesce(d.upstream_state, 'unknown'), t.created_at, t.updated_at, t.version
 	FROM tasks t JOIN spaces s ON s.id = t.space_id LEFT JOIN deliveries d ON d.task_id = t.id AND d.revision = t.approved_revision`
 
 func scan(row func(...any) error) (Task, error) {
@@ -195,7 +198,7 @@ func scan(row func(...any) error) (Task, error) {
 	var created, updated int64
 	if err := row(&t.seq, &t.number, &t.ID, &t.Key, &t.SpaceID, &t.SpaceSlug, &t.SpaceName, &t.Title, &t.Description, &t.Type, &t.Priority, &t.SuggestedPriority, &labels, &acceptance,
 		&t.State, &t.Revision, &t.ApprovedRevision, &t.DuplicateOf, &t.ReviewerName, &t.RequesterName, &t.requesterUser, &t.requesterIdentity, &t.Source, &t.SourceURL,
-		&t.conversationID, &t.Comments, &t.Delivery, &t.NeedsAdmin, &t.UpstreamState, &created, &updated, &t.Version); err != nil {
+		&t.conversationID, &t.Comments, &t.FileCount, &t.Delivery, &t.NeedsAdmin, &t.UpstreamState, &created, &updated, &t.Version); err != nil {
 		return t, err
 	}
 	t.CreatedAt, t.UpdatedAt = sqlitedb.FromMillis(created), sqlitedb.FromMillis(updated)
@@ -318,8 +321,10 @@ func number(ctx context.Context, tx *sqlitedb.Tx, sp spaces.Space, taskID string
 }
 
 func revise(ctx context.Context, tx *sqlitedb.Tx, taskID, by string) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO task_revisions (task_id, revision, space_id, title, description, type, priority, labels, acceptance, author, created_at)
-		SELECT id, revision, space_id, title, description, type, priority, labels, acceptance, ?, ? FROM tasks WHERE id = ?`, by, tx.NowMillis(), taskID)
+	_, err := tx.ExecContext(ctx, `INSERT INTO task_revisions (task_id, revision, space_id, title, description, type, priority, labels, acceptance, files, author, created_at)
+		SELECT id, revision, space_id, title, description, type, priority, labels, acceptance,
+			(SELECT json_group_array(json_object('id', f.id, 'name', f.name, 'size', f.size, 'sha256', f.sha256) ORDER BY tf.position) FROM task_files tf JOIN files f ON f.id = tf.file_id WHERE tf.task_id = tasks.id),
+			?, ? FROM tasks WHERE id = ?`, by, tx.NowMillis(), taskID)
 	return err
 }
 
@@ -331,9 +336,87 @@ func lists(in Input) (labels, acceptance string, err error) {
 
 func nullable(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
 
-// Create proposes a task. It never approves one, whoever asks. created is
-// false when the origin's key already made a task, which is returned.
-func (s *Service) Create(ctx context.Context, sc spaces.Scope, in Input, o Origin) (t Task, created bool, err error) {
+// attached are the files of a task and what changed about them, for its history
+// and the audit log.
+type attached struct {
+	ids, added, removed []string
+}
+
+// details are what the audit log keeps: no names.
+func (a attached) details(more map[string]any) map[string]any {
+	if len(a.ids) > 0 {
+		more["files"] = a.ids
+	}
+	if len(a.added) > 0 {
+		more["files_added"] = a.added
+	}
+	if len(a.removed) > 0 {
+		more["files_removed"] = a.removed
+	}
+	return more
+}
+
+// said is the change in words, or "".
+func (a attached) said() string {
+	count := func(did string, n int) string {
+		switch n {
+		case 0:
+			return ""
+		case 1:
+			return did + " 1 file"
+		}
+		return did + " " + strconv.Itoa(n) + " files"
+	}
+	add, remove := count("added", len(a.added)), count("removed", len(a.removed))
+	if add != "" && remove != "" {
+		return add + " and " + remove
+	}
+	return add + remove
+}
+
+// attach makes ids the files of a task; nil leaves them as they are. What
+// nothing needs any more is deleted at once: somebody may have removed it
+// because of what it holds.
+func attach(ctx context.Context, tx *sqlitedb.Tx, taskID string, by spaces.Actor, ids []string) (a attached, err error) {
+	had, err := files.OfTask(ctx, tx, taskID)
+	if err != nil {
+		return a, err
+	}
+	a.ids = []string{}
+	for _, f := range had {
+		a.ids = append(a.ids, f.ID)
+	}
+	if ids == nil {
+		return a, nil
+	}
+	who := by.UserID
+	if who == "" {
+		who = by.IdentityID
+	}
+	if err := files.MayAdd(ctx, tx, taskID, who, ids); err != nil {
+		return a, err
+	}
+	if err := files.ToTask(ctx, tx, taskID, who, ids); err != nil {
+		return a, err
+	}
+	for _, id := range ids {
+		if !slices.Contains(a.ids, id) {
+			a.added = append(a.added, id)
+		}
+	}
+	for _, id := range a.ids {
+		if !slices.Contains(ids, id) {
+			a.removed = append(a.removed, id)
+		}
+	}
+	a.ids = ids
+	return a, files.Sweep(ctx, tx)
+}
+
+// Create proposes a task with files, which are uploads of the actor. It never
+// approves one, whoever asks. created is false when the origin's key already
+// made a task, which is returned.
+func (s *Service) Create(ctx context.Context, sc spaces.Scope, in Input, fileIDs []string, o Origin) (t Task, created bool, err error) {
 	if err := in.validate(); err != nil {
 		return t, false, err
 	}
@@ -381,6 +464,10 @@ func (s *Service) Create(ctx context.Context, sc spaces.Scope, in Input, o Origi
 		}); err != nil {
 			return err
 		}
+		with, err := attach(ctx, tx, id, sc.Actor, fileIDs)
+		if err != nil {
+			return err
+		}
 		if err := errors.Join(revise(ctx, tx, id, sc.Actor.Name), index(ctx, tx, id)); err != nil {
 			return err
 		}
@@ -388,7 +475,7 @@ func (s *Service) Create(ctx context.Context, sc spaces.Scope, in Input, o Origi
 			return err
 		}
 		t.Mine, created = true, true
-		return s.record(ctx, tx, "create", t, sc.Actor.Name, "proposed this", map[string]any{"source": o.Source})
+		return s.record(ctx, tx, "create", t, sc.Actor.Name, "proposed this", with.details(map[string]any{"source": o.Source}))
 	})
 	return t, created, err
 }
@@ -427,8 +514,9 @@ func decided(t Task) error {
 }
 
 // Edit replaces what is asked for, as a new revision, while the task waits for
-// a decision. The requester and reviewers may. check may be nil.
-func (s *Service) Edit(ctx context.Context, sc spaces.Scope, ref string, in Input, check func(Task) error) (Task, error) {
+// a decision. The requester and reviewers may. fileIDs are all files it has from
+// now on; nil leaves them as they are. check may be nil.
+func (s *Service) Edit(ctx context.Context, sc spaces.Scope, ref string, in Input, fileIDs []string, check func(Task) error) (Task, error) {
 	if err := in.validate(); err != nil {
 		return Task{}, err
 	}
@@ -441,11 +529,11 @@ func (s *Service) Edit(ctx context.Context, sc spaces.Scope, ref string, in Inpu
 				return err
 			}
 		}
-		return s.edit(ctx, tx, v, sc.Actor, in)
+		return s.edit(ctx, tx, v, sc.Actor, in, fileIDs)
 	})
 }
 
-func (s *Service) edit(ctx context.Context, tx *sqlitedb.Tx, v view, by spaces.Actor, in Input) error {
+func (s *Service) edit(ctx context.Context, tx *sqlitedb.Tx, v view, by spaces.Actor, in Input, fileIDs []string) error {
 	if !Unapproved(v.State) {
 		return decided(v.Task)
 	}
@@ -465,6 +553,10 @@ func (s *Service) edit(ctx context.Context, tx *sqlitedb.Tx, v view, by spaces.A
 		in.Title, in.Description, in.Type, in.Priority, suggested, labels, acceptance, state, tx.NowMillis(), v.ID); err != nil {
 		return err
 	}
+	with, err := attach(ctx, tx, v.ID, by, fileIDs)
+	if err != nil {
+		return err
+	}
 	if err := errors.Join(revise(ctx, tx, v.ID, by.Name), index(ctx, tx, v.ID)); err != nil {
 		return err
 	}
@@ -472,7 +564,11 @@ func (s *Service) edit(ctx context.Context, tx *sqlitedb.Tx, v view, by spaces.A
 	if err != nil {
 		return err
 	}
-	return s.record(ctx, tx, "update", t, by.Name, "changed the description to revision "+strconv.FormatInt(t.Revision, 10), nil)
+	said := "changed the description to revision " + strconv.FormatInt(t.Revision, 10)
+	if about := with.said(); about != "" {
+		said = "changed the proposal to revision " + strconv.FormatInt(t.Revision, 10) + ": " + about
+	}
+	return s.record(ctx, tx, "update", t, by.Name, said, with.details(map[string]any{}))
 }
 
 // Comment adds a comment. An answer of the requester to a question puts the
@@ -547,7 +643,8 @@ type Revision struct {
 	Revision int64  `json:"revision"`
 	Author   string `json:"author"`
 	Input
-	CreatedAt time.Time `json:"created_at"`
+	Files     []files.Named `json:"files" doc:"The files it had, also those that are gone by now"`
+	CreatedAt time.Time     `json:"created_at"`
 }
 
 // Reference is something in SpaceMan that came of a task.
@@ -577,6 +674,7 @@ type DeliveryInfo struct {
 // Detail is a task with everything that happened to it.
 type Detail struct {
 	Task
+	Files     []files.File  `json:"files"`
 	Access    spaces.Access `json:"access"`
 	History   []Entry       `json:"history"`
 	Reviews   []Review      `json:"reviews"`
@@ -592,6 +690,11 @@ func (s *Service) Detail(ctx context.Context, sc spaces.Scope, ref string) (d De
 		return d, err
 	}
 	d.Task, d.Access = v.Task, v.acc
+	// Read after the task, so they are never older than the version that a
+	// decision names.
+	if d.Files, err = files.OfTask(ctx, q, v.ID); err != nil {
+		return d, err
+	}
 	if d.History, err = s.history(ctx, q, v.Task, `''`); err != nil {
 		return d, err
 	}
@@ -604,13 +707,13 @@ func (s *Service) Detail(ctx context.Context, sc spaces.Scope, ref string) (d De
 	}); err != nil {
 		return d, err
 	}
-	rows, err = q.QueryContext(ctx, `SELECT revision, author, title, description, type, priority, labels, acceptance, created_at FROM task_revisions WHERE task_id = ? AND space_id = ? ORDER BY revision DESC`, v.ID, v.SpaceID)
+	rows, err = q.QueryContext(ctx, `SELECT revision, author, title, description, type, priority, labels, acceptance, files, created_at FROM task_revisions WHERE task_id = ? AND space_id = ? ORDER BY revision DESC`, v.ID, v.SpaceID)
 	if d.Revisions, err = store.Collect(rows, err, func(r *sql.Rows) (x Revision, err error) {
 		var at int64
-		var labels, acceptance string
-		err = r.Scan(&x.Revision, &x.Author, &x.Title, &x.Description, &x.Type, &x.Priority, &labels, &acceptance, &at)
+		var labels, acceptance, attached string
+		err = r.Scan(&x.Revision, &x.Author, &x.Title, &x.Description, &x.Type, &x.Priority, &labels, &acceptance, &attached, &at)
 		x.CreatedAt = sqlitedb.FromMillis(at)
-		return x, errors.Join(err, json.Unmarshal([]byte(labels), &x.Labels), json.Unmarshal([]byte(acceptance), &x.Acceptance))
+		return x, errors.Join(err, json.Unmarshal([]byte(labels), &x.Labels), json.Unmarshal([]byte(acceptance), &x.Acceptance), json.Unmarshal([]byte(attached), &x.Files))
 	}); err != nil {
 		return d, err
 	}

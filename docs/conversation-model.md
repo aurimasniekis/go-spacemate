@@ -54,4 +54,4 @@ of its files, not their content. An API token that is narrowed to some spaces
 sees no conversation of another space, or of none.
 
 You can delete your conversations, and their files go with them. Tasks that came
-from them stay.
+from them stay, with the files that are in the task.

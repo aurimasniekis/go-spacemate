@@ -6,6 +6,7 @@ import { useConfirm } from '@aurimasniekis/ts-x-ui/notifications'
 import { useQuery } from '@tanstack/react-query'
 import { MoreHorizontal } from 'lucide-react'
 import { api } from '@/api'
+import { ShownFiles } from '@/files'
 import { DecisionDialog, type Decision } from './decide'
 import { DeliveryBadge, Labels, PriorityLabel, sources, StateBadge, states, TypeLabel, undecided, upstreamLabel } from './meta'
 import { changed, spacesQuery, type Task, type TaskDetail } from './queries'
@@ -119,6 +120,14 @@ export function TaskBody({ task, similar }: { task: TaskDetail; similar?: boolea
               <li key={i}>{a}</li>
             ))}
           </ul>
+        </section>
+      )}
+      {!!task.files?.length && (
+        <section>
+          <Text size="item" className="mb-2">
+            Files
+          </Text>
+          <ShownFiles of={`/tasks/${encodeURIComponent(task.id)}`} files={task.files} marked />
         </section>
       )}
       {similar && task.access.review && undecided.includes(task.state) && <Similar space={task.space_slug} text={task.title} except={task.id} />}

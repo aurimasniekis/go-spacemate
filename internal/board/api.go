@@ -9,10 +9,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/aurimasniekis/go-x/apperr"
 	"github.com/aurimasniekis/go-x/audit"
 	"github.com/aurimasniekis/go-x/auth/rbac"
 	"github.com/aurimasniekis/go-x/humakit"
 
+	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
 	"github.com/aurimasniekis/go-spacemate/internal/identity"
 	"github.com/aurimasniekis/go-spacemate/internal/modules"
@@ -52,6 +54,7 @@ func (s *Service) Module() modules.Module {
 			event("delivered", "SpaceMan has an approved task in its inbox."), event("delivery_failed", "An approved task needs a reviewer: SpaceMan refused it, or nobody knows whether it arrived."),
 			event("progress", "SpaceMan's view of a task changed."), event("completed", "SpaceMan completed a task."),
 		},
+		Routes:  []modules.Route{{Pattern: "GET /tasks/{id}/files/{file}", Rule: httpapi.Can(identity.TasksRead), Handler: http.HandlerFunc(s.download)}},
 		Jobs:    []scheduler.Job{{Name: "follow-tasks", Description: "Asks SpaceMan what became of delivered tasks.", Every: time.Minute, Run: s.Follow}},
 		Workers: []func(context.Context){s.Deliver},
 	}
@@ -68,6 +71,26 @@ func (s *Service) locate(ctx context.Context, ref string) (spaces.Scope, error) 
 		return spaces.Scope{}, err
 	}
 	return s.spaces.Direct(a, t.SpaceID), nil
+}
+
+// download answers with a file of a task to whoever may open the task now: after
+// a move these are the people of the new space.
+func (s *Service) download(w http.ResponseWriter, r *http.Request) {
+	ctx, ref := r.Context(), r.PathValue("id")
+	sc, err := s.locate(ctx, ref)
+	var t Task
+	if err == nil {
+		t, err = s.Get(ctx, sc, ref)
+	}
+	var f files.File
+	if err == nil {
+		f, err = s.files.InTask(ctx, t.ID, r.PathValue("file"))
+	}
+	if err != nil {
+		_ = apperr.WriteProblem(w, r, err)
+		return
+	}
+	s.files.Serve(w, r, sc.Actor.UserID, f, r.URL.Query().Get("preview") == "true")
 }
 
 // reach returns the caller's scopes: one space, or all there are.
@@ -119,7 +142,14 @@ type listInput struct {
 // ProposalInput proposes a task through the API.
 type ProposalInput struct {
 	Input
-	IdempotencyKey string `json:"idempotency_key" required:"false" maxLength:"128" doc:"Send the same key when you try again, and no second task is made"`
+	FileIDs        []string `json:"file_ids,omitempty" maxItems:"100" doc:"Files you uploaded, in this order"`
+	IdempotencyKey string   `json:"idempotency_key" required:"false" maxLength:"128" doc:"Send the same key when you try again, and no second task is made"`
+}
+
+// EditInput rewords a proposal through the API.
+type EditInput struct {
+	Input
+	FileIDs []string `json:"file_ids,omitempty" maxItems:"100" doc:"All files the task has from now on: those it has and files you uploaded, in this order. Leave it out to keep them as they are; an empty list removes all."`
 }
 
 // CommentInput is a comment.
@@ -213,6 +243,10 @@ func (s *Service) overview(ctx context.Context) (o Overview, err error) {
 func (s *Service) operations(ops *httpapi.Operations) {
 	read, propose, review := httpapi.Can(identity.TasksRead), httpapi.Can(identity.TasksPropose), httpapi.Can(identity.TasksReview)
 	tags, reviews := []string{"Tasks"}, []string{"Review"}
+	ops.Document(huma.Operation{OperationID: "get-task-file", Method: http.MethodGet, Path: "/tasks/{id}/files/{file}", Summary: "Download a file of a task", Tags: tags,
+		Description: "Images are shown; everything else is a download.",
+		Parameters:  []*huma.Param{{Name: "preview", In: "query", Description: "Of an image: a copy of at most 2000 pixels", Schema: &huma.Schema{Type: "boolean"}}},
+	}, read, http.StatusOK, nil)
 	httpapi.Add(ops, huma.Operation{OperationID: "list-tasks", Method: http.MethodGet, Path: "/tasks", Summary: "List tasks", Tags: tags}, read,
 		func(ctx context.Context, in *listInput) (*httpapi.Body[humakit.Page[Task]], error) {
 			sc, err := s.reach(ctx, in.Space, in.Review)
@@ -281,17 +315,17 @@ func (s *Service) operations(ops *httpapi.Operations) {
 			if err := s.spaces.Spend(ctx, by); err != nil {
 				return nil, err
 			}
-			t, _, err := s.Create(ctx, sc[0], in.Body.Input, o)
+			t, _, err := s.Create(ctx, sc[0], in.Body.Input, in.Body.FileIDs, o)
 			return httpapi.VersionedOf(t, err)
 		})
-	httpapi.Add(ops, huma.Operation{OperationID: "update-task-proposal", Method: http.MethodPut, Path: "/tasks/{id}", Summary: "Reword a proposal", Description: "Makes a new revision. Only while nobody has decided.", Tags: tags}, propose,
+	httpapi.Add(ops, huma.Operation{OperationID: "update-task-proposal", Method: http.MethodPut, Path: "/tasks/{id}", Summary: "Reword a proposal", Description: "Makes a new revision, also when only the files change. Only while nobody has decided.", Tags: tags}, propose,
 		func(ctx context.Context, in *struct {
 			httpapi.ByID
 			humakit.IfMatchInput
-			Body Input
+			Body EditInput
 		}) (*httpapi.Versioned[Task], error) {
 			return httpapi.VersionedOf(at(ctx, s, in.ID, func(sc spaces.Scope) (Task, error) {
-				return s.Edit(ctx, sc, in.ID, in.Body, httpapi.Matches[Task](in.IfMatchInput))
+				return s.Edit(ctx, sc, in.ID, in.Body.Input, in.Body.FileIDs, httpapi.Matches[Task](in.IfMatchInput))
 			}))
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "add-task-comment", Method: http.MethodPost, Path: "/tasks/{id}/comments", Summary: "Comment on a task", Tags: tags}, propose,
@@ -363,7 +397,7 @@ func (s *Service) operations(ops *httpapi.Operations) {
 			}))
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "move-task", Method: http.MethodPost, Path: "/tasks/{id}/move", Summary: "Give a proposal to another space",
-		Description: "It gets a new key there and is reviewed again. The discussion and its source stay behind.", Tags: reviews, Extensions: spaces.ByHand()}, review,
+		Description: "It gets a new key there and is reviewed again. Its files go with it. The discussion and its source stay behind.", Tags: reviews, Extensions: spaces.ByHand()}, review,
 		func(ctx context.Context, in *struct {
 			httpapi.ByID
 			Body MoveInput

@@ -10,6 +10,7 @@ import (
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
 
+	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 )
 
@@ -41,13 +42,16 @@ type Approval struct {
 	Changes *Input `json:"changes,omitempty" doc:"Replaces what was proposed and approves that"`
 }
 
-// Payload is exactly what SpaceMan gets for an approved task.
+// Payload is exactly what SpaceMan gets for an approved task, and the files,
+// which it does not get.
 type Payload struct {
 	SpaceName     string `json:"space_name"`
 	UpstreamSpace string `json:"upstream_space"`
 	Title         string `json:"title"`
 	Body          string `json:"body"`
 	Urgency       string `json:"urgency"`
+
+	Files []files.File `json:"files" doc:"The files of the task. They stay in SpaceMate: SpaceMan does not get them."`
 }
 
 // payload holds only what the reviewer approved: no requester, no
@@ -81,7 +85,9 @@ func (s *Service) Preview(ctx context.Context, sc spaces.Scope, ref string) (Pay
 	if !v.acc.Review {
 		return Payload{}, errReviewer
 	}
-	return s.payload(v.Task, v.space), nil
+	p := s.payload(v.Task, v.space)
+	p.Files, err = files.OfTask(ctx, s.st.Read(), v.ID)
+	return p, err
 }
 
 //nolint:gochecknoglobals // sentinel
@@ -132,9 +138,21 @@ func (s *Service) Approve(ctx context.Context, sc spaces.Scope, ref string, in A
 		}
 	}
 	return s.review(ctx, sc, ref, in.Seen, unapproved, func(tx *sqlitedb.Tx, v view) error {
+		// What nobody can look at any more cannot be approved.
+		attached, err := files.OfTask(ctx, tx, v.ID)
+		if err != nil {
+			return err
+		}
+		ids := []string{}
+		for _, f := range attached {
+			if f.State != files.Stored {
+				return apperr.New(apperr.CodeConflict, "the content of “%s” was removed, so nobody can look at it; take the file out of the task before you approve", f.Name)
+			}
+			ids = append(ids, f.ID)
+		}
 		if in.Changes != nil {
 			v.Mine = false // a reviewer's wording, even of their own proposal
-			if err := s.edit(ctx, tx, v, sc.Actor, *in.Changes); err != nil {
+			if err := s.edit(ctx, tx, v, sc.Actor, *in.Changes, nil); err != nil {
 				return err
 			}
 		}
@@ -163,7 +181,7 @@ func (s *Service) Approve(ctx context.Context, sc spaces.Scope, ref string, in A
 		}
 		tx.AfterCommit(s.Wake)
 		return s.record(ctx, tx, "approved", t, sc.Actor.Name, "approved revision "+strconv.FormatInt(t.Revision, 10)+" for SpaceMan",
-			map[string]any{"delivery_id": id, "priority": t.Priority, "correlation_id": correlation(t.ID, t.Revision)})
+			map[string]any{"delivery_id": id, "priority": t.Priority, "correlation_id": correlation(t.ID, t.Revision), "files": ids})
 	})
 }
 

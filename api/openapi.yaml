@@ -272,6 +272,15 @@ components:
         etag:
           description: "Entity tag of this version: send it as If-Match when updating"
           type: string
+        file_count:
+          format: int64
+          type: integer
+        files:
+          items:
+            $ref: "#/components/schemas/FilesFile"
+          type:
+            - array
+            - "null"
         history:
           items:
             $ref: "#/components/schemas/BoardEntry"
@@ -383,6 +392,7 @@ components:
           format: int64
           type: integer
       required:
+        - files
         - access
         - history
         - reviews
@@ -403,6 +413,7 @@ components:
         - source_url
         - mine
         - comments
+        - file_count
         - delivery
         - needs_admin
         - upstream_state
@@ -436,6 +447,63 @@ components:
         - of
         - revision
         - version
+      type: object
+    BoardEditInput:
+      additionalProperties: false
+      properties:
+        acceptance_criteria:
+          items:
+            type: string
+          maxItems: 50
+          type:
+            - array
+            - "null"
+        description:
+          description: Markdown
+          maxLength: 50000
+          type: string
+        file_ids:
+          description: "All files the task has from now on: those it has and files you uploaded, in this order. Leave it out to keep them as they are; an empty list removes all."
+          items:
+            type: string
+          maxItems: 100
+          type:
+            - array
+            - "null"
+        labels:
+          description: Lower-case letters, digits and dashes
+          items:
+            type: string
+          maxItems: 20
+          type:
+            - array
+            - "null"
+        priority:
+          description: What the requester suggests; the reviewer decides
+          enum:
+            - low
+            - normal
+            - high
+            - urgent
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          type: string
+        type:
+          enum:
+            - feature
+            - bug
+            - improvement
+            - investigation
+            - documentation
+            - maintenance
+            - other
+          type: string
+      required:
+        - title
+        - type
+        - priority
       type: object
     BoardEntry:
       additionalProperties: false
@@ -587,6 +655,13 @@ components:
       properties:
         body:
           type: string
+        files:
+          description: "The files of the task. They stay in SpaceMate: SpaceMan does not get them."
+          items:
+            $ref: "#/components/schemas/FilesFile"
+          type:
+            - array
+            - "null"
         space_name:
           type: string
         title:
@@ -601,6 +676,7 @@ components:
         - title
         - body
         - urgency
+        - files
       type: object
     BoardProposalInput:
       additionalProperties: false
@@ -616,6 +692,14 @@ components:
           description: Markdown
           maxLength: 50000
           type: string
+        file_ids:
+          description: Files you uploaded, in this order
+          items:
+            type: string
+          maxItems: 100
+          type:
+            - array
+            - "null"
         idempotency_key:
           description: Send the same key when you try again, and no second task is made
           maxLength: 128
@@ -739,6 +823,13 @@ components:
           description: Markdown
           maxLength: 50000
           type: string
+        files:
+          description: The files it had, also those that are gone by now
+          items:
+            $ref: "#/components/schemas/FilesNamed"
+          type:
+            - array
+            - "null"
         labels:
           description: Lower-case letters, digits and dashes
           items:
@@ -775,6 +866,7 @@ components:
       required:
         - revision
         - author
+        - files
         - created_at
         - title
         - type
@@ -871,6 +963,9 @@ components:
         etag:
           description: "Entity tag of this version: send it as If-Match when updating"
           type: string
+        file_count:
+          format: int64
+          type: integer
         id:
           type: string
         key:
@@ -978,6 +1073,7 @@ components:
         - source_url
         - mine
         - comments
+        - file_count
         - delivery
         - needs_admin
         - upstream_state
@@ -1450,9 +1546,32 @@ components:
           description: The most files of one message
           format: int64
           type: integer
+        task_files:
+          description: The most files of one task
+          format: int64
+          type: integer
       required:
         - file_bytes
         - message_files
+        - task_files
+      type: object
+    FilesNamed:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        sha256:
+          type: string
+        size:
+          format: int64
+          type: integer
+      required:
+        - id
+        - name
+        - size
+        - sha256
       type: object
     HealthCheckResult:
       additionalProperties: false
@@ -5418,9 +5537,9 @@ paths:
   /files:
     post:
       description: |-
-        The file belongs to you and is removed after 24 hours unless a message uses it. Send its ID in file_ids.
+        The file belongs to you and is removed after 24 hours unless a message or a task uses it. Send its ID in file_ids.
 
-        Requires `assistant:use`.
+        Requires `assistant:use` or `tasks:propose`.
       operationId: upload-file
       requestBody:
         content:
@@ -5457,7 +5576,7 @@ paths:
       x-mcp-class: excluded
   /files/limits:
     get:
-      description: Requires `assistant:use`.
+      description: Requires `assistant:use` or `tasks:propose`.
       operationId: get-file-limits
       responses:
         "200":
@@ -7464,7 +7583,7 @@ paths:
       x-mcp-permission: tasks:read
     put:
       description: |-
-        Makes a new revision. Only while nobody has decided.
+        Makes a new revision, also when only the files change. Only while nobody has decided.
 
         Requires `tasks:propose`.
       operationId: update-task-proposal
@@ -7484,7 +7603,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/BoardInput"
+              $ref: "#/components/schemas/BoardEditInput"
         required: true
       responses:
         "200":
@@ -7779,10 +7898,55 @@ paths:
         - Review
       x-mcp-class: excluded
       x-mcp-permission: tasks:review
+  /tasks/{id}/files/{file}:
+    get:
+      description: |-
+        Images are shown; everything else is a download.
+
+        Requires `tasks:read`.
+      operationId: get-task-file
+      parameters:
+        - description: "Of an image: a copy of at most 2000 pixels"
+          in: query
+          name: preview
+          schema:
+            type: boolean
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: file
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/octet-stream:
+              schema:
+                contentMediaType: application/octet-stream
+                format: binary
+                type: string
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Download a file of a task
+      tags:
+        - Tasks
+      x-mcp-class: excluded
   /tasks/{id}/move:
     post:
       description: |-
-        It gets a new key there and is reviewed again. The discussion and its source stay behind.
+        It gets a new key there and is reviewed again. Its files go with it. The discussion and its source stay behind.
 
         Requires `tasks:review`.
       operationId: move-task

@@ -36,8 +36,9 @@ SPACEMATE_FEATURES_PULSE=true
 ## Files
 
 SpaceMate keeps files of every type in its database. In the web chat, the button
-beside the message box adds them; dropping and pasting work too. A message needs
-some text, and the assistant cannot open files yet. These limits are under
+beside the message box adds them; dropping and pasting work too, and also in the
+form of a [task](task-boards.md#files). A message needs some text, and the
+assistant cannot open files yet. These limits are under
 Settings, Files. A lower limit is for new files; what is stored stays.
 
 | Limit | At first |
@@ -105,4 +106,4 @@ notifications after 90 days and the audit log after a year. The files of a task
 go 90 days after it was closed; their names stay. A file that a conversation
 still shows stays as long as the conversation, and for good when conversations
 are kept for good. A file that was added but never
-sent goes after a day.
+used goes after a day.

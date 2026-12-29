@@ -173,8 +173,8 @@ func masterKey(cfg config.Config, log *slog.Logger) (keyring.KeyWrapper, error) 
 func (a *App) wire(ctx context.Context, o Options) error {
 	// The roles are only read when somebody asks, after every module is known.
 	a.Spaces = spaces.New(a.Store, func() rbac.Policy { return identity.Policy(a.permissions()) }, a.log)
-	a.Board = board.New(a.Store, a.Spaces, a.log, a.URL)
 	a.Files = files.New(a.Store, a.cfg.Data.Dir)
+	a.Board = board.New(a.Store, a.Spaces, a.Files, a.log, a.URL)
 	if o.Runtime == nil {
 		o.Runtime = claude.Runtime{}
 	}
@@ -358,7 +358,14 @@ func (a *App) routes(info buildinfo.Info) error {
 			see := visible[c.Type]
 			if see != nil && c.Action == changefeed.Deleted {
 				// There is nothing left to ask see about.
-				see = func(context.Context, string) bool { return c.Scope == p.UserID }
+				see = func(ctx context.Context, _ string) bool {
+					owner, space := store.OwnerAndSpace(c.Scope)
+					if owner != p.UserID || p.TokenID == "" {
+						return owner == p.UserID
+					}
+					reaches, err := a.Spaces.Reaches(ctx, p.TokenID, space)
+					return reaches && err == nil
+				}
 			}
 			return known && ok && p.Can(perm) && (see == nil || see(ctx, c.ID))
 		}),

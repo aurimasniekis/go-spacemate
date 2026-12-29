@@ -125,8 +125,107 @@ test('a picture that does not load is tried again, then offered as a download', 
   await goodPage(page)
   gone = false
   await log.getByRole('button', { name: 'Try again' }).click()
+  // Not lost with the button, where the next keys would be shortcuts.
+  await expect(log.getByRole('button', { name: 'Show screen.png' })).toBeFocused()
   await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true)
   await expect(img).toHaveAttribute('loading', 'lazy')
+})
+
+test('a tiny picture keeps its place when it does not load', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  const dot = await page.screenshot({ clip: { x: 0, y: 0, width: 1, height: 1 }, scale: 'css' })
+  await page.goto('/conversations?draft=true')
+  await page.getByRole('textbox', { name: 'Message' }).fill('A dot')
+  await page.locator('input[type=file][multiple]').setInputFiles([{ name: 'dot.png', mimeType: 'image/png', buffer: dot }])
+  let gone = true
+  await page.route(/preview=true/, (route) => (gone ? route.fulfill({ status: 404 }) : route.continue()))
+  await page.clock.install()
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page).toHaveURL(/conversations\/cnv_/)
+  const place = page.getByRole('list', { name: 'Pictures' }).getByRole('listitem')
+  const size = async () => ((b) => [b.width, b.height])((await place.boundingBox())!)
+  const img = place.getByRole('img', { name: 'dot.png' })
+  await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete)).toBe(true)
+  const waiting = await size()
+  await expect.poll(() => page.clock.fastForward(10_000).then(() => place.getByText('dot.png could not be loaded.').isVisible())).toBe(true)
+  expect(await size()).toEqual(waiting)
+  gone = false
+  await place.getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true)
+  expect(await size()).toEqual(waiting)
+})
+
+test('the newest message and the box are both seen, however long the conversation', async ({ page }, info) => {
+  await signIn(page, demo('tomas'))
+  await page.goto('/conversations?draft=true')
+  const message = page.getByRole('textbox', { name: 'Message' })
+  const log = page.getByRole('log', { name: 'Discussion' })
+  // What the demo says to what it has no answer for.
+  const answers = log.getByText('answers with the Claude Code of this computer')
+  await message.fill(Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n\n'))
+  await message.press('Enter')
+  await expect(page).toHaveURL(/conversations\/cnv_/)
+  await expect(answers).toHaveCount(1)
+  await seen(answers.last())
+  await seen(message)
+  // Opened again.
+  await page.reload()
+  await expect(answers).toHaveCount(1)
+  await seen(answers.last())
+  await seen(message)
+  // And after sending in it.
+  await message.fill('One more')
+  await message.press('Enter')
+  await expect(answers).toHaveCount(2)
+  await seen(answers.last())
+  await seen(message)
+  await picture(page, `files-long-thread-${info.project.name}`)
+})
+
+test('the box is seen in a very small window with a file that failed', async ({ page }, info) => {
+  await signIn(page, demo('tomas'))
+  await page.route('**/api/v1/files', (route) => route.fulfill(broken))
+  await page.goto('/conversations?draft=true')
+  const message = page.getByRole('textbox', { name: 'Message' })
+  await message.fill('A question')
+  await message.press('Enter')
+  await expect(page).toHaveURL(/conversations\/cnv_/)
+  const long = 'quarterly-' + 'numbers-of-every-office-'.repeat(6) + 'final.csv'
+  await page.locator('input[type=file][multiple]').setInputFiles([text(long, 'x')])
+  await expect(page.locator('form').getByRole('status').filter({ hasText: 'was not uploaded' })).toBeVisible()
+  // The window gets low afterwards, as when a keyboard opens, and then the text
+  // gets longer.
+  await page.setViewportSize({ width: 320, height: 300 })
+  await message.fill('Here are the numbers')
+  await picture(page, `files-small-window-${info.project.name}`)
+  await seen(message)
+  // Off, so nothing can be asked what is in front of it: the box beside it was.
+  await expect(page.getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 })
+  await goodPage(page)
+  // Lower still, as at 400% zoom: what does not fit is scrolled to.
+  await page.setViewportSize({ width: 320, height: 280 })
+  await message.fill('Here are the numbers\nof every office\nfor the last quarter\nand the one before')
+  const send = page.getByRole('button', { name: 'Send' })
+  await send.scrollIntoViewIfNeeded()
+  await expect(send).toBeInViewport({ ratio: 1 })
+  // It is off, so what is in front of its place is asked: nothing but its form.
+  expect(await send.evaluate((e) => ((r) => !!document.elementFromPoint(r.x + r.width / 2, r.bottom - 2)?.closest('form'))(e.getBoundingClientRect()))).toBe(true)
+  await goodPage(page)
+})
+
+test('a closed conversation can be opened in a very small window', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  const list = (await (await page.request.get('/api/v1/conversations')).json()) as { items: { id: string; private: boolean }[] }
+  const { id } = list.items.find((c) => c.private)!
+  await page.context().clearCookies()
+  await signIn(page, demo('admin'))
+  await page.setViewportSize({ width: 320, height: 280 })
+  await page.goto(`/conversations/${id}`)
+  await page.getByLabel('Reason').fill('The answer was wrong')
+  const open = page.getByRole('button', { name: 'Open', exact: true })
+  await open.scrollIntoViewIfNeeded()
+  await seen(open)
+  await goodPage(page)
 })
 
 test('files are added, sent and shown in the conversation', async ({ page }, info) => {

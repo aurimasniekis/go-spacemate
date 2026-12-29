@@ -9,7 +9,7 @@ import { asBoolean, asOneOf, asText, searchParams } from '@aurimasniekis/ts-x-ui
 import { DataTable, type Column } from '@aurimasniekis/ts-x-ui/tables'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { ClipboardList, Columns3, Eye, List, MessageSquare, Plus } from 'lucide-react'
+import { ClipboardList, Columns3, Eye, List, MessageSquare, Paperclip, Plus } from 'lucide-react'
 import { api } from '@/api'
 import { DecisionDialog, type Decision } from '@/tasks/decide'
 import { columns, DeliveryBadge, Labels, options, priorities, PriorityLabel, SpaceMark, StateBadge, states, TypeLabel, types, undecided } from '@/tasks/meta'
@@ -260,6 +260,11 @@ function TaskCard({ task: t, onOpen }: { task: Task; onOpen: () => void }) {
             <MessageSquare className="size-3.5" aria-hidden="true" /> {t.comments} <span className="sr-only">comments</span>
           </span>
         )}
+        {t.file_count > 0 && (
+          <span className="inline-flex items-center gap-1 text-muted">
+            <Paperclip className="size-3.5" aria-hidden="true" /> {t.file_count} <span className="sr-only">files</span>
+          </span>
+        )}
         <span className="ml-auto inline-flex items-center gap-2">
           {t.approved_revision > 0 && t.delivery !== 'delivered' && <DeliveryBadge task={t} />}
           <Avatar name={t.requester_name} size="sm" />
@@ -290,7 +295,9 @@ function SpaceList({ filter, onOpen }: { filter: Filters; onOpen: (t: Task) => v
       rows={q.data?.items ?? undefined}
       rowId={(t) => t.id}
       rowLabel={(t) => `${t.key} ${t.title}`}
-      busy={q.isFetching}
+      // Dimmed only while these are the rows of another question. A reload
+      // behind the scenes, as after a live update, leaves them readable.
+      busy={q.isPlaceholderData}
       error={q.error}
       onRetry={() => void q.refetch()}
       onRowClick={onOpen}
