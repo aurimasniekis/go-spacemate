@@ -25,6 +25,7 @@ import (
 
 	"github.com/aurimasniekis/go-spacemate/internal/chat"
 	"github.com/aurimasniekis/go-spacemate/internal/files"
+	"github.com/aurimasniekis/go-spacemate/internal/secret"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
@@ -187,6 +188,7 @@ func (b *Bot) event(ctx context.Context, c *connected, sock *socketmode.Client, 
 		st.State = chat.Failing
 		if d, ok := e.Data.(*slack.ConnectionErrorEvent); ok {
 			st.Error = d.Error()
+			b.log.Warn("the connection to Slack failed", "error", secret.Cause(d.ErrorObj))
 		}
 		b.Set(ctx, st)
 		return

@@ -129,3 +129,8 @@ First version.
 - Deleting a conversation goes back to the list
 - A role change does not add a person who is not a member: the space settings
   refresh the list and say so. In the API, send `If-Match: *` for the same
+- The image with Claude Code has the certificate authorities, so it can reach
+  HTTPS addresses: SpaceMan, Pulse, sign-in, the chat platforms and webhooks
+- A check of SpaceMan that fails says why, such as "the certificate is not
+  trusted", and the server log names the cause; the log also says why a
+  connection to Pulse, Slack or Discord failed

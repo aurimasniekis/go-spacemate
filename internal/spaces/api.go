@@ -71,6 +71,7 @@ func (s *Service) Discover(ctx context.Context) ([]Discovered, error) {
 	}
 	up, err := c.Spaces(ctx)
 	if err != nil {
+		s.LogFailed(ctx, "list the spaces", err)
 		return nil, Upstream(err)
 	}
 	here, err := s.All(ctx)
@@ -105,6 +106,7 @@ func (s *Service) Status(ctx context.Context) (ConnectionStatus, error) {
 		out.ReadError = say(err)
 	} else {
 		_, err := c.Spaces(ctx)
+		s.LogFailed(ctx, "the check of the token for reading", err)
 		out.ReadError = say(err)
 	}
 	c, err := s.SpaceMan(ctx, ForInbox)
@@ -119,6 +121,7 @@ func (s *Service) Status(ctx context.Context) (ConnectionStatus, error) {
 	for _, sp := range here {
 		if sp.Enabled {
 			_, err := c.FindInboxItem(ctx, sp.UpstreamID, "spacemate:status", time.Now())
+			s.LogFailed(ctx, "the check of the token for the inbox", err)
 			out.InboxError = say(err)
 			return out, nil
 		}
