@@ -1,0 +1,196 @@
+import * as React from 'react'
+import { Button, Dialog, Text, formatBytes } from '@aurimasniekis/ts-x-ui'
+import { ApiError } from '@aurimasniekis/ts-x-ui/api'
+import { FileDropzone, FileInput, useFileUpload } from '@aurimasniekis/ts-x-ui/inputs'
+import { useQuery } from '@tanstack/react-query'
+import { Download, File as FileIcon, ImageOff, RotateCw } from 'lucide-react'
+import { api, client, type Schemas } from '@/api'
+
+type StoredFile = Schemas['FilesFile']
+
+/** The files that go with the next message. They are uploaded as they are added. */
+export function useAttachments() {
+  const limits = useQuery({ queryKey: ['file-limits'], queryFn: ({ signal }) => api.get('/files/limits', { signal }) }).data
+  const uploads = useFileUpload<StoredFile>({ path: '/files', field: 'file', multiple: true, concurrency: 2, maxSize: limits?.file_bytes })
+  const { items } = uploads
+  const most = limits?.message_files
+  const failed = items.filter((i) => i.status === 'failed')
+  const coming = items.filter((i) => i.status === 'waiting' || i.status === 'uploading')
+  const [bad] = failed
+  const problem =
+    most && items.length > most
+      ? `A message may have at most ${most} files. Remove some.`
+      : bad && (failed.length === 1 ? `“${short(bad.file.name)}” was not uploaded. Try it again or remove it.` : `“${short(bad.file.name)}” and ${failed.length - 1} more were not uploaded. Try them again or remove them.`)
+  const [next] = coming
+  return {
+    ...uploads,
+    problem,
+    /** Why the message cannot be sent yet, as far as the files are the reason. */
+    reason: problem ?? (next && `Wait for ${coming.length === 1 ? `“${short(next.file.name)}”` : `${coming.length} files`} to upload.`),
+    /** An error of a send, with the file it is about by its name. */
+    explain: (error: unknown): never => {
+      throw named(error, items)
+    },
+    /** Every file has arrived, so the message can be sent. */
+    ready: !problem && items.every((i) => i.status === 'done'),
+    ids: items.flatMap((i) => (i.result ? [i.result.id] : [])),
+    /** Takes out the files that were sent. What was added meanwhile stays. */
+    sent: (ids: string[]) => items.filter((i) => i.result && ids.includes(i.result.id)).forEach((i) => uploads.remove(i.id)),
+  }
+}
+
+export type Attachments = ReturnType<typeof useAttachments>
+
+/** A file name that leaves room for the rest of a sentence, with its ending. */
+function short(name: string) {
+  const c = Array.from(name)
+  return c.length <= 44 ? name : `${c.slice(0, 28).join('')}…${c.slice(-12).join('')}`
+}
+
+function named(error: unknown, items: { file: File; result?: StoredFile }[]) {
+  if (!(error instanceof ApiError)) return error
+  for (const field of error.fields) {
+    const at = /^body\.file_ids\[(\d+)\]$/.exec(field.field)
+    // As `ids` above counts them.
+    const item = at && items.filter((i) => i.result)[Number(at[1])]
+    if (!item) continue
+    const name = short(item.file.name)
+    const text =
+      field.message === 'sent_already'
+        ? `“${name}” was sent already, so your message may have arrived. Look at the conversation before you send again.`
+        : `“${name}” is not there any more. Remove it and add it again.`
+    return new ApiError(error.status, error.code, text, { requestId: error.requestId })
+  }
+  return error
+}
+
+/** The button that chooses files. On a phone it offers the camera and the pictures. */
+export function AttachButton({ files, disabled }: { files: Attachments; disabled?: boolean }) {
+  return (
+    <FileInput multiple disabled={disabled} onFiles={files.add} aria-label="Add files" className="shrink-0 gap-0 px-2">
+      <span className="sr-only">Add files</span>
+    </FileInput>
+  )
+}
+
+/** How the chosen files are doing, each with a way to take it out or to try again. */
+export function AttachList({ files }: { files: Attachments }) {
+  const box = React.useRef<HTMLDivElement>(null)
+  const failed = files.items.filter((i) => i.status === 'failed').map((i) => i.id).join()
+  // The first that failed comes into view. Again when the others have arrived:
+  // their rows get lower then.
+  React.useEffect(() => {
+    if (failed) box.current?.querySelector('li:has([role=alert])')?.scrollIntoView({ block: 'nearest' })
+  }, [failed, files.busy])
+  if (!files.items.length) return null
+  return (
+    <div ref={box} className="mx-auto mb-2 grid max-h-36 max-w-3xl grid-cols-1 overflow-y-auto">
+      {/* The list of the library's drop zone, without the zone: the box below takes dropped files itself. */}
+      <FileDropzone uploads={files} onFiles={files.add} className="[&>[role=group]]:hidden" />
+    </div>
+  )
+}
+
+const address = (conversation: string, file: string) => client.url(`/conversations/${encodeURIComponent(conversation)}/files/${encodeURIComponent(file)}`)
+
+/** The most room a small picture takes, in pixels. */
+const thumbnail = { width: 240, height: 180 }
+
+/** How long after a failed try a picture is asked for again. */
+const retries = [2_000, 8_000]
+
+/** A small picture, loaded when it comes near what is visible. It keeps its place whatever happens. */
+function Picture({ src, file, href, width, height, onOpen }: { src: string; file: StoredFile; href: string; width: number; height: number; onOpen: () => void }) {
+  const [{ load, failures, broken }, set] = React.useState({ load: 0, failures: 0, broken: false })
+  const wait = retries[failures]
+  React.useEffect(() => {
+    if (!broken || !wait) return
+    const timer = window.setTimeout(() => set((s) => ({ load: s.load + 1, failures: s.failures + 1, broken: false })), wait)
+    return () => window.clearTimeout(timer)
+  }, [broken, wait])
+  if (broken && !wait)
+    return (
+      <div className="grid max-w-full content-center justify-items-start gap-1 rounded-md border border-subtle p-2" style={{ minWidth: width, minHeight: height }}>
+        <Text size="meta" tone="secondary" className="flex items-center gap-1 break-words">
+          <ImageOff className="size-4 shrink-0" aria-hidden="true" /> {short(file.name)} could not be loaded.
+        </Text>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => set({ load: load + 1, failures: 0, broken: false })}>
+            <RotateCw aria-hidden="true" /> Try again
+          </Button>
+          <Button asChild size="sm">
+            <a href={href} download={file.name}>
+              <Download aria-hidden="true" /> Download
+            </a>
+          </Button>
+        </div>
+      </div>
+    )
+  return (
+    <button type="button" aria-label={`Show ${file.name}`} onClick={onOpen} className="block max-w-full cursor-zoom-in overflow-hidden rounded-md border border-subtle">
+      {/* Another address each time: a browser may remember that one failed. */}
+      <img src={load ? `${src}&try=${load}` : src} alt={file.name} loading="lazy" width={width} height={height} className="h-auto max-w-full" onError={() => set((s) => ({ ...s, broken: true }))} />
+    </button>
+  )
+}
+
+/** The files of one message: pictures small, everything else by name. Without links only the names are shown. */
+export function MessageFiles({ conversation, files, links }: { conversation: string; files: StoredFile[]; links: boolean }) {
+  const [open, setOpen] = React.useState<StoredFile>()
+  const pictures = files.filter((f) => links && f.kind === 'image' && f.state === 'stored')
+  const rest = files.filter((f) => !pictures.includes(f))
+  if (!files.length) return null
+  return (
+    <div className="mt-2 grid gap-2">
+      {!!pictures.length && (
+        <ul aria-label="Pictures" className="flex flex-wrap gap-2">
+          {pictures.map((f) => {
+            const scale = Math.min(1, thumbnail.width / f.width, thumbnail.height / f.height)
+            return (
+              <li key={f.id} className="max-w-full">
+                <Picture src={`${address(conversation, f.id)}?preview=true`} file={f} href={address(conversation, f.id)} width={Math.max(1, Math.round(f.width * scale))} height={Math.max(1, Math.round(f.height * scale))} onOpen={() => setOpen(f)} />
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {!!rest.length && (
+        <ul aria-label="Files" className="grid gap-1">
+          {rest.map((f) => (
+            <li key={f.id} className="flex min-w-0 items-center gap-2">
+              <FileIcon className="size-4 shrink-0 text-muted" aria-hidden="true" />
+              {links && f.state === 'stored' ? (
+                <a href={address(conversation, f.id)} download={f.name} className="min-w-0 py-1 break-all text-accent-fg underline">
+                  {f.name}
+                </a>
+              ) : (
+                <span className="min-w-0 break-all">{f.name}</span>
+              )}
+              <Text as="span" size="meta" tone="secondary" className="shrink-0">
+                {f.state === 'removed' ? 'removed' : formatBytes(f.size)}
+              </Text>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(undefined)}>
+        {open && (
+          <Dialog.Content
+            size="xl"
+            title={<span className="break-all">{open.name}</span>}
+            description={`${open.width} × ${open.height} pixels, ${formatBytes(open.size)}`}
+            footer={
+              <Button asChild>
+                <a href={address(conversation, open.id)} download={open.name}>
+                  <Download aria-hidden="true" /> Download
+                </a>
+              </Button>
+            }
+          >
+            <img src={`${address(conversation, open.id)}?preview=true`} alt={open.name} className="mx-auto max-h-[60vh] max-w-full object-contain" />
+          </Dialog.Content>
+        )}
+      </Dialog>
+    </div>
+  )
+}

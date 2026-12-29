@@ -195,7 +195,7 @@ func TestLargeImageIsCleaned(t *testing.T) {
 
 // A text does not wait for an image, nor an image for a text.
 func TestSlots(t *testing.T) {
-	s := New(storetest.Open(t))
+	s := New(storetest.Open(t), t.TempDir())
 	for _, c := range []struct {
 		taken          chan struct{}
 		waits, through []byte

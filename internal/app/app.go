@@ -64,6 +64,7 @@ import (
 
 const (
 	maxBody         = 4 << 20
+	uploadIdle      = 30 * time.Second
 	minFreeBytes    = 512 << 20
 	changesKept     = 50_000
 	sessionLifetime = 30 * 24 * time.Hour
@@ -173,11 +174,11 @@ func (a *App) wire(ctx context.Context, o Options) error {
 	// The roles are only read when somebody asks, after every module is known.
 	a.Spaces = spaces.New(a.Store, func() rbac.Policy { return identity.Policy(a.permissions()) }, a.log)
 	a.Board = board.New(a.Store, a.Spaces, a.log, a.URL)
-	a.Files = files.New(a.Store)
+	a.Files = files.New(a.Store, a.cfg.Data.Dir)
 	if o.Runtime == nil {
 		o.Runtime = claude.Runtime{}
 	}
-	a.Chat = chat.New(a.Store, a.Spaces, a.Board, o.Runtime, a.log, a.URL)
+	a.Chat = chat.New(a.Store, a.Spaces, a.Board, a.Files, o.Runtime, a.log, a.URL)
 	a.Slack = slackbot.New(a.Store, a.Chat, a.log, o.SlackURL)
 	a.Telegram = telegrambot.New(a.Store, a.Chat, a.Spaces, a.log, o.TelegramURL)
 	a.modules, a.features = []modules.Module{a.core(), a.Spaces.Module(), a.Board.Module(), a.Files.Module(), a.Chat.Module(), a.platforms()}, map[string]bool{}
@@ -378,7 +379,11 @@ func (a *App) routes(info buildinfo.Info) error {
 		mux.HandleFunc(p, notFound)
 	}
 	if a.features["mcp"] {
-		h, err := a.mcp.Build(a.API.OpenAPI(), authed, info.Version)
+		// No tool sends a file, and the builder of tools takes JSON bodies only.
+		doc := *a.API.OpenAPI()
+		doc.Paths = maps.Clone(doc.Paths)
+		delete(doc.Paths, "/files")
+		h, err := a.mcp.Build(&doc, authed, info.Version)
 		if err != nil {
 			return err
 		}
@@ -429,7 +434,7 @@ func (a *App) routes(info buildinfo.Info) error {
 		httpmw.SecurityHeaders(httpmw.SecurityConfig{CSP: func(*http.Request, string) string { return "" }}), // the interface sends its own
 		httpmw.NoStore("/api"),
 		httpmw.WriteProgress(),
-		httpmw.LimitBody(maxBody, nil),
+		limitBodies,
 		auditMeta,
 	)...)(mux)
 	return nil
@@ -473,6 +478,20 @@ func (a *App) terralinkHandler() (http.Handler, error) {
 		}
 		bearer.ServeHTTP(w, r)
 	}), nil
+}
+
+// limitBodies caps what a request sends. The upload of a file has a limit of its
+// own, which follows the settings and is set once it is known who asks. It is
+// ended when nothing comes for a while, and may otherwise take long.
+func limitBodies(next http.Handler) http.Handler {
+	limited, upload := httpmw.LimitBody(maxBody, nil)(next), httpmw.ReadProgress(httpmw.WithReadIdle(uploadIdle))(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == httpapi.Prefix+"/files" {
+			upload.ServeHTTP(w, r)
+			return
+		}
+		limited.ServeHTTP(w, r)
+	})
 }
 
 // authenticate uses the API token when one is sent and the session otherwise,

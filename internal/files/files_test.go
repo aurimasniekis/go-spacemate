@@ -36,7 +36,7 @@ type world struct {
 
 func setup(t *testing.T) world {
 	st := storetest.Open(t)
-	return world{t, st, files.New(st)}
+	return world{t, st, files.New(st, t.TempDir())}
 }
 
 func (w world) exec(query string, args ...any) {
@@ -468,7 +468,7 @@ func TestBackupHoldsFiles(t *testing.T) {
 	}
 	content := make([]byte, 3<<20)
 	_, _ = rand.Read(content)
-	f, err := files.New(open(path)).Save(t.Context(), "sarah", "x.bin", -1, bytes.NewReader(content))
+	f, err := files.New(open(path), t.TempDir()).Save(t.Context(), "sarah", "x.bin", -1, bytes.NewReader(content))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,8 +476,28 @@ func TestBackupHoldsFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := files.New(open(backup)).Content(t.Context(), f.ID)
+	got, err := world{t, nil, files.New(open(backup), t.TempDir())}.Content(t.Context(), f.ID)
 	if err != nil || !bytes.Equal(got, content) {
 		t.Errorf("the backup has %d bytes, want %d, %v", len(got), len(content), err)
 	}
+}
+
+// read returns what Open gives.
+func (w world) read(ctx context.Context, id string, preview bool) ([]byte, string, error) {
+	f, mediaType, err := w.Open(ctx, id, preview)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(f)
+	return b, mediaType, err
+}
+
+func (w world) Content(ctx context.Context, id string) ([]byte, error) {
+	b, _, err := w.read(ctx, id, false)
+	return b, err
+}
+
+func (w world) Preview(ctx context.Context, id string) ([]byte, string, error) {
+	return w.read(ctx, id, true)
 }

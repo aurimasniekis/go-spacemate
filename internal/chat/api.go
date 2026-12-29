@@ -49,7 +49,8 @@ type Conversation struct {
 // Shown is a message with its part in the conversation.
 type Shown struct {
 	Message
-	Role string `json:"role" enum:"trigger,context,answer,notice" doc:"trigger: addressed to SpaceMate; context: only read along"`
+	Role  string       `json:"role" enum:"trigger,context,answer,notice" doc:"trigger: addressed to SpaceMate; context: only read along"`
+	Files []files.File `json:"files"`
 }
 
 // Request is what became of a message to SpaceMate.
@@ -96,6 +97,11 @@ func scanConversation(row func(...any) error) (c Conversation, err error) {
 func (s *Service) see(ctx context.Context, a spaces.Actor, c *Conversation) (bool, error) {
 	if a.UserID == "" {
 		return false, nil
+	}
+	if a.TokenID != "" {
+		if ok, err := s.spaces.Reaches(ctx, a.TokenID, c.SpaceID); !ok || err != nil {
+			return false, err
+		}
 	}
 	if c.Private {
 		c.Mine = c.Platform == Web && c.user == a.UserID
@@ -183,6 +189,15 @@ func (s *Service) thread(ctx context.Context, c Conversation, admin bool) (t Thr
 	}); err != nil {
 		return t, err
 	}
+	attached, err := files.OfConversation(ctx, q, c.ID)
+	if err != nil {
+		return t, err
+	}
+	for i, m := range t.Messages {
+		if t.Messages[i].Files = attached[m.ID]; t.Messages[i].Files == nil {
+			t.Messages[i].Files = []files.File{}
+		}
+	}
 	rows, err = q.QueryContext(ctx, `SELECT id, coalesce(json_extract(request, '$.message.id'), ''), state, error, history_note, coalesce((SELECT group_concat(DISTINCT tool) FROM assistant_tool_calls WHERE invocation_id = i.id), ''),
 		duration_ms, cost_usd, model, created_at FROM (SELECT * FROM invocations WHERE conversation_id = ? ORDER BY seq DESC LIMIT 200) i ORDER BY seq`, c.ID)
 	if t.Requests, err = store.Collect(rows, err, func(r *sql.Rows) (x Request, err error) {
@@ -207,9 +222,15 @@ func (s *Service) thread(ctx context.Context, c Conversation, admin bool) (t Thr
 
 // post sends a message of the web or the API. An empty conversation starts
 // one.
-func (s *Service) post(ctx context.Context, a spaces.Actor, space, conversation, text string) (id string, err error) {
+func (s *Service) post(ctx context.Context, a spaces.Actor, space, conversation, text string, attach []string) (id string, err error) {
 	if text = strings.TrimSpace(text); text == "" {
 		return "", apperr.New(apperr.CodeInvalid, "write something first")
+	}
+	// Sent once, even when the answer was lost and it is sent again.
+	if len(attach) > 0 {
+		if id, err = files.SentAs(ctx, s.st.Read(), a.UserID, space, conversation, text, attach); err != nil || id != "" {
+			return id, err
+		}
 	}
 	if err := s.spaces.Spend(ctx, a); err != nil {
 		return "", err
@@ -229,7 +250,7 @@ func (s *Service) post(ctx context.Context, a spaces.Actor, space, conversation,
 		command, args = "", ""
 	}
 	a = a.Stored()
-	_, err = s.Accept(ctx, Incoming{Key: "web:" + msg, Platform: Web, ThreadID: thread, Private: true, SpaceID: space, Actor: a, Command: command, Args: args,
+	_, err = s.Accept(ctx, Incoming{Key: "web:" + msg, Platform: Web, ThreadID: thread, Private: true, SpaceID: space, Actor: a, Command: command, Args: args, Files: attach,
 		Message: Message{ID: msg, AuthorID: a.UserID, AuthorName: a.Name, Kind: Human, Text: text, At: time.Now().UTC()}})
 	if err != nil {
 		return "", err
@@ -248,7 +269,7 @@ type AskAnswer struct {
 
 // ask posts a question and waits for the answer.
 func (s *Service) ask(ctx context.Context, a spaces.Actor, space, question string) (out AskAnswer, err error) {
-	id, err := s.post(ctx, a, space, "", question)
+	id, err := s.post(ctx, a, space, "", question, nil)
 	if err != nil {
 		return out, err
 	}
@@ -277,6 +298,20 @@ func (s *Service) ask(ctx context.Context, a spaces.Actor, space, question strin
 	rows, err := s.st.Read().QueryContext(ctx, `SELECT task_key FROM tasks WHERE conversation_id = ? ORDER BY seq`, id)
 	out.Tasks, err = store.Collect(rows, err, func(r *sql.Rows) (k string, err error) { err = r.Scan(&k); return k, err })
 	return out, err
+}
+
+// download answers with a file of a conversation to whoever may open it.
+func (s *Service) download(w http.ResponseWriter, r *http.Request) {
+	a, c, err := s.opened(r.Context(), r.PathValue("id"))
+	var f files.File
+	if err == nil {
+		f, err = s.files.InConversation(r.Context(), c.ID, r.PathValue("file"))
+	}
+	if err != nil {
+		_ = apperr.WriteProblem(w, r, err)
+		return
+	}
+	s.files.Serve(w, r, a.UserID, f, r.URL.Query().Get("preview") == "true")
 }
 
 func (s *Service) stream(w http.ResponseWriter, r *http.Request) {
@@ -364,7 +399,10 @@ func (s *Service) Module() modules.Module {
 			{Name: "inquiry.answered", Description: "The assistant answered somebody. The event does not say what."},
 			{Name: "inquiry.failed", Description: "The assistant could not answer."},
 		},
-		Routes:  []modules.Route{{Pattern: "GET /conversations/{id}/stream", Rule: httpapi.Can(identity.AssistantUse), Handler: http.HandlerFunc(s.stream)}},
+		Routes: []modules.Route{
+			{Pattern: "GET /conversations/{id}/stream", Rule: httpapi.Can(identity.AssistantUse), Handler: http.HandlerFunc(s.stream)},
+			{Pattern: "GET /conversations/{id}/files/{file}", Rule: httpapi.Can(identity.AssistantUse), Handler: http.HandlerFunc(s.download)},
+		},
 		Workers: []func(context.Context){s.Run, s.SendAll},
 		Storage: []storage.Category{
 			storage.Table{Name: "conversation_messages", Time: "stored_at", Bytes: "length(content) + length(author_name) + 100"}.
@@ -380,8 +418,13 @@ func (s *Service) operations(ops *httpapi.Operations) {
 	httpapi.AddSettings(ops, s.st, settings.Assistant, func() { kick(s.wake) })
 	use, tags, byHand := httpapi.Can(identity.AssistantUse), []string{"Conversations"}, spaces.ByHand
 	type textInput struct {
-		Text string `json:"text" minLength:"1" maxLength:"20000"`
+		Text    string   `json:"text" minLength:"1" maxLength:"20000"`
+		FileIDs []string `json:"file_ids,omitempty" maxItems:"100" doc:"Files you uploaded, in this order"`
 	}
+	ops.Document(huma.Operation{OperationID: "get-conversation-file", Method: http.MethodGet, Path: "/conversations/{id}/files/{file}", Summary: "Download a file of a conversation", Tags: tags,
+		Description: "Images are shown; everything else is a download.",
+		Parameters:  []*huma.Param{{Name: "preview", In: "query", Description: "Of an image: a copy of at most 2000 pixels", Schema: &huma.Schema{Type: "boolean"}}},
+	}, use, http.StatusOK, nil)
 	httpapi.Add(ops, huma.Operation{OperationID: "list-conversations", Method: http.MethodGet, Path: "/conversations", Summary: "List conversations", Description: "Mine, and the shared threads I may read.", Tags: tags, Extensions: byHand()}, use,
 		func(ctx context.Context, in *struct {
 			Space string `query:"space" doc:"ID or slug"`
@@ -400,15 +443,16 @@ func (s *Service) operations(ops *httpapi.Operations) {
 	httpapi.Add(ops, huma.Operation{OperationID: "start-conversation", Method: http.MethodPost, Path: "/conversations", Summary: "Start a conversation", Description: "Only you can read it.", Tags: tags, Extensions: byHand(), DefaultStatus: http.StatusCreated}, use,
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Text    string `json:"text" minLength:"1" maxLength:"20000"`
-				SpaceID string `json:"space_id" doc:"ID or slug"`
+				Text    string   `json:"text" minLength:"1" maxLength:"20000"`
+				SpaceID string   `json:"space_id" doc:"ID or slug"`
+				FileIDs []string `json:"file_ids,omitempty" maxItems:"100" doc:"Files you uploaded, in this order"`
 			}
 		}) (*httpapi.Body[Thread], error) {
 			a, sp, _, err := s.spaces.Open(ctx, in.Body.SpaceID)
 			if err != nil {
 				return nil, err
 			}
-			id, err := s.post(ctx, a, sp.ID, "", in.Body.Text)
+			id, err := s.post(ctx, a, sp.ID, "", in.Body.Text, in.Body.FileIDs)
 			if err != nil {
 				return nil, err
 			}
@@ -426,7 +470,7 @@ func (s *Service) operations(ops *httpapi.Operations) {
 			if !c.Mine {
 				return nil, apperr.New(apperr.CodeForbidden, "answer in %s, where this conversation is", c.Platform)
 			}
-			if _, err := s.post(ctx, a, c.SpaceID, c.ID, in.Body.Text); err != nil {
+			if _, err := s.post(ctx, a, c.SpaceID, c.ID, in.Body.Text, in.Body.FileIDs); err != nil {
 				return nil, err
 			}
 			return show(ctx, c.ID)

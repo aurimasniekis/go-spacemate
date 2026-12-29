@@ -14,18 +14,25 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
+	"reflect"
 	"runtime/debug"
 	"slices"
 	"sync/atomic"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/aurimasniekis/go-x/apperr"
+	"github.com/aurimasniekis/go-x/mcpserver"
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
 	"golang.org/x/sync/semaphore"
 
 	"github.com/aurimasniekis/go-spacemate/internal/httpapi"
+	"github.com/aurimasniekis/go-spacemate/internal/identity"
 	"github.com/aurimasniekis/go-spacemate/internal/modules"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/storage"
@@ -62,7 +69,10 @@ type File struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-const columns = `id, name, media_type, kind, size, sha256, width, height, state, reason, checked, secrets_removed, created_at FROM files`
+const (
+	fields  = `id, name, media_type, kind, size, sha256, width, height, state, reason, checked, secrets_removed, created_at`
+	columns = fields + ` FROM files`
+)
 
 func scan(row func(...any) error) (f File, err error) {
 	var at int64
@@ -105,11 +115,17 @@ type Service struct {
 	decoding, cleaning chan struct{}
 	reading            *semaphore.Weighted // bytes of all uploads in memory
 	unused             atomic.Int64        // bytes that wait for the garbage collector
+	// loading lets one file at a time be read back from the database.
+	loading            chan struct{}
+	uploads, downloads *share
+	dir                string // for temporary files
 }
 
-// New returns the service.
-func New(st *store.Store) *Service {
-	return &Service{st: st, decoding: make(chan struct{}, 1), cleaning: make(chan struct{}, 1), reading: semaphore.NewWeighted(readingBytes)}
+// New returns the service. dir is where files are while they come in and go
+// out; empty: the system's directory for temporary files.
+func New(st *store.Store, dir string) *Service {
+	return &Service{st: st, decoding: make(chan struct{}, 1), cleaning: make(chan struct{}, 1), reading: semaphore.NewWeighted(readingBytes),
+		loading: make(chan struct{}, 1), uploads: newShare(uploadsOfOne, uploadBytes, uploadBytes), downloads: newShare(0, downloadBytesOfOne, downloadBytes), dir: dir}
 }
 
 // Save stores what somebody uploads. Until it is used it belongs to by, an
@@ -117,11 +133,10 @@ func New(st *store.Store) *Service {
 // many bytes as r has, or -1 when nobody knows. The error is a *Refused when a
 // limit does not allow the file.
 //
-// Save waits while other uploads fill the memory set aside for them, first come,
+// The upload route reads r from a temporary file. Save waits while other uploads fill the memory set aside for them, first come,
 // first served, and reads nothing until then. The room is taken for size bytes
-// before the first is read, and until the file is stored. So whoever announces
-// much and sends nothing keeps the others out: the caller must set a deadline
-// for r.
+// before the first is read, and until the file is stored. So a reader that is
+// slow keeps the others out: give it one that is not, or set a deadline for it.
 func (s *Service) Save(ctx context.Context, by, name string, size int64, r io.Reader) (f File, err error) {
 	cfg, err := settings.Files.Get(ctx, s.st.Read())
 	if err != nil {
@@ -285,36 +300,29 @@ func get(ctx context.Context, q settings.Querier, id string) (File, error) {
 	return f, err
 }
 
-// Content returns what is stored of a file. The caller has checked who asks.
-func (s *Service) Content(ctx context.Context, id string) (b []byte, err error) {
-	err = s.st.Read().QueryRowContext(ctx, `SELECT content FROM file_contents WHERE file_id = ?`, id).Scan(&b)
+// InConversation returns a file that a message of the conversation shows.
+func (s *Service) InConversation(ctx context.Context, conversation, id string) (File, error) {
+	f, err := scan(s.st.Read().QueryRowContext(ctx, `SELECT `+columns+` WHERE id = ? AND EXISTS (SELECT 1 FROM message_files mf
+		JOIN conversation_messages m ON m.seq = mf.message WHERE mf.file_id = files.id AND m.conversation_id = ?)`, id, conversation).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = errGone
+		err = errNoFile
 	}
-	return b, err
+	return f, err
 }
 
-// Preview returns a copy of an image of at most 2000 pixels, the right way up,
-// and its type. It is the image itself when that is small enough.
-func (s *Service) Preview(ctx context.Context, id string) (b []byte, mediaType string, err error) {
-	f, err := get(ctx, s.st.Read(), id)
-	if err != nil {
-		return nil, "", err
-	}
-	if f.Kind != Image {
-		return nil, "", apperr.New(apperr.CodeNotFound, "this file has no preview")
-	}
-	err = s.st.Read().QueryRowContext(ctx, `SELECT preview FROM file_contents WHERE file_id = ?`, id).Scan(&b)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return nil, "", errGone
-	case err != nil:
-		return nil, "", err
-	case b != nil:
-		return b, "image/jpeg", nil
-	}
-	b, err = s.Content(ctx, id)
-	return b, f.MediaType, err
+// OfConversation returns the files of each message of a conversation, by the
+// message's ID.
+func OfConversation(ctx context.Context, q settings.Querier, conversation string) (map[string][]File, error) {
+	rows, err := q.QueryContext(ctx, `SELECT x.external_id, `+fields+` FROM files JOIN (SELECT mf.file_id, mf.message, mf.position, m.external_id
+		FROM message_files mf JOIN conversation_messages m ON m.seq = mf.message WHERE m.conversation_id = ?) x ON x.file_id = files.id ORDER BY x.message, x.position`, conversation)
+	out := map[string][]File{}
+	_, err = store.Collect(rows, err, func(r *sql.Rows) (struct{}, error) {
+		var message string
+		f, err := scan(func(to ...any) error { return r.Scan(append([]any{&message}, to...)...) })
+		out[message] = append(out[message], f)
+		return struct{}{}, err
+	})
+	return out, err
 }
 
 // ToMessage hangs uploads on a new message, in this order. by is who writes it:
@@ -333,13 +341,53 @@ func ToMessage(ctx context.Context, tx *sqlitedb.Tx, message int64, by string, i
 			return err
 		}
 		if !ok {
-			return apperr.New(apperr.CodeInvalid, "a file is not there any more; add it again")
+			return refused(ctx, tx, i, id, by)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO message_files (message, file_id, position) VALUES (?, ?, ?)`, message, id, i); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// What is wrong with a file of a message, as the message of the field
+// "body.file_ids[i]" says it. The web names the file by it.
+const (
+	FileSent = "sent_already"
+	FileGone = "not_there"
+)
+
+// refused says why the upload at place i cannot be sent.
+func refused(ctx context.Context, tx *sqlitedb.Tx, i int, id, by string) error {
+	var sent int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM message_files mf JOIN files f ON f.id = mf.file_id WHERE f.id = ? AND f.added_by = ?`, id, by).Scan(&sent); err != nil {
+		return err
+	}
+	text, reason := "a file is not there any more; add it again", FileGone
+	if sent > 0 {
+		text, reason = "a file was sent already, so your message may have arrived; look at the conversation before you send again", FileSent
+	}
+	e := apperr.New(apperr.CodeInvalid, "%s", text)
+	e.Fields = []apperr.FieldError{{Field: fmt.Sprintf("body.file_ids[%d]", i), Message: reason}}
+	return e
+}
+
+// SentAs returns the conversation where by already said text with exactly these
+// files, or "". An upload is sent once, so to send the same again is to repeat
+// it: the answer of the first time was lost. With no conversation, it must have
+// started one in space.
+func SentAs(ctx context.Context, q settings.Querier, by, space, conversation, text string, ids []string) (string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT c.id, mf.file_id FROM message_files first
+		JOIN conversation_messages m ON m.seq = first.message JOIN conversations c ON c.id = m.conversation_id
+		JOIN message_files mf ON mf.message = m.seq
+		WHERE first.file_id = ?1 AND first.position = 0 AND c.platform = 'web' AND m.author_id = ?2 AND m.content = ?3
+		AND (c.id = ?4 OR ?4 = '' AND m.external_id = c.thread_id AND c.space_id = ?5) ORDER BY mf.position`, ids[0], by, text, conversation, space)
+	var found string
+	sent, err := store.Collect(rows, err, func(r *sql.Rows) (id string, err error) { err = r.Scan(&found, &id); return id, err })
+	if err != nil || !slices.Equal(sent, ids) {
+		return "", err
+	}
+	return found, nil
 }
 
 // ToTask makes ids the files of a task, in this order. The caller has checked
@@ -484,14 +532,33 @@ func (s *Service) remove(ctx context.Context, name, where string, args ...any) (
 	}
 }
 
-// Module returns the settings and the storage of files.
+// Module returns the settings, the upload and the storage of files.
 func (s *Service) Module() modules.Module {
 	return modules.Module{
 		ID:         "files",
-		Operations: func(ops *httpapi.Operations) { httpapi.AddSettings(ops, s.st, settings.Files, nil) },
-		Settings:   []settings.Raw{settings.Files},
-		Storage:    []storage.Category{s.category()},
+		Operations: s.operations,
+		// Whoever may talk to the assistant may add files to say it with.
+		Routes:   []modules.Route{{Pattern: "POST /files", Rule: httpapi.Can(identity.AssistantUse), Handler: http.HandlerFunc(s.upload)}},
+		Settings: []settings.Raw{settings.Files},
+		Storage:  []storage.Category{s.category()},
 	}
+}
+
+func (s *Service) operations(ops *httpapi.Operations) {
+	httpapi.AddSettings(ops, s.st, settings.Files, nil)
+	use := httpapi.Can(identity.AssistantUse)
+	httpapi.Add(ops, huma.Operation{OperationID: "get-file-limits", Method: http.MethodGet, Path: "/files/limits", Summary: "How large and how many files may be", Tags: []string{"Files"},
+		Extensions: map[string]any{mcpserver.ExtClass: "excluded"}}, use,
+		func(ctx context.Context, _ *struct{}) (*httpapi.Body[Limits], error) {
+			cfg, err := settings.Files.Get(ctx, s.st.Read())
+			return httpapi.BodyOf(Limits{FileBytes: int64(cfg.FileMB) * mb, MessageFiles: cfg.MessageFiles}, err)
+		})
+	ops.Document(huma.Operation{OperationID: "upload-file", Method: http.MethodPost, Path: "/files", Summary: "Upload one file", Tags: []string{"Files"},
+		Description: "The file belongs to you and is removed after 24 hours unless a message uses it. Send its ID in file_ids.",
+		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"multipart/form-data": {Schema: &huma.Schema{
+			Type: "object", Required: []string{"file"}, Properties: map[string]*huma.Schema{"file": {Type: "string", Format: "binary"}},
+		}}}},
+	}, use, http.StatusCreated, reflect.TypeFor[File]())
 }
 
 func (s *Service) category() storage.Category {

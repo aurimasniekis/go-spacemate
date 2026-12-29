@@ -118,6 +118,16 @@ func clientPolicy(ctx context.Context, q querier, tokenID string) (*ClientPolicy
 	return &p, json.Unmarshal([]byte(ids), &p.SpaceIDs)
 }
 
+// Reaches says whether a token may see what belongs to a space, and, with no
+// space, what belongs to none. A token that is narrowed to spaces does not.
+func (s *Service) Reaches(ctx context.Context, tokenID, spaceID string) (bool, error) {
+	p, err := clientPolicy(ctx, s.st.Read(), tokenID)
+	if err != nil || p == nil || len(p.SpaceIDs) == 0 {
+		return err == nil, err
+	}
+	return slices.Contains(p.SpaceIDs, spaceID), nil
+}
+
 // ClientPolicyOf returns the policy of a token, or nil.
 func (s *Service) ClientPolicyOf(ctx context.Context, tokenID string) (*ClientPolicy, error) {
 	return clientPolicy(ctx, s.st.Read(), tokenID)

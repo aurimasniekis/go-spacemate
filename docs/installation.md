@@ -42,6 +42,10 @@ Set `SPACEMATE_HTTP_EXTERNAL_URL` to the address people open, such as
 Put the proxy's address into `SPACEMATE_HTTP_TRUSTED_PROXIES`. The proxy must
 not buffer `text/event-stream`.
 
+The proxy must let a request to `/api/v1/files` be as large as the limit for one
+file and a little more, 20 MB at first, and take as long as a slow connection
+needs. nginx, for one, allows 1 MB unless `client_max_body_size` says otherwise.
+
 For now the proxy must also not compress answers of `/api`. Compression weakens
 the `ETag` header, and then saving a change is refused as if somebody else had
 been faster.

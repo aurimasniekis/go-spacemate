@@ -9,6 +9,7 @@ import { Lock, MessagesSquare, Plus } from 'lucide-react'
 import { api } from '@/api'
 import { sources } from '@/tasks/meta'
 import { spacesQuery } from '@/tasks/queries'
+import { useAttachments } from './files'
 import { conversationQuery, conversationsQuery } from './queries'
 import { keepForBox, MessageBox, ThreadView } from './thread'
 import { unsentPart } from './unsent'
@@ -96,6 +97,7 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
   // The ID of the chosen space: its name and address may change.
   const [chosen, setChosen] = React.useState<string>()
   const [text, setText] = React.useState(given ? 'I want to propose a task: ' : '')
+  const files = useAttachments()
   // As it is now, for when the answer to a send comes.
   const written = React.useRef(text)
   const write = (t: string) => {
@@ -115,8 +117,8 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
     return () => void (here.current = false)
   }, [])
   const start = useAppMutation({
-    mutationFn: async (sent: string) => {
-      const c = await api.post('/conversations', { body: { space_id: space!.id, text: sent } })
+    mutationFn: async (sent: { text: string; file_ids: string[] }) => {
+      const c = await api.post('/conversations', { body: { space_id: space!.id, ...sent } }).catch(files.explain)
       // This box stays, and stays busy, until the next page can be shown at
       // once: nothing typed meanwhile is lost. The message is sent, so a page
       // that could not be readied is no error. An answer that never comes does
@@ -133,6 +135,8 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
     // Here, not with `mutate`, whose callbacks are not called once the box is
     // gone. An ended session or another user is told about by itself.
     onError: (e) => {
+      // It may have arrived although the answer did not: the list shows it.
+      void client.invalidateQueries({ queryKey: ['conversations'] })
       if (here.current || (e instanceof ApiError && (e.status === 401 || e.code === 'user_changed'))) return
       announce(`${notSent}. ${errorMessage(e)}`, 'error')
     },
@@ -149,7 +153,7 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
   }, [sent, router, onAgain])
   // This is not called once the page has been left, so nobody is pulled back.
   const send = (sent: string) =>
-    start.mutate(sent, {
+    start.mutate({ text: sent, file_ids: files.ids }, {
       onSuccess: (c) => {
         // Read when the next box takes it: typing may still go on here.
         keepForBox(c.id, { text: () => unsentPart(written.current, sent), focus: document.activeElement === box.current })
@@ -200,7 +204,7 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
           </Notice>
         )}
       </div>
-      <MessageBox ref={box} text={text} onText={write} busy={sent} disabled={!space} onSend={() => space && send(text)} />
+      <MessageBox ref={box} text={text} onText={write} files={files} filesClosed={sent} busy={sent} disabled={!space} onSend={() => space && send(text)} />
     </div>
   )
 }

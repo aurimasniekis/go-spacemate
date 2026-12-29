@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -158,6 +160,32 @@ func joinParagraphs(a, b string) string {
 //
 //nolint:gochecknoglobals // guards a global of huma
 var installErrors = sync.OnceFunc(func() { humakit.Install() })
+
+// Document adds an operation to the OpenAPI document that a plain handler
+// serves, such as an upload. It only describes: the handler's route has the rule.
+// out is what it answers with in JSON; nil: a file.
+func (ops *Operations) Document(op huma.Operation, rule Rule, status int, out reflect.Type) {
+	op.Extensions = map[string]any{mcpserver.ExtClass: "excluded"}
+	op.Security = []map[string][]string{{"session": {}}, {"token": {}}}
+	op.Description = joinParagraphs(op.Description, "Requires `"+rule.perm.String()+"`.")
+	ops.docs = append(ops.docs, func(api huma.API) {
+		doc := api.OpenAPI()
+		body := map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}
+		if out != nil {
+			body = map[string]*huma.MediaType{"application/json": {Schema: doc.Components.Schemas.Schema(out, true, "")}}
+		}
+		op.Responses = map[string]*huma.Response{
+			strconv.Itoa(status): {Description: http.StatusText(status), Content: body},
+			"default":            {Description: "Error", Content: map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{Ref: "#/components/schemas/ProblemError"}}}},
+		}
+		for part := range strings.SplitSeq(op.Path, "/") {
+			if name, ok := strings.CutPrefix(part, "{"); ok {
+				op.Parameters = append(op.Parameters, &huma.Param{Name: strings.TrimSuffix(name, "}"), In: "path", Required: true, Schema: &huma.Schema{Type: "string"}})
+			}
+		}
+		doc.AddOperation(&op)
+	})
+}
 
 // Mount registers every operation on mux below Prefix and returns the API,
 // whose OpenAPI method gives the document.
