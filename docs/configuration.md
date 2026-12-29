@@ -37,9 +37,11 @@ SPACEMATE_FEATURES_PULSE=true
 
 SpaceMate keeps files of every type in its database. In the web chat, the button
 beside the message box adds them; dropping and pasting work too, and also in the
-form of a [task](task-boards.md#files). A message needs some text, and the
-assistant cannot open files yet. These limits are under
-Settings, Files. A lower limit is for new files; what is stored stays.
+form of a [task](task-boards.md#files). A message there needs some text. Files
+also come from [Slack](slack.md#files-and-pictures) and
+[Telegram](telegram.md#files-and-pictures). What the assistant does with them:
+[conversations](conversation-model.md#what-the-assistant-reads). These limits are
+under Settings, Files. A lower limit is for new files; what is stored stays.
 
 | Limit | At first |
 | ----- | -------- |

@@ -31,6 +31,22 @@ Telegram gives bots no history. In a group the assistant knows what was said to
 it, what it answered, and the message somebody replied to. So to turn a message
 into a task, reply to it and mention the bot.
 
+## Files and pictures
+
+Photos, documents, voice messages, audio and video are taken with a request, and
+from the message it replies to. The assistant sees pictures and reads plain text;
+it cannot listen or watch. Telegram gives bots files of at most 20 MB. What is not
+taken is named under the answer. The [limits](configuration.md#files) are the same
+as on the web.
+
+In a direct message a picture alone is enough, and an album is one request.
+SpaceMate waits 2 seconds for the next picture of it. One that comes later still
+stays with the message, for your next request.
+
+In a group with privacy mode on, Telegram only sends the picture that has the
+mention or the command, not the others of an album. Send several pictures in a
+direct message or in the web chat.
+
 ## When a group becomes a supergroup
 
 Telegram gives it a new ID then, and SpaceMate sees a new group. Connect it

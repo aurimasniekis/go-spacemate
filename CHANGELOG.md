@@ -42,8 +42,7 @@ First version.
   data is removed from JPEG, PNG and WebP, and credentials from plain text. Images
   that need too much memory are kept as downloads
 - Files of any type can be sent in the web chat, up to the limits under Settings,
-  Files. Images are shown, everything else is a download. The assistant cannot
-  open them yet. Why a message cannot be sent yet is said
+  Files. Images are shown, everything else is a download. Why a message cannot be sent yet is said
   above the message box. Sending again after a lost answer does not repeat the
   message
 - Tasks have files: the requester and the reviewers add and remove them until the
@@ -51,6 +50,19 @@ First version.
   files the reviewer saw, and the dialog names those that could not be checked.
   They move with the task and stay when the conversation is deleted. SpaceMan does
   not get them yet
+- The assistant sees up to 5 pictures of a request and its discussion, reads plain
+  text files, and knows the name, type and size of all others. Its proposals get
+  the files of the request, and it can add files to an open proposal
+- Files from Slack: with a mention, a direct message, a thread and the shortcut.
+  The Slack app needs the new permission `files:read`; everything else works
+  without it
+- Files from Telegram: photos, documents, voice, audio and video, also of the
+  message replied to. An album in a direct message is one request
+- Files that are not taken are named under the answer with the reason
+- A file that was sent in a conversation and is then chosen for a task, or the other
+  way round, is refused with the right reason
+- The list of conversations no longer misses some when there are many newer ones
+  that the person may not see
 - An API token that is narrowed to some spaces no longer reads its owner's
   private conversations of other spaces
 - A name in code after a mentioned first line of a private key no longer takes

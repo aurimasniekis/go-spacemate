@@ -50,6 +50,11 @@ func setup(t *testing.T, channel map[string]any) *world {
 		"concurrency": 4, "max_context_chars": 60000, "max_answer_chars": 12000, "person_hourly_limit": 0, "space_hourly_limit": 0, "summarize_long_talks": true}, nil)
 	w.admin.Put(200, "/api/v1/settings/telegram", map[string]any{"enabled": true, "token": w.tg.Token()}, nil)
 	w.Work()
+	t.Cleanup(func() {
+		if strings.Contains(w.Logs(), w.tg.Token()) {
+			t.Error("the token is in the log")
+		}
+	})
 	return w
 }
 
