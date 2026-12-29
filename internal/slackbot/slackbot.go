@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/slack-go/slack/socketmode"
 
 	"github.com/aurimasniekis/go-spacemate/internal/chat"
+	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
@@ -45,7 +47,7 @@ const (
 // that it is working on an answer.
 //
 //nolint:gochecknoglobals // read-only
-var Scopes = []string{"app_mentions:read", "channels:history", "groups:history", "im:history", "channels:read", "groups:read", "users:read", "chat:write", "commands", "reactions:write"}
+var Scopes = []string{"app_mentions:read", "channels:history", "groups:history", "im:history", "channels:read", "groups:read", "users:read", "chat:write", "commands", FilesScope, "reactions:write"}
 
 // EmailScope is only needed to link people by their e-mail address.
 const EmailScope = "users:read.email"
@@ -67,6 +69,11 @@ type connected struct {
 	api                               *slack.Client
 	team, enterprise, user, bot, base string
 	emails                            bool // link people by their address
+
+	missing  []string // permissions
+	token    string   // for downloads, and only sent to files
+	files    string   // scheme and host of the files
+	download *http.Client
 }
 
 type person struct {
@@ -128,11 +135,16 @@ func (b *Bot) connect(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("sign in to Slack: %w", err)
 	}
-	c := &connected{api: api, team: who.TeamID, enterprise: who.EnterpriseID, user: who.UserID, bot: who.BotID, base: strings.TrimRight(who.URL, "/"), emails: cfg.MatchEmail}
+	c := &connected{api: api, team: who.TeamID, enterprise: who.EnterpriseID, user: who.UserID, bot: who.BotID, base: strings.TrimRight(who.URL, "/"), emails: cfg.MatchEmail,
+		missing: missing(who.Header.Get("X-OAuth-Scopes"), cfg.MatchEmail), token: bot, files: fileHost}
+	if u, err := url.Parse(b.url); err == nil && b.url != "" {
+		c.files = u.Scheme + "://" + strings.ToLower(u.Host)
+	}
+	c.download = c.downloads()
 	b.mu.Lock()
 	b.conn = c
 	b.mu.Unlock()
-	st := chat.ConnectionStatus{State: chat.Connected, Name: "@" + who.User + " in " + who.Team, Installation: who.TeamID, Missing: missing(who.Header.Get("X-OAuth-Scopes"), cfg.MatchEmail)}
+	st := chat.ConnectionStatus{State: chat.Connected, Name: "@" + who.User + " in " + who.Team, Installation: who.TeamID, Missing: c.missing}
 
 	sock := socketmode.New(api)
 	ctx, cancel := context.WithCancel(ctx)
@@ -216,7 +228,7 @@ func (b *Bot) mention(ctx context.Context, c *connected, e *slackevents.AppMenti
 	if e.Edited != nil || e.BotID != "" || e.User == "" || e.User == c.user || !strings.Contains(e.Text, "<@"+c.user+">") || strings.HasPrefix(e.Channel, "D") {
 		return nil
 	}
-	return b.request(ctx, c, e.Channel, e.TimeStamp, e.ThreadTimeStamp, e.User, e.UserTeam, e.Text, files(e.Files), false)
+	return b.request(ctx, c, e.Channel, e.TimeStamp, e.ThreadTimeStamp, e.User, e.UserTeam, e.Text, attached(e.Files), false)
 }
 
 // direct takes a direct message. Every other kind of message is left alone,
@@ -225,21 +237,21 @@ func (b *Bot) direct(ctx context.Context, c *connected, e *slackevents.MessageEv
 	if e.ChannelType != "im" || e.SubType != "" && e.SubType != "file_share" || e.BotID != "" || e.User == "" || e.User == c.user || e.User == "USLACKBOT" {
 		return nil
 	}
-	attached := ""
+	var with []files.Announced
 	if e.Message != nil {
 		if e.Message.Edited != nil {
 			return nil
 		}
-		attached = files(e.Message.Files)
+		with = attached(e.Message.Files)
 	}
-	return b.request(ctx, c, e.Channel, e.TimeStamp, e.ThreadTimeStamp, e.User, e.UserTeam, e.Text, attached, true)
+	return b.request(ctx, c, e.Channel, e.TimeStamp, e.ThreadTimeStamp, e.User, e.UserTeam, e.Text, with, true)
 }
 
-func (b *Bot) request(ctx context.Context, c *connected, channel, ts, thread, user, team, text, attached string, private bool) error {
+func (b *Bot) request(ctx context.Context, c *connected, channel, ts, thread, user, team, text string, with []files.Announced, private bool) error {
 	p := b.person(ctx, c, user, team)
 	in := chat.Incoming{Key: "slack:" + c.team + ":" + channel + ":" + ts, Platform: chat.Slack, Installation: c.team, ChannelID: channel, ThreadID: thread, Private: private,
 		Person:  spaces.Person{Platform: chat.Slack, Installation: c.team, ExternalID: user, Name: p.name, Foreign: p.foreign, Email: p.email},
-		Message: chat.Message{ID: ts, AuthorID: user, AuthorName: p.name, Kind: chat.Human, Text: b.read(ctx, c, strings.TrimSpace(strings.ReplaceAll(text, "<@"+c.user+">", ""))) + attached, At: when(ts)},
+		Message: chat.Message{ID: ts, AuthorID: user, AuthorName: p.name, Kind: chat.Human, Text: b.read(ctx, c, strings.TrimSpace(strings.ReplaceAll(text, "<@"+c.user+">", ""))), At: when(ts), Attached: with},
 		To:      chat.Destination{Installation: c.team, ChannelID: channel, ThreadID: thread, MentionID: user, MentionName: p.name, Private: private}}
 	in.URL = c.link(channel, ts, thread)
 	in.Command, in.Args = chat.Plain(in.Message.Text)
@@ -249,7 +261,11 @@ func (b *Bot) request(ctx context.Context, c *connected, channel, ts, thread, us
 			in.ThreadID, in.To.ThreadID = ts, ts
 		}
 	}
-	if in.Message.Text == "" {
+	// Slack's documentation does not say that a mention names its files.
+	in.Unsure = !private && len(with) == 0
+	if in.Message.Text == "" && len(with) > 0 {
+		in.Command = "" // the files are the request
+	} else if in.Message.Text == "" {
 		in.Command, in.Message.Text = "help", "(only a mention)"
 		if in.ThreadID != ts && !private { // "@SpaceMate" below a discussion means: look at this
 			in.Command, in.Message.Text = "", "(only a mention: help with this discussion)"
@@ -289,9 +305,8 @@ func (b *Bot) shortcut(ctx context.Context, c *connected, d slack.InteractionCal
 	in.URL = c.link(d.Channel.ID, d.Message.Timestamp, d.Message.ThreadTimestamp)
 	in.Command, in.Args = chat.FromMessage, b.read(ctx, c, d.Message.Text)
 	in.Message.Text = "Propose a task from the last message of the discussion, which I selected. The messages before it are only its background."
-	if in.Private { // a conversation the bot is not in: all it has is the message
-		in.Supplied, in.Alone = []chat.Message{b.message(ctx, c, d.Message.Msg)}, true
-	}
+	in.Supplied = []chat.Message{b.message(ctx, c, d.Message.Msg)}
+	in.Alone = in.Private // a conversation the bot is not in: all it has is the message
 	_, err := b.chat.Accept(ctx, in)
 	return err
 }
@@ -329,14 +344,6 @@ func when(ts string) time.Time {
 	}
 	us, _ := strconv.ParseInt((frac + "000000")[:6], 10, 64)
 	return time.Unix(s, us*1000).UTC()
-}
-
-func files(list []slack.File) string {
-	out := ""
-	for _, f := range list {
-		out += "\n[attached file, not readable here: " + f.Name + "]"
-	}
-	return out
 }
 
 // person looks up who a user is. Whoever cannot be looked up counts as
@@ -390,7 +397,10 @@ func (b *Bot) channel(ctx context.Context, c *connected, id string) string {
 }
 
 func (b *Bot) message(ctx context.Context, c *connected, m slack.Msg) chat.Message {
-	out := chat.Message{ID: m.Timestamp, AuthorID: m.User, Kind: chat.Human, Text: b.read(ctx, c, m.Text) + files(m.Files), At: when(m.Timestamp)}
+	out := chat.Message{ID: m.Timestamp, AuthorID: m.User, Kind: chat.Human, Text: b.read(ctx, c, m.Text), At: when(m.Timestamp), Attached: attached(m.Files)}
+	if out.Text == "" && len(out.Attached) > 0 {
+		out.Text = chat.OnlyFiles
+	}
 	switch {
 	case m.User == c.user || m.BotID != "" && m.BotID == c.bot:
 		out.Kind, out.AuthorName = chat.Assistant, "SpaceMate"
@@ -431,7 +441,11 @@ func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, er
 		if i < 0 {
 			h.Messages = append(h.Messages, in.Message)
 		} else {
-			h.Messages[i] = in.Message // as it was sent, not as it was edited since
+			// As it was sent, not as it was edited since. The event may not have
+			// named its files.
+			with := h.Messages[i].Attached
+			h.Messages[i] = in.Message
+			h.Messages[i].Attached = with
 		}
 	}()
 	switch {
@@ -445,8 +459,19 @@ func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, er
 		}
 		add(res.Messages)
 		return h, nil
-	case in.ThreadID == in.Message.ID:
+	case in.ThreadID == in.Message.ID && !in.Unsure:
 		return h, nil // the request starts the thread
+	case in.ThreadID == in.Message.ID:
+		// Only to look for files. The request is complete without that.
+		res, err := again(ctx, func() (*slack.GetConversationHistoryResponse, error) {
+			return c.api.GetConversationHistoryContext(ctx, &slack.GetConversationHistoryParameters{ChannelID: in.ChannelID, Latest: until, Oldest: until, Inclusive: true, Limit: 1})
+		})
+		if err != nil {
+			b.log.Warn("look for the files of a mention", "error", err)
+			return h, nil
+		}
+		add(res.Messages)
+		return h, nil
 	}
 	cursor := ""
 	for range maxPages {

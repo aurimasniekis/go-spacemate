@@ -28,6 +28,7 @@ connection, so it needs no public address.
 | `users:read.email` | [linking people by e-mail address](identity-linking.md); optional |
 | `chat:write` | answering |
 | `commands` | `/spacemate` and the shortcut |
+| `files:read` | opening files and pictures of a request and its thread; without it all else works |
 | `reactions:write` | the reaction that shows it is working; optional |
 
 The app does not subscribe to the messages of channels. Slack only sends it
@@ -52,4 +53,21 @@ requests for the messages of a thread. An app you create in your own workspace,
 as above, is not affected. When Slack asks to wait, SpaceMate waits; if that
 takes too long, it says that it could not read the whole thread.
 
-Files and pictures are not read.
+## Files and pictures
+
+Send them with the mention, in the thread, or in a direct message, where a
+picture alone is enough. SpaceMate fetches the files of the request, of the
+message a shortcut was used on, and the newest 10 of the thread before it, up to
+50 MB, when somebody who has access asks. It waits at most 30 seconds. What it
+does not take, such as a file that is only linked from another service, it names
+under the answer with the reason. The [limits](configuration.md#files) are the
+same as on the web.
+
+The files of the request go with a task made from it, also with the shortcut
+when the assistant is turned off. SpaceMate names the files of the task under its
+answer, or says how many there are. `/spacemate` cannot have files, because Slack
+does not send them with a command.
+
+An app that was installed earlier needs the permission `files:read`: add it under
+**OAuth & Permissions** and install the app again. Settings, Slack shows whether
+it is missing.

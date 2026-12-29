@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -169,24 +170,75 @@ func (s *Service) list(ctx context.Context, space string) ([]Conversation, error
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.st.Read().QueryContext(ctx, `SELECT `+conversationColumns+` WHERE (?1 = '' OR c.space_id = ?1 OR s.slug = ?1) AND (c.private = 0 OR c.user_id = ?2 OR c.identity_id IN
-		(SELECT id FROM external_identities WHERE user_id = ?2)) AND (json_array_length(?3) = 0 OR c.space_id IN (SELECT value FROM json_each(?3)))
-		ORDER BY c.updated_at DESC LIMIT 300`, space, a.UserID, string(spaceIDs))
-	all, err := store.Collect(rows, err, func(r *sql.Rows) (Conversation, error) { return scanConversation(r.Scan) })
+	reviewed, readable, err := s.reach(ctx, a)
 	if err != nil {
 		return nil, err
 	}
+	// The query leaves out most of what the person may not see, and see decides.
+	// So it goes on until there are enough, or no more.
+	const enough = 100
 	out := []Conversation{}
-	for _, c := range all {
-		ok, err := s.see(ctx, a, &c)
+	at, before := int64(math.MaxInt64), ""
+	for {
+		page, err := s.candidates(ctx, a.UserID, space, reviewed, readable, string(spaceIDs), at, before, enough)
 		if err != nil {
 			return nil, err
 		}
-		if ok && len(out) < 100 {
-			out = append(out, c)
+		for _, c := range page {
+			ok, err := s.see(ctx, a, &c)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				out = append(out, c)
+			}
+			if len(out) == enough {
+				return out, nil
+			}
+			at, before = c.UpdatedAt.UnixMilli(), c.ID
+		}
+		if len(page) < enough {
+			return out, nil
 		}
 	}
-	return out, nil
+}
+
+// reach returns, as JSON lists of IDs, the spaces whose threads the actor all
+// sees, and those where they see the ones they wrote in.
+func (s *Service) reach(ctx context.Context, a spaces.Actor) (reviewed, readable string, err error) {
+	all, err := s.spaces.All(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	review, read := []string{}, []string{}
+	for _, sp := range all {
+		acc, err := s.spaces.Access(ctx, s.st.Read(), a, sp)
+		if err != nil {
+			return "", "", err
+		}
+		if (acc.Review || acc.Manage) && (acc.Read || acc.Manage) {
+			review = append(review, sp.ID)
+		}
+		if acc.Read || acc.Review || acc.Manage {
+			read = append(read, sp.ID)
+		}
+	}
+	x, err1 := json.Marshal(review)
+	y, err2 := json.Marshal(read)
+	return string(x), string(y), errors.Join(err1, err2)
+}
+
+// candidates is a page of the conversations the person may see, newest first;
+// see decides about each.
+func (s *Service) candidates(ctx context.Context, user, space, reviewed, readable, only string, at int64, before string, limit int) ([]Conversation, error) {
+	rows, err := s.st.Read().QueryContext(ctx, `SELECT `+conversationColumns+` WHERE (?1 = '' OR c.space_id = ?1 OR s.slug = ?1) AND (c.updated_at, c.id) < (?3, ?4)
+		AND (json_array_length(?7) = 0 OR c.space_id IN (SELECT value FROM json_each(?7))) AND CASE WHEN c.private = 1
+		THEN c.user_id = ?2 OR c.identity_id IN (SELECT id FROM external_identities WHERE user_id = ?2)
+		ELSE c.space_id IN (SELECT value FROM json_each(?5)) OR c.space_id IN (SELECT value FROM json_each(?8))
+			AND EXISTS (SELECT 1 FROM external_identities e JOIN conversation_messages m ON m.conversation_id = c.id AND m.author_id = e.external_id
+				WHERE e.user_id = ?2 AND e.platform = c.platform AND e.installation = c.installation) END ORDER BY c.updated_at DESC, c.id DESC LIMIT ?6`,
+		space, user, at, before, reviewed, limit, only, readable)
+	return store.Collect(rows, err, func(r *sql.Rows) (Conversation, error) { return scanConversation(r.Scan) })
 }
 
 func (s *Service) thread(ctx context.Context, c Conversation, admin bool) (t Thread, err error) {
@@ -217,7 +269,7 @@ func (s *Service) thread(ctx context.Context, c Conversation, admin bool) (t Thr
 		}
 	}
 	rows, err = q.QueryContext(ctx, `SELECT id, coalesce(json_extract(request, '$.message.id'), ''), state, error, history_note, coalesce((SELECT group_concat(DISTINCT tool) FROM assistant_tool_calls WHERE invocation_id = i.id), ''),
-		duration_ms, cost_usd, model, created_at FROM (SELECT * FROM invocations WHERE conversation_id = ? ORDER BY seq DESC LIMIT 200) i ORDER BY seq`, c.ID)
+		duration_ms, cost_usd, model, created_at FROM (SELECT * FROM invocations WHERE conversation_id = ? AND coalesce(json_extract(request, '$.command'), '') <> ? ORDER BY seq DESC LIMIT 200) i ORDER BY seq`, c.ID, lateFiles)
 	if t.Requests, err = store.Collect(rows, err, func(r *sql.Rows) (x Request, err error) {
 		var at int64
 		var tools string

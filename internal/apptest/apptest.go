@@ -93,7 +93,8 @@ func NewWith(tb testing.TB, options func(*app.Options), configure ...func(*confi
 
 func (s *Server) open() error {
 	cheap := password.OWASPMinimumParams()
-	o := app.Options{Info: buildinfo.Info{Version: "test", Commit: "0123abc"}, Log: slog.New(slog.DiscardHandler), PasswordParams: &cheap}
+	log := slog.New(slog.NewJSONHandler(&s.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	o := app.Options{Info: buildinfo.Info{Version: "test", Commit: "0123abc"}, Log: log, PasswordParams: &cheap}
 	if s.options != nil {
 		s.options(&o)
 	}
@@ -188,7 +189,7 @@ func Serve(tb testing.TB, configure ...func(*config.Config)) (s *Server, stop fu
 	}
 }
 
-// Logs returns what a server started with Serve has logged, as JSON lines.
+// Logs returns what the server has logged, as JSON lines.
 func (s *Server) Logs() string { return s.logs.String() }
 
 // buffer is a bytes.Buffer for several goroutines.

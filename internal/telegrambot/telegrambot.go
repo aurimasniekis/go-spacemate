@@ -185,13 +185,19 @@ func (b *Bot) message(ctx context.Context, me bot.User, m *bot.Message) error {
 			return err
 		}
 	}
-	in.Message.Text = strings.TrimSpace(rest + attachment(m))
+	in.Message.Text, in.Message.Attached = rest, attached(m)
+	if private && m.MediaGroupID != "" {
+		// Telegram sends every picture of an album as a message of its own.
+		in.Key, in.Album = "telegram:"+in.Installation+":"+in.ChannelID+":album:"+m.MediaGroupID, true
+	}
 	if command != "" {
 		in.Command, in.Args = chat.Parse(command + " " + rest)
 	} else {
 		in.Command, in.Args = chat.Plain(in.Message.Text)
 	}
-	if in.Message.Text == "" {
+	if in.Message.Text == "" && len(in.Message.Attached) > 0 && (command == "" || command == "ask") {
+		in.Command = "" // the files are the request
+	} else if in.Message.Text == "" {
 		if in.Message.Text = "/" + command; command == "" {
 			if in.Message.Text = "(only a mention: help with the message it replies to)"; m.ReplyToMessage == nil {
 				in.Command, in.Message.Text = "help", "help"
@@ -202,8 +208,12 @@ func (b *Bot) message(ctx context.Context, me bot.User, m *bot.Message) error {
 	}
 	if r := m.ReplyToMessage; r != nil && r.From != nil && (!m.IsTopicMessage || r.MessageID != m.MessageThreadID) {
 		in.Message.ReplyTo = strconv.FormatInt(r.MessageID, 10)
-		if t := strings.TrimSpace(r.Text + r.Caption + attachment(r)); t != "" {
-			in.Supplied = []chat.Message{{ID: in.Message.ReplyTo, AuthorID: strconv.FormatInt(r.From.ID, 10), AuthorName: name(*r.From), Kind: kind(me, *r.From), Text: t, At: r.Time().UTC()}}
+		t, with := strings.TrimSpace(r.Text+r.Caption), attached(r)
+		if t == "" && len(with) > 0 {
+			t = chat.OnlyFiles
+		}
+		if t != "" {
+			in.Supplied = []chat.Message{{ID: in.Message.ReplyTo, AuthorID: strconv.FormatInt(r.From.ID, 10), AuthorName: name(*r.From), Kind: kind(me, *r.From), Text: t, At: r.Time().UTC(), Attached: with}}
 		}
 	}
 	_, err := b.chat.Accept(ctx, in)
@@ -259,25 +269,6 @@ func kind(me, u bot.User) string {
 		return chat.Bot
 	}
 	return chat.Human
-}
-
-func attachment(m *bot.Message) string {
-	what := ""
-	switch {
-	case m.Document != nil:
-		what = "file " + m.Document.FileName
-	case len(m.Photo) > 0:
-		what = "photo"
-	case m.Voice != nil:
-		what = "voice message"
-	case m.Audio != nil:
-		what = "audio"
-	case m.Video != nil, m.VideoNote != nil:
-		what = "video"
-	default:
-		return ""
-	}
-	return "\n[attached, not readable here: " + what + "]"
 }
 
 // address finds out whether a text is for the bot, from the entities Telegram

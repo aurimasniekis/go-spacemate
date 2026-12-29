@@ -2,6 +2,7 @@ package chat_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aurimasniekis/go-spacemate/internal/chat"
@@ -59,6 +60,26 @@ func TestSendingAgain(t *testing.T) {
 	refused("look", "body.file_ids[0] sent_already", a)
 	refused("more", "body.file_ids[1] sent_already", d, c)
 	refused("more", "body.file_ids[0] not_there", "fil_gone")
+
+	// What a conversation shows cannot be uploaded to a task again, and the other
+	// way round; the reason says so.
+	task := func(text, want string, id string) {
+		t.Helper()
+		in := map[string]any{"title": "x", "description": "", "type": "other", "priority": "normal", "labels": []string{}, "acceptance_criteria": []string{}, "file_ids": []string{id}}
+		var got struct {
+			Detail string
+			Errors []struct{ Field, Message string }
+		}
+		w.sarah.Want(422, "POST", "/api/v1/spaces/orbit/tasks", in, &got)
+		if len(got.Errors) != 1 || got.Errors[0].Message != want || !strings.Contains(got.Detail, text) {
+			t.Errorf("%s: %+v", want, got)
+		}
+	}
+	task("sent in a conversation already", "used_elsewhere", c)
+	used := upload(t, w.sarah, "used.txt", []byte("u")).ID
+	w.sarah.Want(201, "POST", "/api/v1/spaces/orbit/tasks", map[string]any{"title": "x", "description": "", "type": "other", "priority": "normal", "labels": []string{}, "acceptance_criteria": []string{}, "file_ids": []string{used}}, nil)
+	task("in a task already", "sent_already", used)
+	refused("more", "body.file_ids[0] used_elsewhere", used)
 
 	// To somebody else the same words and files are no repeat: they learn
 	// nothing of hers, and have no such files.

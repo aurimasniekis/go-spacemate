@@ -25,6 +25,7 @@ type Brain struct {
 type Turn struct {
 	System, Prompt string
 	Tools          []string
+	Images         []chat.Image
 	ctx            context.Context //nolint:containedctx // of the one request this is
 	client         *mcp.ClientSession
 }
@@ -61,7 +62,7 @@ func (b *Brain) Last() *Turn {
 
 // Ask implements chat.Runtime.
 func (b *Brain) Ask(ctx context.Context, _ settings.AssistantValues, job chat.Job) (chat.Answer, error) {
-	t := &Turn{System: job.System, Prompt: job.Prompt, ctx: ctx}
+	t := &Turn{System: job.System, Prompt: job.Prompt, Images: job.Images, ctx: ctx}
 	if job.Tools != nil {
 		server, client := mcp.NewInMemoryTransports()
 		ss, err := job.Tools.Connect(ctx, server, nil)
