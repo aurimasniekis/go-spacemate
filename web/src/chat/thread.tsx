@@ -238,7 +238,13 @@ function Composer({ conversation, working, onStop }: { conversation: string; wor
     el.setSelectionRange(el.value.length, el.value.length)
   }, [conversation, kept])
   const files = useAttachments()
-  const send = useAppMutation({ mutationFn: (sent: { text: string; file_ids: string[] }) => api.post('/conversations/{id}/messages', { path: { id: conversation }, body: sent }), invalidate: [['conversations']] })
+  const client = useQueryClient()
+  const send = useAppMutation({
+    mutationFn: (sent: { text: string; file_ids: string[] }) => api.post('/conversations/{id}/messages', { path: { id: conversation }, body: sent }).catch(files.explain),
+    invalidate: [['conversations']],
+    // The message may have arrived although the answer did not.
+    onError: () => void client.invalidateQueries({ queryKey: ['conversations'] }),
+  })
   // What was written or added while it was on its way stays.
   const go = () => {
     const sent = { text, file_ids: files.ids }
@@ -263,7 +269,7 @@ export function MessageBox({ ref, text, onText, files, filesClosed, busy, disabl
   const chosen = files.items.length
   React.useEffect(() => {
     if (chosen) form.current?.scrollIntoView({ block: 'nearest' })
-  }, [chosen])
+  }, [chosen, files.problem])
   return (
     <form
       ref={form}
@@ -284,6 +290,12 @@ export function MessageBox({ ref, text, onText, files, filesClosed, busy, disabl
       {!!files.items.length && !text.trim() && (
         <Text size="meta" tone="secondary" className="mx-auto mb-2 max-w-3xl">
           Write a message to send the files.
+        </Text>
+      )}
+      {/* Outside the list, which scrolls: why Send is off is always seen. */}
+      {files.reason && (
+        <Text size="meta" tone="secondary" role="status" className="mx-auto mb-2 max-w-3xl break-words">
+          {files.reason}
         </Text>
       )}
       <div className="mx-auto flex max-w-3xl items-end gap-2">

@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -340,13 +341,53 @@ func ToMessage(ctx context.Context, tx *sqlitedb.Tx, message int64, by string, i
 			return err
 		}
 		if !ok {
-			return apperr.New(apperr.CodeInvalid, "a file is not there any more; add it again")
+			return refused(ctx, tx, i, id, by)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO message_files (message, file_id, position) VALUES (?, ?, ?)`, message, id, i); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// What is wrong with a file of a message, as the message of the field
+// "body.file_ids[i]" says it. The web names the file by it.
+const (
+	FileSent = "sent_already"
+	FileGone = "not_there"
+)
+
+// refused says why the upload at place i cannot be sent.
+func refused(ctx context.Context, tx *sqlitedb.Tx, i int, id, by string) error {
+	var sent int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM message_files mf JOIN files f ON f.id = mf.file_id WHERE f.id = ? AND f.added_by = ?`, id, by).Scan(&sent); err != nil {
+		return err
+	}
+	text, reason := "a file is not there any more; add it again", FileGone
+	if sent > 0 {
+		text, reason = "a file was sent already, so your message may have arrived; look at the conversation before you send again", FileSent
+	}
+	e := apperr.New(apperr.CodeInvalid, "%s", text)
+	e.Fields = []apperr.FieldError{{Field: fmt.Sprintf("body.file_ids[%d]", i), Message: reason}}
+	return e
+}
+
+// SentAs returns the conversation where by already said text with exactly these
+// files, or "". An upload is sent once, so to send the same again is to repeat
+// it: the answer of the first time was lost. With no conversation, it must have
+// started one in space.
+func SentAs(ctx context.Context, q settings.Querier, by, space, conversation, text string, ids []string) (string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT c.id, mf.file_id FROM message_files first
+		JOIN conversation_messages m ON m.seq = first.message JOIN conversations c ON c.id = m.conversation_id
+		JOIN message_files mf ON mf.message = m.seq
+		WHERE first.file_id = ?1 AND first.position = 0 AND c.platform = 'web' AND m.author_id = ?2 AND m.content = ?3
+		AND (c.id = ?4 OR ?4 = '' AND m.external_id = c.thread_id AND c.space_id = ?5) ORDER BY mf.position`, ids[0], by, text, conversation, space)
+	var found string
+	sent, err := store.Collect(rows, err, func(r *sql.Rows) (id string, err error) { err = r.Scan(&found, &id); return id, err })
+	if err != nil || !slices.Equal(sent, ids) {
+		return "", err
+	}
+	return found, nil
 }
 
 // ToTask makes ids the files of a task, in this order. The caller has checked

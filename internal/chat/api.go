@@ -226,6 +226,12 @@ func (s *Service) post(ctx context.Context, a spaces.Actor, space, conversation,
 	if text = strings.TrimSpace(text); text == "" {
 		return "", apperr.New(apperr.CodeInvalid, "write something first")
 	}
+	// Sent once, even when the answer was lost and it is sent again.
+	if len(attach) > 0 {
+		if id, err = files.SentAs(ctx, s.st.Read(), a.UserID, space, conversation, text, attach); err != nil || id != "" {
+			return id, err
+		}
+	}
 	if err := s.spaces.Spend(ctx, a); err != nil {
 		return "", err
 	}

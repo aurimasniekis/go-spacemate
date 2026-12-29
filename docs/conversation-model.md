@@ -34,6 +34,13 @@ so, says so, and proposes nothing from half a discussion.
 These work also when it is turned off: `task` *what you need*, `tasks`,
 `status ORB-42`, `mine`, `space`, `spaces`, `new`, `cancel`, `help`.
 
+## Sending files again
+
+An upload goes with one message. When the answer to a send is lost, sending the
+same text with the same files again returns the conversation and does not repeat
+the message. With other text or other files the request is refused, and the
+problem's `errors` name the file: `sent_already` or `not_there`.
+
 ## Who can read it
 
 Conversations on the web and direct messages belong to the person who has them.

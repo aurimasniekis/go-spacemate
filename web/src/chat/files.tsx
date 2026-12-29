@@ -1,8 +1,9 @@
 import * as React from 'react'
 import { Button, Dialog, Text, formatBytes } from '@aurimasniekis/ts-x-ui'
+import { ApiError } from '@aurimasniekis/ts-x-ui/api'
 import { FileDropzone, FileInput, useFileUpload } from '@aurimasniekis/ts-x-ui/inputs'
 import { useQuery } from '@tanstack/react-query'
-import { Download, File as FileIcon } from 'lucide-react'
+import { Download, File as FileIcon, ImageOff, RotateCw } from 'lucide-react'
 import { api, client, type Schemas } from '@/api'
 
 type StoredFile = Schemas['FilesFile']
@@ -13,10 +14,23 @@ export function useAttachments() {
   const uploads = useFileUpload<StoredFile>({ path: '/files', field: 'file', multiple: true, concurrency: 2, maxSize: limits?.file_bytes })
   const { items } = uploads
   const most = limits?.message_files
-  const problem = most && items.length > most ? `A message may have at most ${most} files. Remove some.` : items.some((i) => i.status === 'failed') ? 'A file was not uploaded. Try it again or remove it.' : undefined
+  const failed = items.filter((i) => i.status === 'failed')
+  const coming = items.filter((i) => i.status === 'waiting' || i.status === 'uploading')
+  const [bad] = failed
+  const problem =
+    most && items.length > most
+      ? `A message may have at most ${most} files. Remove some.`
+      : bad && (failed.length === 1 ? `“${short(bad.file.name)}” was not uploaded. Try it again or remove it.` : `“${short(bad.file.name)}” and ${failed.length - 1} more were not uploaded. Try them again or remove them.`)
+  const [next] = coming
   return {
     ...uploads,
     problem,
+    /** Why the message cannot be sent yet, as far as the files are the reason. */
+    reason: problem ?? (next && `Wait for ${coming.length === 1 ? `“${short(next.file.name)}”` : `${coming.length} files`} to upload.`),
+    /** An error of a send, with the file it is about by its name. */
+    explain: (error: unknown): never => {
+      throw named(error, items)
+    },
     /** Every file has arrived, so the message can be sent. */
     ready: !problem && items.every((i) => i.status === 'done'),
     ids: items.flatMap((i) => (i.result ? [i.result.id] : [])),
@@ -26,6 +40,29 @@ export function useAttachments() {
 }
 
 export type Attachments = ReturnType<typeof useAttachments>
+
+/** A file name that leaves room for the rest of a sentence, with its ending. */
+function short(name: string) {
+  const c = Array.from(name)
+  return c.length <= 44 ? name : `${c.slice(0, 28).join('')}…${c.slice(-12).join('')}`
+}
+
+function named(error: unknown, items: { file: File; result?: StoredFile }[]) {
+  if (!(error instanceof ApiError)) return error
+  for (const field of error.fields) {
+    const at = /^body\.file_ids\[(\d+)\]$/.exec(field.field)
+    // As `ids` above counts them.
+    const item = at && items.filter((i) => i.result)[Number(at[1])]
+    if (!item) continue
+    const name = short(item.file.name)
+    const text =
+      field.message === 'sent_already'
+        ? `“${name}” was sent already, so your message may have arrived. Look at the conversation before you send again.`
+        : `“${name}” is not there any more. Remove it and add it again.`
+    return new ApiError(error.status, error.code, text, { requestId: error.requestId })
+  }
+  return error
+}
 
 /** The button that chooses files. On a phone it offers the camera and the pictures. */
 export function AttachButton({ files, disabled }: { files: Attachments; disabled?: boolean }) {
@@ -38,16 +75,18 @@ export function AttachButton({ files, disabled }: { files: Attachments; disabled
 
 /** How the chosen files are doing, each with a way to take it out or to try again. */
 export function AttachList({ files }: { files: Attachments }) {
+  const box = React.useRef<HTMLDivElement>(null)
+  const failed = files.items.filter((i) => i.status === 'failed').map((i) => i.id).join()
+  // The first that failed comes into view. Again when the others have arrived:
+  // their rows get lower then.
+  React.useEffect(() => {
+    if (failed) box.current?.querySelector('li:has([role=alert])')?.scrollIntoView({ block: 'nearest' })
+  }, [failed, files.busy])
   if (!files.items.length) return null
   return (
-    <div className="mx-auto mb-2 grid max-h-36 max-w-3xl grid-cols-1 gap-2 overflow-y-auto">
+    <div ref={box} className="mx-auto mb-2 grid max-h-36 max-w-3xl grid-cols-1 overflow-y-auto">
       {/* The list of the library's drop zone, without the zone: the box below takes dropped files itself. */}
       <FileDropzone uploads={files} onFiles={files.add} className="[&>[role=group]]:hidden" />
-      {files.problem && (
-        <Text size="meta" tone="secondary" role="status">
-          {files.problem}
-        </Text>
-      )}
     </div>
   )
 }
@@ -56,6 +95,44 @@ const address = (conversation: string, file: string) => client.url(`/conversatio
 
 /** The most room a small picture takes, in pixels. */
 const thumbnail = { width: 240, height: 180 }
+
+/** How long after a failed try a picture is asked for again. */
+const retries = [2_000, 8_000]
+
+/** A small picture, loaded when it comes near what is visible. It keeps its place whatever happens. */
+function Picture({ src, file, href, width, height, onOpen }: { src: string; file: StoredFile; href: string; width: number; height: number; onOpen: () => void }) {
+  const [{ load, failures, broken }, set] = React.useState({ load: 0, failures: 0, broken: false })
+  const wait = retries[failures]
+  React.useEffect(() => {
+    if (!broken || !wait) return
+    const timer = window.setTimeout(() => set((s) => ({ load: s.load + 1, failures: s.failures + 1, broken: false })), wait)
+    return () => window.clearTimeout(timer)
+  }, [broken, wait])
+  if (broken && !wait)
+    return (
+      <div className="grid max-w-full content-center justify-items-start gap-1 rounded-md border border-subtle p-2" style={{ minWidth: width, minHeight: height }}>
+        <Text size="meta" tone="secondary" className="flex items-center gap-1 break-words">
+          <ImageOff className="size-4 shrink-0" aria-hidden="true" /> {short(file.name)} could not be loaded.
+        </Text>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => set({ load: load + 1, failures: 0, broken: false })}>
+            <RotateCw aria-hidden="true" /> Try again
+          </Button>
+          <Button asChild size="sm">
+            <a href={href} download={file.name}>
+              <Download aria-hidden="true" /> Download
+            </a>
+          </Button>
+        </div>
+      </div>
+    )
+  return (
+    <button type="button" aria-label={`Show ${file.name}`} onClick={onOpen} className="block max-w-full cursor-zoom-in overflow-hidden rounded-md border border-subtle">
+      {/* Another address each time: a browser may remember that one failed. */}
+      <img src={load ? `${src}&try=${load}` : src} alt={file.name} loading="lazy" width={width} height={height} className="h-auto max-w-full" onError={() => set((s) => ({ ...s, broken: true }))} />
+    </button>
+  )
+}
 
 /** The files of one message: pictures small, everything else by name. Without links only the names are shown. */
 export function MessageFiles({ conversation, files, links }: { conversation: string; files: StoredFile[]; links: boolean }) {
@@ -71,9 +148,7 @@ export function MessageFiles({ conversation, files, links }: { conversation: str
             const scale = Math.min(1, thumbnail.width / f.width, thumbnail.height / f.height)
             return (
               <li key={f.id} className="max-w-full">
-                <button type="button" aria-label={`Show ${f.name}`} onClick={() => setOpen(f)} className="block max-w-full cursor-zoom-in overflow-hidden rounded-md border border-subtle">
-                  <img src={`${address(conversation, f.id)}?preview=true`} alt={f.name} width={Math.max(1, Math.round(f.width * scale))} height={Math.max(1, Math.round(f.height * scale))} className="h-auto max-w-full" />
-                </button>
+                <Picture src={`${address(conversation, f.id)}?preview=true`} file={f} href={address(conversation, f.id)} width={Math.max(1, Math.round(f.width * scale))} height={Math.max(1, Math.round(f.height * scale))} onOpen={() => setOpen(f)} />
               </li>
             )
           })}

@@ -43,7 +43,9 @@ First version.
   that need too much memory are kept as downloads
 - Files of any type can be sent in the web chat, up to the limits under Settings,
   Files. Images are shown, everything else is a download. The assistant cannot
-  open them yet, and tasks have none
+  open them yet, and tasks have none. Why a message cannot be sent yet is said
+  above the message box. Sending again after a lost answer does not repeat the
+  message
 - An API token that is narrowed to some spaces no longer reads its owner's
   private conversations of other spaces
 - A name in code after a mentioned first line of a private key no longer takes

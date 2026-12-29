@@ -118,7 +118,7 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
   }, [])
   const start = useAppMutation({
     mutationFn: async (sent: { text: string; file_ids: string[] }) => {
-      const c = await api.post('/conversations', { body: { space_id: space!.id, ...sent } })
+      const c = await api.post('/conversations', { body: { space_id: space!.id, ...sent } }).catch(files.explain)
       // This box stays, and stays busy, until the next page can be shown at
       // once: nothing typed meanwhile is lost. The message is sent, so a page
       // that could not be readied is no error. An answer that never comes does
@@ -135,6 +135,8 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
     // Here, not with `mutate`, whose callbacks are not called once the box is
     // gone. An ended session or another user is told about by itself.
     onError: (e) => {
+      // It may have arrived although the answer did not: the list shows it.
+      void client.invalidateQueries({ queryKey: ['conversations'] })
       if (here.current || (e instanceof ApiError && (e.status === 401 || e.code === 'user_changed'))) return
       announce(`${notSent}. ${errorMessage(e)}`, 'error')
     },
