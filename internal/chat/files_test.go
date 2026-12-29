@@ -282,15 +282,22 @@ func TestUploadsOfOneAtOnce(t *testing.T) {
 		}
 		defer func() { _ = conn.Close() }()
 		open = append(open, conn)
-		head := fmt.Sprintf("POST /api/v1/files HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n", token, h.Get("Content-Type"), len(body))
-		if _, err := conn.Write(append([]byte(head), body[:20]...)); err != nil {
+		head := fmt.Sprintf("POST /api/v1/files HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n", token, h.Get("Content-Type"), len(body))
+		if _, err := conn.Write([]byte(head)); err != nil {
+			t.Fatal(err)
+		}
+		// The server asks for the body once the upload has its place.
+		ready := make([]byte, len("HTTP/1.1 100 Continue\r\n\r\n"))
+		if _, err := io.ReadFull(conn, ready); err != nil || !strings.Contains(string(ready), " 100 ") {
+			t.Fatalf("%q: %v", ready, err)
+		}
+		if _, err := conn.Write(body[:20]); err != nil {
 			t.Fatal(err)
 		}
 	}
-	apptest.Eventually(t, "the refusal of a fourth upload", func() bool {
-		res := send(t, w.sarah, "POST", "/api/v1/files", bytes.NewReader(body), h)
-		return res.status == 429 && res.header.Get("Retry-After") != "" && strings.Contains(string(res.body), "uploading several files")
-	})
+	if res := send(t, w.sarah, "POST", "/api/v1/files", bytes.NewReader(body), h); res.status != 429 || res.header.Get("Retry-After") == "" || !strings.Contains(string(res.body), "uploading several files") {
+		t.Errorf("a fourth upload: %d %s", res.status, res.body)
+	}
 	// Somebody else goes on.
 	upload(t, w.admin, "b.txt", []byte("b"))
 	for _, conn := range open {
