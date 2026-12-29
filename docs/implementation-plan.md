@@ -4,9 +4,8 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 
 ## Not there yet
 
-- **Files and pictures** can be added in the web chat and to tasks on the web
-  only. The assistant cannot open them or put them into a task, SpaceMan does not
-  get them, and those of Slack and Telegram are not taken.
+- **Files that agents made** stay in SpaceMan. Only the text of a result can be
+  released to the requester.
 - **Proposals from the public**, without an account or a channel, are not
   possible.
 - **Slack over HTTP.** Only Socket Mode, and one workspace.
@@ -30,8 +29,9 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 | ---- | ------------ |
 | Boards, permissions, delivery, restarts | tests against the whole server |
 | Delivery, an outage, progress until done | a real SpaceMan, on the same machine |
+| Files for SpaceMan, results of agents | a server that pretends to be SpaceMan |
 | The interface | a browser, on a desktop and a phone, with accessibility checks |
 | The assistant | tests with a pretended Claude, and a few questions to the real one |
 | Slack and Telegram | servers that pretend to be them |
 
-Slack and Telegram have not been tried with real workspaces and bots yet.
+Uploading files to a real SpaceMan has not been tried yet. Slack and Telegram have not been tried with real workspaces and bots yet.
