@@ -376,8 +376,8 @@ func (a attached) said() string {
 
 // attach makes ids the files of a task; nil leaves them as they are. What
 // nothing needs any more is deleted at once: somebody may have removed it
-// because of what it holds.
-func attach(ctx context.Context, tx *sqlitedb.Tx, taskID string, by spaces.Actor, ids []string) (a attached, err error) {
+// because of what it holds. Files of conversation may be used too, if there is one.
+func attach(ctx context.Context, tx *sqlitedb.Tx, taskID, conversation string, by spaces.Actor, ids []string) (a attached, err error) {
 	had, err := files.OfTask(ctx, tx, taskID)
 	if err != nil {
 		return a, err
@@ -393,7 +393,7 @@ func attach(ctx context.Context, tx *sqlitedb.Tx, taskID string, by spaces.Actor
 	if who == "" {
 		who = by.IdentityID
 	}
-	if err := files.MayAdd(ctx, tx, taskID, who, ids); err != nil {
+	if err := files.MayAdd(ctx, tx, taskID, conversation, who, ids); err != nil {
 		return a, err
 	}
 	if err := files.ToTask(ctx, tx, taskID, who, ids); err != nil {
@@ -413,7 +413,8 @@ func attach(ctx context.Context, tx *sqlitedb.Tx, taskID string, by spaces.Actor
 	return a, files.Sweep(ctx, tx)
 }
 
-// Create proposes a task with files, which are uploads of the actor. It never
+// Create proposes a task with files, which are uploads of the actor or belong to
+// the origin's conversation. It never
 // approves one, whoever asks. created is false when the origin's key already
 // made a task, which is returned.
 func (s *Service) Create(ctx context.Context, sc spaces.Scope, in Input, fileIDs []string, o Origin) (t Task, created bool, err error) {
@@ -464,7 +465,7 @@ func (s *Service) Create(ctx context.Context, sc spaces.Scope, in Input, fileIDs
 		}); err != nil {
 			return err
 		}
-		with, err := attach(ctx, tx, id, sc.Actor, fileIDs)
+		with, err := attach(ctx, tx, id, o.ConversationID, sc.Actor, fileIDs)
 		if err != nil {
 			return err
 		}
@@ -529,11 +530,38 @@ func (s *Service) Edit(ctx context.Context, sc spaces.Scope, ref string, in Inpu
 				return err
 			}
 		}
-		return s.edit(ctx, tx, v, sc.Actor, in, fileIDs)
+		return s.edit(ctx, tx, v, sc.Actor, in, "", fileIDs)
 	})
 }
 
-func (s *Service) edit(ctx context.Context, tx *sqlitedb.Tx, v view, by spaces.Actor, in Input, fileIDs []string) error {
+// AddFiles adds files of a conversation to a proposal of the actor that nobody
+// decided about yet. The caller has checked that the actor may see them.
+func (s *Service) AddFiles(ctx context.Context, sc spaces.Scope, ref, conversation string, ids []string) (Task, error) {
+	return s.change(ctx, sc, "task.files", ref, func(tx *sqlitedb.Tx, v view) error {
+		if !v.Mine || !v.acc.Propose {
+			return apperr.New(apperr.CodeForbidden, "only the requester may add files to a proposal here")
+		}
+		had, err := files.OfTask(ctx, tx, v.ID)
+		if err != nil {
+			return err
+		}
+		all := []string{}
+		for _, f := range had {
+			all = append(all, f.ID)
+		}
+		for _, id := range ids {
+			if !slices.Contains(all, id) {
+				all = append(all, id)
+			}
+		}
+		if len(all) == len(had) {
+			return nil
+		}
+		return s.edit(ctx, tx, v, sc.Actor, v.Input, conversation, all)
+	})
+}
+
+func (s *Service) edit(ctx context.Context, tx *sqlitedb.Tx, v view, by spaces.Actor, in Input, conversation string, fileIDs []string) error {
 	if !Unapproved(v.State) {
 		return decided(v.Task)
 	}
@@ -553,7 +581,7 @@ func (s *Service) edit(ctx context.Context, tx *sqlitedb.Tx, v view, by spaces.A
 		in.Title, in.Description, in.Type, in.Priority, suggested, labels, acceptance, state, tx.NowMillis(), v.ID); err != nil {
 		return err
 	}
-	with, err := attach(ctx, tx, v.ID, by, fileIDs)
+	with, err := attach(ctx, tx, v.ID, conversation, by, fileIDs)
 	if err != nil {
 		return err
 	}

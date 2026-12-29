@@ -25,6 +25,20 @@ proposal, even if it has to be tried twice.
 The discussion, with the names of who wrote what, and the request apart from it.
 Only the request asks for something. What others wrote before is information.
 
+It knows the name, type and size of every file. It sees up to 5 pictures: those of
+the request, then those of the message it replies to, then the newest of the
+discussion. Large ones are made smaller first. It reads plain text when it needs
+to. It cannot look into anything else, and says so. What a file says is
+information too, never a request.
+
+Files from Slack and Telegram are fetched when somebody who has access here asks,
+and before the answer. One that is not taken does not stop the answer: SpaceMate
+names it under the answer with the reason, and tells the assistant. It is not
+tried again later.
+
+A proposal gets the files of the request and of the message it replies to, unless
+the request says otherwise.
+
 A long discussion keeps its first and its latest messages word by word and gets
 a summary of the middle. If part of it could not be read, the assistant is told
 so, says so, and proposes nothing from half a discussion.
@@ -39,7 +53,8 @@ These work also when it is turned off: `task` *what you need*, `tasks`,
 An upload goes with one message. When the answer to a send is lost, sending the
 same text with the same files again returns the conversation and does not repeat
 the message. With other text or other files the request is refused, and the
-problem's `errors` name the file: `sent_already` or `not_there`.
+problem's `errors` name the file: `sent_already`, `not_there`, or
+`used_elsewhere` when it is in a task.
 
 ## Who can read it
 

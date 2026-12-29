@@ -147,6 +147,12 @@ func New(st *store.Store, dir string) *Service {
 // before the first is read, and until the file is stored. So a reader that is
 // slow keeps the others out: give it one that is not, or set a deadline for it.
 func (s *Service) Save(ctx context.Context, by, name string, size int64, r io.Reader) (f File, err error) {
+	return s.keep(ctx, "", by, name, size, r)
+}
+
+// keep stores content as a new file, or as the file waiting, which a chat
+// platform announced.
+func (s *Service) keep(ctx context.Context, waiting, by, name string, size int64, r io.Reader) (f File, err error) {
 	cfg, err := settings.Files.Get(ctx, s.st.Read())
 	if err != nil {
 		return f, err
@@ -168,7 +174,7 @@ func (s *Service) Save(ctx context.Context, by, name string, size int64, r io.Re
 		s.used(held)
 		s.reading.Release(held)
 	}()
-	return s.save(ctx, cfg, by, name, size, r)
+	return s.save(ctx, cfg, waiting, by, name, size, r)
 }
 
 // used says that n bytes are not needed any more. The garbage collector would
@@ -195,7 +201,7 @@ func tooLarge(cfg settings.FilesValues) error {
 }
 
 // save reads, checks and stores a file of at most size bytes.
-func (s *Service) save(ctx context.Context, cfg settings.FilesValues, by, name string, size int64, r io.Reader) (f File, err error) {
+func (s *Service) save(ctx context.Context, cfg settings.FilesValues, waiting, by, name string, size int64, r io.Reader) (f File, err error) {
 	// The buffer has its full size at once: growing would need up to three
 	// times as much. ReadFrom wants some room even at the end.
 	buf := bytes.NewBuffer(make([]byte, 0, size+1+max(slack, bytes.MinRead)))
@@ -239,7 +245,17 @@ func (s *Service) save(ctx context.Context, cfg settings.FilesValues, by, name s
 		if err := room(ctx, tx, cfg, by, int64(len(c.content)), int64(len(c.preview)), tx.Now()); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO files (id, name, media_type, kind, size, preview_size, sha256, width, height, state, reason, checked, secrets_removed, source, added_by, created_at, expires_at)
+		if waiting != "" {
+			id = waiting
+			ok, err := store.Changed(ctx, tx, `UPDATE files SET media_type = ?, kind = ?, size = ?, preview_size = ?, sha256 = ?, width = ?, height = ?, state = 'stored', reason = ?, checked = ?, secrets_removed = ?,
+				source_ref = '' WHERE id = ? AND state = 'waiting'`, c.mediaType, c.kind, len(c.content), len(c.preview), hex.EncodeToString(sum[:]), c.width, c.height, c.reason, c.clean, c.secrets, id)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errNoFile
+			}
+		} else if _, err := tx.ExecContext(ctx, `INSERT INTO files (id, name, media_type, kind, size, preview_size, sha256, width, height, state, reason, checked, secrets_removed, source, added_by, created_at, expires_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'stored', ?, ?, ?, 'web', ?, ?, ?)`, id, cleanName(name), c.mediaType, c.kind, len(c.content), len(c.preview), hex.EncodeToString(sum[:]),
 			c.width, c.height, c.reason, c.clean, c.secrets, by, tx.NowMillis(), tx.Now().Add(unusedFor).UnixMilli()); err != nil {
 			return err
@@ -378,20 +394,27 @@ func ToMessage(ctx context.Context, tx *sqlitedb.Tx, message int64, by string, i
 const (
 	FileSent = "sent_already"
 	FileGone = "not_there"
+	FileUsed = "used_elsewhere"
 )
 
 // refused says why the upload at place i cannot be used for a row of the table.
 func refused(ctx context.Context, tx *sqlitedb.Tx, table string, i int, id, by string) error {
-	var sent int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+table+` r JOIN files f ON f.id = r.file_id WHERE f.id = ? AND f.added_by = ?`, id, by).Scan(&sent); err != nil {
+	var sent, proposed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM message_files r WHERE r.file_id = files.id), EXISTS (SELECT 1 FROM task_files r WHERE r.file_id = files.id)
+		FROM files WHERE id = ? AND added_by = ?`, id, by).Scan(&sent, &proposed); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	message := table == "message_files"
 	text, reason := "a file is not there any more; add it again", FileGone
 	switch {
-	case sent > 0 && table == "message_files":
+	case message && sent:
 		text, reason = "a file was sent already, so your message may have arrived; look at the conversation before you send again", FileSent
-	case sent > 0:
+	case !message && proposed:
 		text, reason = "a file is in a task already, so your proposal may have arrived; look at the board before you propose again", FileSent
+	case proposed:
+		text, reason = "a file is in a task already; add it again to send it here too", FileUsed
+	case sent:
+		text, reason = "a file was sent in a conversation already; add it again for the task", FileUsed
 	}
 	e := apperr.New(apperr.CodeInvalid, "%s", text)
 	e.Fields = []apperr.FieldError{{Field: fmt.Sprintf("body.file_ids[%d]", i), Message: reason}}
@@ -418,11 +441,14 @@ func SentAs(ctx context.Context, q settings.Querier, by, space, conversation, te
 
 // MayAdd refuses ids that are neither files of the task nor unused uploads of
 // by. Somebody who only knows the ID of a file cannot get at it through a task.
-func MayAdd(ctx context.Context, tx *sqlitedb.Tx, task, by string, ids []string) error {
+// conversation is the one a proposal is made in, whose files may be used too;
+// it is empty when there is none.
+func MayAdd(ctx context.Context, tx *sqlitedb.Tx, task, conversation, by string, ids []string) error {
 	for i, id := range ids {
 		var ok bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM task_files WHERE task_id = ? AND file_id = ?) OR EXISTS (SELECT 1 FROM files WHERE id = ? AND added_by = ? AND state = 'stored' AND expires_at > ?)`,
-			task, id, id, by, tx.NowMillis()).Scan(&ok); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM task_files WHERE task_id = ? AND file_id = ?) OR EXISTS (SELECT 1 FROM files WHERE id = ? AND added_by = ? AND state = 'stored' AND expires_at > ?)
+			OR EXISTS (SELECT 1 FROM message_files mf JOIN conversation_messages m ON m.seq = mf.message WHERE mf.file_id = ? AND m.conversation_id = ?)`,
+			task, id, id, by, tx.NowMillis(), id, conversation).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {

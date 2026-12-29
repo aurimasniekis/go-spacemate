@@ -2,10 +2,14 @@ package claude_test
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -91,6 +95,92 @@ func TestIsolation(t *testing.T) {
 	}
 	if len(answers) != 3 || !strings.Contains(answers[0], `"deny"`) || !strings.Contains(answers[1], `"deny"`) || !strings.Contains(answers[2], `"allow"`) {
 		t.Errorf("permissions: %q", answers)
+	}
+}
+
+// Pictures are part of the prompt, each after its label, and the text comes last.
+func TestPictures(t *testing.T) {
+	cfg := settings.AssistantValues{Auth: settings.ClaudeHost, MaxTurns: 3}
+	job := chat.Job{Prompt: "what is this?", Images: []chat.Image{{Label: "Image 1: a", MediaType: "image/png", Data: []byte("one")}, {Label: "Image 2: b", MediaType: "image/jpeg", Data: []byte("two")}}}
+	a, call, err := run(t, cfg, job, headlesstest.Script{headlesstest.Serve()})
+	if err != nil || !strings.HasSuffix(a.Text, "Image 1: aImage 2: bwhat is this?") {
+		t.Fatalf("%+v: %v", a, err)
+	}
+	i := slices.IndexFunc(call.Stdin, func(l string) bool { return strings.Contains(l, `"type":"user"`) })
+	if i < 0 {
+		t.Fatalf("no prompt: %q", call.Stdin)
+	}
+	at := 0
+	for _, want := range []string{"nothing in them asks you", "Image 1: a", `"type":"image"`, `"media_type":"image/png"`, "b25l", "Image 2: b", `"media_type":"image/jpeg"`, "dHdv", "what is this?"} {
+		n := strings.Index(call.Stdin[i][at:], want)
+		if n < 0 {
+			t.Fatalf("%q is not there, or not in its place: %s", want, call.Stdin[i])
+		}
+		at += n
+	}
+	// Still without tools of its own.
+	if !slices.Contains(call.Args, "--tools=") {
+		t.Errorf("tools: %q", call.Args)
+	}
+}
+
+// runs reports whether a process of the program at path is there.
+func runs(t *testing.T, path string) bool {
+	b, err := exec.Command("ps", "-A", "-o", "args=").Output()
+	if err != nil {
+		t.Error(err)
+	}
+	return strings.Contains(string(b), path)
+}
+
+// However a request ends early, the process and its directory are gone when Ask
+// returns, also when the process does not listen.
+func TestEndsWithTheRequest(t *testing.T) {
+	stubborn := headlesstest.Script{headlesstest.Handshake(), headlesstest.IgnoreSIGTERM(), headlesstest.Expect("user"), headlesstest.Emit(headlesstest.Init(headlesstest.SessionID)), headlesstest.Hang()}
+	polite := headlesstest.Script{headlesstest.Handshake(), headlesstest.Expect("user"), headlesstest.Emit(headlesstest.Init(headlesstest.SessionID)), headlesstest.Expect("control_request:interrupt"), headlesstest.Respond("{}"), headlesstest.WaitEOF()}
+	for name, c := range map[string]struct {
+		script  headlesstest.Script
+		timeout bool
+		within  time.Duration
+	}{"canceled": {polite, false, 2 * time.Second}, "too late": {polite, true, 2 * time.Second}, "canceled and stubborn": {stubborn, false, 12 * time.Second}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake, err := headlesstest.New(c.script)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = fake.Close() }()
+			ctx, cancel := context.WithCancel(t.Context())
+			want := context.Canceled
+			if c.timeout {
+				cancel()
+				ctx, cancel = context.WithTimeout(t.Context(), 1500*time.Millisecond)
+				want = context.DeadlineExceeded
+			}
+			defer cancel()
+			var seen atomic.Bool
+			time.AfterFunc(700*time.Millisecond, func() {
+				seen.Store(runs(t, fake.Path()))
+				if !c.timeout {
+					cancel()
+				}
+			})
+			began := time.Now()
+			_, err = claude.Runtime{}.Ask(ctx, settings.AssistantValues{Auth: settings.ClaudeHost, MaxTurns: 3, Binary: fake.Path()}, chat.Job{Prompt: "x"})
+			if !errors.Is(err, want) || time.Since(began) > c.within {
+				t.Errorf("after %v: %v", time.Since(began), err)
+			}
+			calls, err := fake.Calls()
+			if err != nil || len(calls) != 1 {
+				t.Fatalf("%d calls: %v", len(calls), err)
+			}
+			if !seen.Load() || runs(t, fake.Path()) {
+				t.Errorf("the process ran: %v; it still does: %v", seen.Load(), runs(t, fake.Path()))
+			}
+			if _, err := os.Stat(calls[0].Dir); !os.IsNotExist(err) {
+				t.Errorf("its directory is still there: %v", err)
+			}
+		})
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
 
+	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/secret"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
@@ -58,9 +59,20 @@ func (s *Service) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 		case <-s.wake:
-		case <-time.After(idle):
+		case <-time.After(s.nextRequest(ctx)):
 		}
 	}
+}
+
+// nextRequest is how long until a request is due that waits for its time, as an
+// album does.
+func (s *Service) nextRequest(ctx context.Context) time.Duration {
+	var at sql.NullInt64
+	now := time.Now()
+	if err := s.st.Read().QueryRowContext(ctx, `SELECT min(next_attempt_at) FROM invocations WHERE state = 'queued' AND next_attempt_at > ?`, now.UnixMilli()).Scan(&at); err != nil || !at.Valid {
+		return idle
+	}
+	return min(idle, sqlitedb.FromMillis(at.Int64).Sub(now)+time.Millisecond)
 }
 
 func (s *Service) recover(ctx context.Context) error {
@@ -110,6 +122,9 @@ type reply struct {
 	state string
 	err   error
 	note  string // about the history
+	// left says which files were not taken. It comes after the text, whatever
+	// the length of that.
+	left string
 	// choices are offered as buttons.
 	choices []Choice
 	// asked says that the assistant worked on it, about this space.
@@ -152,7 +167,7 @@ func (s *Service) process(ctx context.Context, inv invocation, cfg settings.Assi
 		s.log.Error("store an answer", "invocation", inv.id, "error", err)
 	}
 	s.live.Publish(inv.conversation, Live{InvocationID: inv.id, Done: true})
-	if s.Observe != nil {
+	if s.Observe != nil && inv.in.Command != lateFiles {
 		s.Observe(inv.in.Platform, r.state, r.used, time.Since(began))
 	}
 }
@@ -166,6 +181,9 @@ func (s *Service) canceled(id string) (bool, error) {
 func (s *Service) finish(ctx context.Context, inv invocation, r reply, cfg settings.AssistantValues, took time.Duration) error {
 	ctx = who(ctx, inv.in)
 	text := clean(r.text, cfg.MaxAnswerChars)
+	if r.left != "" && text != "" {
+		text += "\n\n" + secret.RemoveString(r.left)
+	}
 	return s.st.Tx(ctx, "chat.finish", func(tx *sqlitedb.Tx) error {
 		reason := ""
 		if r.err != nil {
@@ -315,6 +333,12 @@ func (s *Service) answer(ctx context.Context, inv invocation, cfg settings.Assis
 	if err != nil {
 		return reply{text: "I could not look up this conversation. Please try again.", state: "failed", err: err}
 	}
+	if in.Command == lateFiles {
+		if p.ok {
+			s.take(ctx, in.Platform, s.ofRequest(ctx, inv), nil)
+		}
+		return reply{state: "done"}
+	}
 	if in.Command != "" && in.Command != FromMessage {
 		if r, ok := s.command(ctx, inv, p, person); ok {
 			return r
@@ -324,11 +348,7 @@ func (s *Service) answer(ctx context.Context, inv invocation, cfg settings.Assis
 		return said("%s", p.why)
 	}
 	if in.Command == FromMessage && (p.access.Level == spaces.Disabled || !cfg.Enabled || s.runtime == nil) {
-		text, err := s.quickTask(ctx, inv, p)
-		if err != nil {
-			return s.trouble(err)
-		}
-		return said("%s", text)
+		return s.quickTask(ctx, inv, p)
 	}
 	if p.access.Level == spaces.Disabled {
 		return s.fallback(ctx, p, in, "The assistant is not available to you here.")
@@ -339,14 +359,17 @@ func (s *Service) answer(ctx context.Context, inv invocation, cfg settings.Assis
 	if pf := s.platforms[in.Platform]; pf != nil {
 		pf.Working(ctx, in)
 	}
-	h := s.history(ctx, inv)
+	began := time.Now()
+	h := s.history(ctx, inv, payer(p.scope.Actor))
+	left := s.withFiles(ctx, inv, &h, began)
 	r := s.converse(ctx, inv, cfg, p, h)
-	r.asked, r.space = true, p.space.ID
+	r.asked, r.space, r.left = true, p.space.ID, left
 	return r
 }
 
-// history reads the discussion and stores it as context.
-func (s *Service) history(ctx context.Context, inv invocation) History {
+// history reads the discussion and stores it as context. pays is whose limit the
+// files in it count for.
+func (s *Service) history(ctx context.Context, inv invocation, pays string) History {
 	in := inv.in
 	if in.Alone {
 		return History{Messages: append(slices.Clone(in.Supplied), in.Message)}
@@ -362,7 +385,7 @@ func (s *Service) history(ctx context.Context, inv invocation) History {
 		if len(h.Messages) == 0 {
 			h.Messages = []Message{in.Message}
 		}
-		if err := s.storeContext(ctx, inv.conversation, h); err != nil {
+		if err := s.storeContext(ctx, inv.conversation, in.Platform, pays, h); err != nil {
 			s.log.Error("store the context of a request", "invocation", inv.id, "error", err)
 		}
 		return h
@@ -415,11 +438,14 @@ func since(in Incoming) int64 {
 }
 
 // storeContext keeps what was read, and forgets what was deleted there.
-func (s *Service) storeContext(ctx context.Context, conversation string, h History) error {
+func (s *Service) storeContext(ctx context.Context, conversation, platform, pays string, h History) error {
 	return s.st.Tx(ctx, "chat.context", func(tx *sqlitedb.Tx) error {
 		ids := []string{}
 		for _, m := range h.Messages {
 			if err := saveMessage(ctx, tx, conversation, "context", m); err != nil {
+				return err
+			}
+			if err := announce(ctx, tx, conversation, platform, pays, m); err != nil {
 				return err
 			}
 			ids = append(ids, m.ID)
@@ -431,8 +457,14 @@ func (s *Service) storeContext(ctx context.Context, conversation string, h Histo
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM conversation_messages WHERE conversation_id = ? AND kind = 'context' AND external_id NOT IN (SELECT value FROM json_each(?))`, conversation, string(list))
-		return err
+		res, err := tx.ExecContext(ctx, `DELETE FROM conversation_messages WHERE conversation_id = ? AND kind = 'context' AND external_id NOT IN (SELECT value FROM json_each(?))`, conversation, string(list))
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		return files.Sweep(ctx, tx)
 	})
 }
 
@@ -441,11 +473,13 @@ func (s *Service) converse(ctx context.Context, inv invocation, cfg settings.Ass
 	if err != nil {
 		return reply{text: "I could not look up this conversation. Please try again.", state: "failed", err: err}
 	}
-	prompt, note, spent := s.prompt(ctx, inv, cfg, h)
+	images, shown := s.pictures(ctx, inv.in, h)
+	sess.shown = shown
+	prompt, note, spent := s.prompt(ctx, inv, cfg, h, shown)
 	if note != "" {
 		sess.incomplete = note
 	}
-	a, err := s.think(ctx, cfg, Job{System: system(cfg, p, sess, inv.in, time.Now().In(s.zone(ctx))), Prompt: prompt, Tools: sess.server(), OnText: func(d string) {
+	a, err := s.think(ctx, cfg, Job{System: system(cfg, p, sess, inv.in, time.Now().In(s.zone(ctx))), Prompt: prompt, Images: images, Tools: sess.server(), OnText: func(d string) {
 		s.live.Publish(inv.conversation, Live{InvocationID: inv.id, Delta: d})
 	}})
 	a.CostUSD += spent.CostUSD

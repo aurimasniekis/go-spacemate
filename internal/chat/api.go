@@ -229,7 +229,7 @@ func (s *Service) thread(ctx context.Context, c Conversation, admin bool) (t Thr
 		}
 	}
 	rows, err = q.QueryContext(ctx, `SELECT id, coalesce(json_extract(request, '$.message.id'), ''), state, error, history_note, coalesce((SELECT group_concat(DISTINCT tool) FROM assistant_tool_calls WHERE invocation_id = i.id), ''),
-		duration_ms, cost_usd, model, created_at FROM (SELECT * FROM invocations WHERE conversation_id = ? ORDER BY seq DESC LIMIT 200) i ORDER BY seq`, c.ID)
+		duration_ms, cost_usd, model, created_at FROM (SELECT * FROM invocations WHERE conversation_id = ? AND coalesce(json_extract(request, '$.command'), '') <> ? ORDER BY seq DESC LIMIT 200) i ORDER BY seq`, c.ID, lateFiles)
 	if t.Requests, err = store.Collect(rows, err, func(r *sql.Rows) (x Request, err error) {
 		var at int64
 		var tools string

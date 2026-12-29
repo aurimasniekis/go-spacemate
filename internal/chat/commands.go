@@ -18,7 +18,7 @@ import (
 const help = `I answer questions about this project and turn requests into task proposals. A person reviews every proposal in SpaceMate before anything happens.
 
 Just write what you need, or use a command:
-- **task** *what you need*: propose a task without the assistant
+- **task** *what you need*: propose a task without the assistant, with the files of your message
 - **tasks** *words*: the latest tasks, or those with these words
 - **status** *ORB-42*: how far a task is
 - **mine**: what you requested
@@ -106,7 +106,7 @@ func (s *Service) command(ctx context.Context, inv invocation, p place, who spac
 	var err error
 	switch in.Command {
 	case "task":
-		text, err = s.quickTask(ctx, inv, p)
+		return s.quickTask(ctx, inv, p), true
 	case "tasks":
 		text, err = s.tasksText(ctx, p, board.Query{Search: in.Args}, "No tasks found.")
 	case "mine":
@@ -202,19 +202,33 @@ func (s *Service) chooseSpace(ctx context.Context, in Incoming, p place, who spa
 	return said("You take part in no space called %q. `spaces` lists yours.", in.Args)
 }
 
-func (s *Service) quickTask(ctx context.Context, inv invocation, p place) (string, error) {
+func (s *Service) quickTask(ctx context.Context, inv invocation, p place) reply {
 	title, rest, _ := strings.Cut(strings.TrimSpace(inv.in.Args), "\n")
+	attached := s.ofRequest(ctx, inv)
+	if title == "" && inv.in.Command == FromMessage && len(attached) > 0 {
+		title = "Look at " + attached[0].Name
+	}
 	if title == "" {
-		return "Say what you need after the command, such as `task Make the font size adjustable`. The first line becomes the title.", nil
+		return said("Say what you need after the command, such as `task Make the font size adjustable`. The first line becomes the title.")
+	}
+	if p.access.Propose { // or it is refused below
+		s.take(ctx, inv.in.Platform, attached, nil)
+		attached = s.ofRequest(ctx, inv)
 	}
 	if r := []rune(title); len(r) > 200 {
 		title, rest = string(r[:197])+"…", title+"\n"+rest
 	}
-	t, _, err := s.propose(ctx, inv, p.scope.ForAssistant(), board.Input{Title: title, Description: rest, Type: "other", Priority: "normal"})
+	with, err := s.proposed(ctx, attached)
 	if err != nil {
-		return "", err
+		return s.trouble(err)
 	}
-	return fmt.Sprintf("Proposed [%s](%s): %s. It waits for review.", t.Key, s.board.Link(t), t.Title), nil
+	t, _, err := s.propose(ctx, inv, p.scope.ForAssistant(), board.Input{Title: title, Description: rest, Type: "other", Priority: "normal"}, with)
+	if err != nil {
+		return s.trouble(err)
+	}
+	r := said("Proposed [%s](%s): %s. It waits for review.", t.Key, s.board.Link(t), t.Title)
+	r.left = s.notTaken(ctx, attached)
+	return r
 }
 
 func (s *Service) tasksText(ctx context.Context, p place, q board.Query, nothing string) (string, error) {
