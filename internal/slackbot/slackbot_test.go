@@ -47,6 +47,13 @@ func setup(t *testing.T) *world {
 	w.assistant(map[string]any{})
 	w.admin.Put(200, "/api/v1/settings/slack", map[string]any{"enabled": true, "bot_token": slacktest.BotToken, "app_token": slacktest.AppToken}, nil)
 	w.Work()
+	t.Cleanup(func() {
+		for _, private := range []string{slacktest.BotToken, slacktest.AppToken, "/files/F"} {
+			if strings.Contains(w.Logs(), private) {
+				t.Errorf("%q is in the log", private)
+			}
+		}
+	})
 	for end := time.Now().Add(3 * time.Second); w.Slack.Status().State != "connected" || !w.slack.Connected(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("not connected: %+v", w.Slack.Status())

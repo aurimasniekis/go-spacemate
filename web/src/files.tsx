@@ -67,7 +67,9 @@ function named(error: unknown, items: { file: File; result?: StoredFile }[], kep
         ? kept === undefined
           ? `“${name}” was sent already, so your message may have arrived. Look at the conversation before you send again.`
           : `“${name}” is in a task already, so your proposal may have arrived. Look at the board before you propose again.`
-        : `“${name}” is not there any more. Remove it and add it again.`
+        : field.message === 'used_elsewhere'
+          ? `“${name}” is in a ${kept === undefined ? 'task' : 'conversation'} already. Remove it and add it again to use it here too.`
+          : `“${name}” is not there any more. Remove it and add it again.`
     return new ApiError(error.status, error.code, text, { requestId: error.requestId })
   }
   return error
@@ -131,8 +133,11 @@ function marks(f: StoredFile) {
   return said.join(', ')
 }
 
-/** Size of a file, or that it is gone, and its marks. */
-export const about = (f: StoredFile, marked?: boolean) => [f.state === 'removed' ? 'removed' : formatBytes(f.size), marked && marks(f)].filter(Boolean).join(', ')
+/** What is said instead of the size when the content is not there. */
+const absent: Partial<Record<StoredFile['state'], string>> = { removed: 'removed', waiting: 'not fetched yet', refused: 'not taken', failed: 'could not be fetched' }
+
+/** Size of a file, or that it is not there, and its marks. */
+export const about = (f: StoredFile, marked?: boolean) => [absent[f.state] ?? formatBytes(f.size), marked && marks(f)].filter(Boolean).join(', ')
 
 /** The most room a small picture takes, in pixels. */
 const thumbnail = { width: 240, height: 180 }

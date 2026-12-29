@@ -37,6 +37,24 @@ type Msg struct {
 	TS     string `json:"ts"`
 	Thread string `json:"thread_ts,omitempty"`
 	Sub    string `json:"subtype,omitempty"`
+	Files  []File `json:"files,omitempty"`
+}
+
+// File is a file of a message, as Slack describes it.
+type File struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Size     int    `json:"size"`
+	Mode     string `json:"mode,omitempty"`
+	External bool   `json:"is_external,omitempty"`
+	URL      string `json:"url_private_download,omitempty"`
+}
+
+type content struct {
+	b        []byte
+	redirect string
+	failures int           // how often it answers 503 first
+	hold     chan struct{} // answers when it is closed
 }
 
 // Post is what the bot sent.
@@ -69,6 +87,10 @@ type Server struct {
 	fail map[string]string
 	// limit answers a method once with 429.
 	limit map[string]int
+	// Scopes is what the bot was allowed.
+	Scopes   string
+	contents map[string]*content
+	fetched  map[string]int
 }
 
 // New starts it for a test.
@@ -82,7 +104,8 @@ func New(tb testing.TB) *Server {
 // Start starts it for whoever closes it, such as the demo.
 func Start() *Server {
 	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, emails: map[string]email{}, calls: map[string]int{}, PageSize: 200,
-		fail: map[string]string{}, limit: map[string]int{}}
+		fail: map[string]string{}, limit: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{},
+		Scopes: "app_mentions:read,chat:write,users:read,channels:history,files:read"}
 	s.srv = httptest.NewServer(s)
 	return s
 }
@@ -115,6 +138,77 @@ func (s *Server) Say(channel string, m Msg) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.channels[channel] = append(s.channels[channel], m)
+}
+
+// Upload adds a file, which a message can name then.
+func (s *Server) Upload(id, name string, b []byte) File {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.contents[id] = &content{b: b}
+	return File{ID: id, Name: name, Size: len(b), URL: s.srv.URL + "/files/" + id}
+}
+
+// Redirect sends whoever fetches a file to another address.
+func (s *Server) Redirect(id, to string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.contents[id].redirect = to
+}
+
+// Break makes the next n downloads of a file fail.
+func (s *Server) Break(id string, n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.contents[id].failures = n
+}
+
+// Hold makes the downloads of a file wait until release is called.
+func (s *Server) Hold(id string) (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := make(chan struct{})
+	s.contents[id].hold = c
+	return sync.OnceFunc(func() { close(c) })
+}
+
+// Fetched counts the downloads of a file.
+func (s *Server) Fetched(id string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fetched[id]
+}
+
+func (s *Server) file(w http.ResponseWriter, r *http.Request, id string) {
+	s.mu.Lock()
+	s.fetched[id]++
+	c := s.contents[id]
+	var now content
+	if c != nil {
+		now = *c
+		if c.failures > 0 {
+			c.failures--
+		}
+	}
+	s.mu.Unlock()
+	switch {
+	case r.Header.Get("Authorization") != "Bearer "+BotToken:
+		w.WriteHeader(http.StatusForbidden)
+	case c == nil:
+		w.WriteHeader(http.StatusNotFound)
+	case now.redirect != "":
+		http.Redirect(w, r, now.redirect, http.StatusFound)
+	case now.failures > 0:
+		w.WriteHeader(http.StatusServiceUnavailable)
+	default:
+		if now.hold != nil {
+			select {
+			case <-now.hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		_, _ = w.Write(now.b)
+	}
 }
 
 // Edit changes a message.
@@ -182,13 +276,13 @@ func (s *Server) Event(event map[string]any) bool {
 // Mention says something to the bot in a channel and sends the event.
 func (s *Server) Mention(channel string, m Msg) bool {
 	s.Say(channel, m)
-	return s.Event(map[string]any{"type": "app_mention", "user": m.User, "text": m.Text, "ts": m.TS, "thread_ts": m.Thread, "channel": channel, "event_ts": m.TS, "bot_id": m.BotID})
+	return s.Event(map[string]any{"type": "app_mention", "user": m.User, "text": m.Text, "ts": m.TS, "thread_ts": m.Thread, "channel": channel, "event_ts": m.TS, "bot_id": m.BotID, "files": m.Files})
 }
 
 // Message sends the event of an ordinary message.
 func (s *Server) Message(channel, kind string, m Msg) bool {
 	s.Say(channel, m)
-	return s.Event(map[string]any{"type": "message", "user": m.User, "text": m.Text, "ts": m.TS, "thread_ts": m.Thread, "channel": channel, "channel_type": kind, "event_ts": m.TS, "bot_id": m.BotID, "subtype": m.Sub})
+	return s.Event(map[string]any{"type": "message", "user": m.User, "text": m.Text, "ts": m.TS, "thread_ts": m.Thread, "channel": channel, "channel_type": kind, "event_ts": m.TS, "bot_id": m.BotID, "subtype": m.Sub, "files": m.Files})
 }
 
 // Slash sends the slash command.
@@ -203,7 +297,7 @@ func (s *Server) Slash(channel, user, text string) bool {
 // Shortcut sends the message shortcut.
 func (s *Server) Shortcut(channel, user string, m Msg) bool {
 	return s.push("interactive", map[string]any{"type": "message_action", "callback_id": "create_task", "trigger_id": "s" + m.TS, "team": map[string]any{"id": Team},
-		"channel": map[string]any{"id": channel, "name": "general"}, "user": map[string]any{"id": user, "team_id": Team}, "message": map[string]any{"type": "message", "user": m.User, "text": m.Text, "ts": m.TS, "thread_ts": m.Thread}})
+		"channel": map[string]any{"id": channel, "name": "general"}, "user": map[string]any{"id": user, "team_id": Team}, "message": map[string]any{"type": "message", "user": m.User, "text": m.Text, "ts": m.TS, "thread_ts": m.Thread, "files": m.Files}})
 }
 
 func (s *Server) push(kind string, payload any) bool {
@@ -264,6 +358,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.socket(w, r)
 		return
 	}
+	if id, ok := strings.CutPrefix(r.URL.Path, "/files/"); ok {
+		s.file(w, r, id)
+		return
+	}
 	method := strings.TrimPrefix(r.URL.Path, "/api/")
 	_ = r.ParseForm()
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -299,7 +397,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f := r.Form
 	switch method {
 	case "auth.test":
-		w.Header().Set("X-OAuth-Scopes", "app_mentions:read,chat:write,users:read,channels:history")
+		w.Header().Set("X-OAuth-Scopes", s.Scopes)
 		answer(map[string]any{"ok": true, "url": "https://example.slack.com/", "team": "Example", "user": "spacemate", "team_id": Team, "user_id": Bot, "bot_id": "BBOT"})
 	case "apps.connections.open":
 		answer(map[string]any{"ok": true, "url": strings.Replace(s.srv.URL, "http", "ws", 1) + "/socket"})
@@ -321,7 +419,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		list := []Msg{}
 		for _, m := range s.channels[f.Get("channel")] {
 			in := method == "conversations.history" && m.Thread == "" || method == "conversations.replies" && (m.TS == f.Get("ts") || m.Thread == f.Get("ts"))
-			if in && (f.Get("latest") == "" || m.TS <= f.Get("latest")) {
+			if in && (f.Get("latest") == "" || m.TS <= f.Get("latest")) && m.TS >= f.Get("oldest") {
 				list = append(list, m)
 			}
 		}
@@ -340,6 +438,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.channels[f.Get("channel")] = append(s.channels[f.Get("channel")], Msg{User: Bot, BotID: "BBOT", Text: f.Get("text"), TS: ts, Thread: f.Get("thread_ts")})
 		}
 		answer(map[string]any{"ok": true, "channel": f.Get("channel"), "ts": ts, "message_ts": ts})
+	case "files.info":
+		id := f.Get("file")
+		c := s.contents[id]
+		if c == nil {
+			refuse("file_not_found")
+			return
+		}
+		answer(map[string]any{"ok": true, "file": File{ID: id, Size: len(c.b), URL: s.srv.URL + "/files/" + id}})
 	case "reactions.add":
 		answer(map[string]any{"ok": true})
 	default:

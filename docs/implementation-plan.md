@@ -6,6 +6,10 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 
 - **Files that agents made** stay in SpaceMan. Only the text of a result can be
   released to the requester.
+- **What the assistant can open** are pictures and plain text. It cannot look into
+  PDFs, office documents, audio or video.
+- **Files of real workspaces.** Taking files from Slack and Telegram is tested
+  against imitations of both, not with a real workspace or bot yet.
 - **Proposals from the public**, without an account or a channel, are not
   possible.
 - **Slack over HTTP.** Only Socket Mode, and one workspace.

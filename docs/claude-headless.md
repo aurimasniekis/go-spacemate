@@ -23,7 +23,8 @@ a configuration directory of its own.
 
 ## What the process may do
 
-- It has none of Claude Code's own tools: no shell, no files, no web.
+- It has none of Claude Code's own tools: no shell, no files, no web. Pictures
+  come with the prompt, and text files through a tool of SpaceMate.
 - It reads no settings, plugins, skills or MCP servers of the machine.
 - It works in an empty directory that is deleted afterwards.
 - It gets a short list of environment variables. SpaceMate's own secrets are not
@@ -41,7 +42,8 @@ container, which is read-only and without privileges.
 
 | Reads | Changes |
 | ----- | ------- |
-| the current thread and who takes part | propose a task |
+| the current thread and who takes part | propose a task, with files of the thread |
+| the text of a plain text file in the thread, its first 40,000 characters | add files of the thread to a proposal of this person |
 | tasks, their status and discussion, similar tasks | reword or withdraw a proposal of this person |
 | counts and recent changes of the space | comment on a task for this person |
 | documents you selected, if the [level](inquiry-role.md) allows | |

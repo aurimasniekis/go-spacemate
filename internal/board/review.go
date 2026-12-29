@@ -177,7 +177,7 @@ func (s *Service) Approve(ctx context.Context, sc spaces.Scope, ref string, in A
 		}
 		if in.Changes != nil {
 			v.Mine = false // a reviewer's wording, even of their own proposal
-			if err := s.edit(ctx, tx, v, sc.Actor, *in.Changes, nil); err != nil {
+			if err := s.edit(ctx, tx, v, sc.Actor, *in.Changes, "", nil); err != nil {
 				return err
 			}
 		}

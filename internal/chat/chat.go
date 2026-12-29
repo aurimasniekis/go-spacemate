@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"sync"
 	"time"
@@ -49,7 +50,15 @@ type Message struct {
 	Text       string    `json:"text"`
 	ReplyTo    string    `json:"reply_to,omitempty"`
 	At         time.Time `json:"at"`
+
+	// Attached is what the platform says about the files of the message.
+	Attached []files.Announced `json:"-"`
+	// Files are the same files as they are stored.
+	Files []files.File `json:"-"`
 }
+
+// OnlyFiles stands for the text of a message that has none.
+const OnlyFiles = "(no text, only files)"
 
 // Incoming is a message somebody addressed to SpaceMate. Only what is one may
 // become an Incoming: adapters leave everything else alone.
@@ -87,6 +96,11 @@ type Incoming struct {
 	Alone bool `json:"alone,omitempty"`
 	// Files are uploads of Actor that go with Message, as the web sends them.
 	Files []string `json:"files,omitempty"`
+	// Album says that Message is one of several that belong together and share
+	// Key. The first waits for the others.
+	Album bool `json:"album,omitempty"`
+	// Unsure says that the platform may not have told which files Message has.
+	Unsure bool `json:"unsure,omitempty"`
 }
 
 // Destination is where a message goes. The adapter adds the mention itself.
@@ -130,6 +144,14 @@ type Platform interface {
 	Working(ctx context.Context, in Incoming)
 }
 
+// Fetcher is a platform whose messages have files.
+type Fetcher interface {
+	// Fetch writes the content of the file at ref, which is from an Announced of
+	// this platform. ctx has a deadline. A files.NotTaken says that trying again
+	// does not help. No error may hold a token or an address.
+	Fetch(ctx context.Context, ref string, w io.Writer) error
+}
+
 // PermanentError is an error of Send that trying again cannot repair.
 type PermanentError struct{ Err error }
 
@@ -145,12 +167,23 @@ type RetryError struct {
 func (e RetryError) Error() string { return e.Err.Error() }
 func (e RetryError) Unwrap() error { return e.Err }
 
+// RetryAfter is the time to wait.
+func (e RetryError) RetryAfter() time.Duration { return e.After }
+
 // Job is a question for the assistant.
 type Job struct {
 	System, Prompt string
+	Images         []Image
 	Tools          *mcp.Server // nil: none
 	// OnText hears the answer as it grows; it may be nil.
 	OnText func(delta string)
+}
+
+// Image is a picture the assistant sees.
+type Image struct {
+	Label     string // in front of it: its number, name and author
+	MediaType string
+	Data      []byte
 }
 
 // Answer is what the assistant said and used.
@@ -225,6 +258,9 @@ func (s *Service) Accept(ctx context.Context, in Incoming) (id string, err error
 	if err != nil {
 		return "", err
 	}
+	if in.Message.Text == "" && len(in.Message.Attached) > 0 {
+		in.Message.Text = OnlyFiles
+	}
 	var conv string
 	err = s.st.Tx(ctx, "chat.accept", func(tx *sqlitedb.Tx) error {
 		var known int
@@ -233,62 +269,83 @@ func (s *Service) Accept(ctx context.Context, in Incoming) (id string, err error
 		}
 		if known > 0 {
 			id = ""
+			if in.Album {
+				return s.join(ctx, tx, in)
+			}
 			return nil
 		}
-		requester := in.Actor.UserID
-		var identity string
-		if in.Platform != Web {
-			who, err := s.spaces.Meet(ctx, tx, in.Person)
-			if err != nil {
-				return err
-			}
-			requester, identity = who.ID, who.ID
-			if !in.Private {
-				if err := s.spaces.Discovered(ctx, tx, in.Platform, in.Installation, in.ChannelID, in.TopicID, in.ChannelName); err != nil {
-					return err
-				}
-			}
-			if in.Private {
-				in.Actor = who.Actor()
-			}
-		}
-		var space string
-		if conv, space, err = s.conversation(ctx, tx, in, identity); err != nil {
-			return err
-		}
-		if over, err := s.over(ctx, tx, requester, space); err != nil {
-			return err
-		} else if over && in.Command == "" {
-			in.Command = limited
-		}
-		if err := saveMessage(ctx, tx, conv, "trigger", in.Message); err != nil {
-			return err
-		}
-		if len(in.Files) > 0 {
-			var seq int64
-			if err := tx.QueryRowContext(ctx, `SELECT seq FROM conversation_messages WHERE conversation_id = ? AND external_id = ?`, conv, in.Message.ID).Scan(&seq); err != nil {
-				return err
-			}
-			if err := files.ToMessage(ctx, tx, seq, in.Actor.UserID, in.Files); err != nil {
-				return err
-			}
-		}
-		request, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO invocations (id, seq, dedupe_key, conversation_id, requester, space_id, request, state, next_attempt_at, created_at)
-			VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM invocations), ?, ?, ?, ?, ?, 'queued', ?, ?)`, id, in.Key, conv, requester, space, string(request), tx.NowMillis(), tx.NowMillis()); err != nil {
-			return err
-		}
-		tx.AfterCommit(func() { kick(s.wake) })
-		return s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: conv})
+		conv, err = s.add(ctx, tx, id, &in)
+		return err
 	})
 	if err == nil && id != "" && in.Command == "cancel" && in.Private {
 		// Now: the command itself waits behind what it should stop.
 		_, err = s.cancel(ctx, conv, id)
 	}
 	return id, err
+}
+
+// add stores a new request and its message, and returns its conversation.
+func (s *Service) add(ctx context.Context, tx *sqlitedb.Tx, id string, in *Incoming) (string, error) {
+	requester, pays := in.Actor.UserID, in.Actor.UserID
+	var identity string
+	if in.Platform != Web {
+		who, err := s.spaces.Meet(ctx, tx, in.Person)
+		if err != nil {
+			return "", err
+		}
+		requester, identity, pays = who.ID, who.ID, payer(who.Actor())
+		if !in.Private {
+			if err := s.spaces.Discovered(ctx, tx, in.Platform, in.Installation, in.ChannelID, in.TopicID, in.ChannelName); err != nil {
+				return "", err
+			}
+		}
+		if in.Private {
+			in.Actor = who.Actor()
+		}
+	}
+	conv, space, err := s.conversation(ctx, tx, *in, identity)
+	if err != nil {
+		return "", err
+	}
+	if over, err := s.over(ctx, tx, requester, space); err != nil {
+		return "", err
+	} else if over && in.Command == "" {
+		in.Command = limited
+	}
+	for _, m := range in.Supplied {
+		if err := supply(ctx, tx, conv, in.Platform, pays, m); err != nil {
+			return "", err
+		}
+	}
+	if err := saveMessage(ctx, tx, conv, "trigger", in.Message); err != nil {
+		return "", err
+	}
+	if err := announce(ctx, tx, conv, in.Platform, pays, in.Message); err != nil {
+		return "", err
+	}
+	if len(in.Files) > 0 {
+		var seq int64
+		if err := tx.QueryRowContext(ctx, `SELECT seq FROM conversation_messages WHERE conversation_id = ? AND external_id = ?`, conv, in.Message.ID).Scan(&seq); err != nil {
+			return "", err
+		}
+		if err := files.ToMessage(ctx, tx, seq, in.Actor.UserID, in.Files); err != nil {
+			return "", err
+		}
+	}
+	request, err := json.Marshal(in)
+	if err != nil {
+		return "", err
+	}
+	due := tx.Now()
+	if in.Album {
+		due = due.Add(albumWait)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO invocations (id, seq, dedupe_key, conversation_id, requester, space_id, request, state, next_attempt_at, created_at)
+		VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM invocations), ?, ?, ?, ?, ?, 'queued', ?, ?)`, id, in.Key, conv, requester, space, string(request), due.UnixMilli(), tx.NowMillis()); err != nil {
+		return "", err
+	}
+	tx.AfterCommit(func() { kick(s.wake) })
+	return conv, s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: conv})
 }
 
 // over reports whether the person or the space used up its hour.
