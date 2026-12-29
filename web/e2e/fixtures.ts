@@ -54,8 +54,16 @@ export async function csrf(page: Page) {
 /** goodPage checks accessibility that nothing scrolls sideways, and that the page ends where its content does. */
 export async function goodPage(page: Page) {
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
-  // Colours in the middle of a transition are not the page's colours.
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished)))
+  // Colours in the middle of a transition are not the page's colours. Waiting
+  // for those that run is not enough: a button that loads again, as after a live
+  // update, starts to fade back in between that and the check. So there are none
+  // from here on. A constructed sheet, which the Content-Security-Policy allows.
+  await page.evaluate(async () => {
+    const still = new CSSStyleSheet()
+    still.replaceSync('*, ::before, ::after { transition: none !important }')
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, still]
+    await Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished))
+  })
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   expect.soft(violations.map((v) => `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} ${n.html.slice(0, 160)} ${n.failureSummary}`).join('\n  ')}`), page.url()).toEqual([])
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
