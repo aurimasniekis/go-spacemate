@@ -70,7 +70,33 @@ test('files go with a proposal, and the approval names those that were not check
     d.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }))
   })
   await expect(list.getByText('Done')).toHaveCount(5)
+  // Dropped beside the form: the browser does not open it in place of the page.
+  const taken = await page.evaluate(() =>
+    ['dragover', 'drop'].map((type) => {
+      const data = new DataTransfer()
+      data.items.add(new File(['beside'], 'beside.log', { type: 'text/plain' }))
+      return !document.body.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }))
+    }),
+  )
+  expect(taken).toEqual([true, true])
+  await expect(list.getByText('Done')).toHaveCount(5)
+  // While it is saved, nothing can be typed or added that would be left out.
+  let save = () => {}
+  const held = new Promise<void>((resolve) => (save = resolve))
+  await page.route('**/api/v1/spaces/*/tasks', async (route) => {
+    await held
+    await route.continue()
+  })
   await propose.click()
+  await expect(form.getByLabel('Title')).toBeDisabled()
+  await expect(form.getByRole('button', { name: 'Remove dropped.log' })).toBeDisabled()
+  await form.evaluate((d) => {
+    const data = new DataTransfer()
+    data.items.add(new File(['late'], 'too late.log', { type: 'text/plain' }))
+    d.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }))
+  })
+  await expect(list.getByRole('listitem')).toHaveCount(5)
+  save()
   await expect(form).toBeHidden()
   const task = await taskCalled(page, title)
 
@@ -116,7 +142,10 @@ test('files go with a proposal, and the approval names those that were not check
   await expect(dialog.getByRole('list', { name: 'Not checked' }).getByRole('listitem')).toHaveText(['invoice 2026.pdf', 'export.zip'])
   await seen(dialog.getByRole('list', { name: 'Not checked' }).getByText('export.zip'))
   await seen(dialog.getByText('Pictures and PDF files can show passwords'))
-  await seen(dialog.getByText('The files stay in SpaceMate. SpaceMan does not get them.'))
+  const stays = dialog.getByText('The files stay in SpaceMate. SpaceMan does not get them.')
+  await seen(stays)
+  // Above the names, so that a long list does not push it out of view.
+  expect((await stays.boundingBox())!.y).toBeLessThan((await dialog.getByRole('list', { name: 'Not checked' }).boundingBox())!.y)
   await expect(approve).toBeEnabled()
   await goodPage(review)
   await picture(review, `task-files-approval-${info.project.name}`)

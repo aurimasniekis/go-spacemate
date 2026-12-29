@@ -39,6 +39,8 @@ function FilesToApprove({ task, files }: { task: Task; files: StoredFile[] }) {
     <section aria-label="Files" className="grid grid-cols-1 gap-3">
       <Notice tone={unchecked.length || pictures ? 'warning' : 'info'} icon title="Look at the files before you approve">
         <div className="grid grid-cols-1 gap-2">
+          {/* First: a long list of names would push it out of view on a small phone. */}
+          <p>The files stay in SpaceMate. SpaceMan does not get them.</p>
           {!!unchecked.length && (
             <div>
               <p>SpaceMate could not check {unchecked.length === 1 ? 'this file' : 'these files'} for passwords and location data:</p>
@@ -50,7 +52,6 @@ function FilesToApprove({ task, files }: { task: Task; files: StoredFile[] }) {
             </div>
           )}
           {pictures && <p>Pictures and PDF files can show passwords and other secrets. SpaceMate does not notice that.</p>}
-          <p>The files stay in SpaceMate. SpaceMan does not get them.</p>
         </div>
       </Notice>
       <ShownFiles of={`/tasks/${encodeURIComponent(task.id)}`} files={files} marked />
