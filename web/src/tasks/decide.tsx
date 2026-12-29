@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Button, Dialog, Input, KVList, Notice, NativeSelect, Select, Skeleton, Text, Textarea, Field } from '@aurimasniekis/ts-x-ui'
-import { errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { errorMessage } from '@aurimasniekis/ts-x-ui/api'
 import { Markdown } from '@aurimasniekis/ts-x-ui/markdown'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Schemas } from '@/api'
@@ -8,6 +8,7 @@ import { ShownFiles, type StoredFile } from '@/files'
 import { options, priorities, types } from './meta'
 import { changed, spacesQuery, type Task } from './queries'
 import { OffBecause } from './task-form'
+import { useSenderMutation } from '@/sender'
 
 export type Decision = 'approve' | 'edit' | 'question' | 'reject' | 'duplicate' | 'move'
 
@@ -72,7 +73,7 @@ function ApproveDialog({ task, stale, edit, onClose }: { task: Task; stale: bool
   const [priority, setPriority] = React.useState(task.priority)
   const [comment, setComment] = React.useState('')
   const [change, setChange] = React.useState({ title: task.title, description: task.description ?? '', type: task.type, acceptance: (task.acceptance_criteria ?? []).join('\n') })
-  const approve = useAppMutation({
+  const approve = useSenderMutation({
     mutationFn: () => {
       const changes: Schemas['BoardInput'] | undefined = edit
         ? { title: change.title, description: change.description, type: change.type, priority: task.priority, labels: task.labels, acceptance_criteria: change.acceptance.split('\n').map((l) => l.trim()).filter(Boolean) }
@@ -172,7 +173,7 @@ function OtherDialog({ task, stale, decision, onClose }: { task: Task; stale: bo
   const t = texts[decision]
   const [text, setText] = React.useState('')
   const spaces = useQuery({ ...spacesQuery, enabled: decision === 'move' })
-  const act = useAppMutation({
+  const act = useSenderMutation({
     mutationFn: (): Promise<unknown> => {
       const path = { id: task.id }
       switch (decision) {

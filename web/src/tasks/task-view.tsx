@@ -1,6 +1,5 @@
 import * as React from 'react'
 import { Avatar, Button, Card, Code, ExternalLink, Input, KVList, DropdownMenu, Notice, RelativeTime, Text, Textarea, Timeline } from '@aurimasniekis/ts-x-ui'
-import { useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { Markdown } from '@aurimasniekis/ts-x-ui/markdown'
 import { useConfirm } from '@aurimasniekis/ts-x-ui/notifications'
 import { useQuery } from '@tanstack/react-query'
@@ -12,6 +11,7 @@ import { DeliveryBadge, Labels, PriorityLabel, sources, StateBadge, states, Type
 import { changed, spacesQuery, type Task, type TaskDetail } from './queries'
 import { Outcome } from './release'
 import { Similar, TaskDialog } from './task-form'
+import { useSenderMutation } from '@/sender'
 
 /** The buttons of a task for whoever looks at it. */
 export function TaskActions({ task }: { task: TaskDetail }) {
@@ -21,7 +21,7 @@ export function TaskActions({ task }: { task: TaskDetail }) {
   const confirm = useConfirm()
   const { review } = task.access
   const open = undecided.includes(task.state)
-  const act = useAppMutation({
+  const act = useSenderMutation({
     mutationFn: (what: 'ready' | 'archive' | 'reopen' | 'withdraw'): Promise<unknown> => {
       const path = { id: task.id }
       const body = { revision: task.revision, version: task.version }
@@ -143,7 +143,7 @@ function Delivery({ task }: { task: TaskDetail }) {
   const d = task.submitted!
   const [item, setItem] = React.useState('')
   const confirm = useConfirm()
-  const resolve = useAppMutation({ mutationFn: (body: { action: 'retry' | 'confirm' | 'send_again' | 'without_files'; inbox_item_id?: string }) => api.post('/tasks/{id}/delivery', { path: { id: task.id }, body }), success: 'Noted.', invalidate: changed })
+  const resolve = useSenderMutation({ mutationFn: (body: { action: 'retry' | 'confirm' | 'send_again' | 'without_files'; inbox_item_id?: string }) => api.post('/tasks/{id}/delivery', { path: { id: task.id }, body }), success: 'Noted.', invalidate: changed })
   const again = async () =>
     (await confirm({ title: `Send ${task.key} again?`, description: 'Only do this when you looked into the inbox in SpaceMan and it is not there. Otherwise SpaceMan gets it twice.', confirmLabel: 'It is not there, send it' })) && resolve.mutate({ action: 'send_again' })
   const files = d.files ?? []
@@ -204,7 +204,7 @@ function Delivery({ task }: { task: TaskDetail }) {
 
 function Discussion({ task }: { task: TaskDetail }) {
   const [text, setText] = React.useState('')
-  const send = useAppMutation({ mutationFn: (body: string) => api.post('/tasks/{id}/comments', { path: { id: task.id }, body: { body } }), success: 'Your comment was added.', invalidate: changed })
+  const send = useSenderMutation({ mutationFn: (body: string) => api.post('/tasks/{id}/comments', { path: { id: task.id }, body: { body } }), success: 'Your comment was added.', invalidate: changed })
   const id = React.useId()
   return (
     <section aria-labelledby={id} className="grid grid-cols-1 gap-4">

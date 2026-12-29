@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Button, Dialog, Notice, Text } from '@aurimasniekis/ts-x-ui'
-import { useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { errorMessage } from '@aurimasniekis/ts-x-ui/api'
 import { serverSubmit, useAppForm } from '@aurimasniekis/ts-x-ui/forms'
 import { useDebounced } from '@aurimasniekis/ts-x-ui/hooks'
 import { NavLink, UnsavedChangesGuard } from '@aurimasniekis/ts-x-ui/navigation'
@@ -11,8 +11,15 @@ import { api, type Schemas } from '@/api'
 import { about, AttachButton, AttachList, takesFiles, useAttachments, type StoredFile } from '@/files'
 import { options, priorities, StateBadge, types } from './meta'
 import { changed, similarQuery, taskPath, type Space, type Task, type TaskDetail } from './queries'
+import { useSender, useSenderMutation } from '@/sender'
 
 type Values = { space: string; title: string; description: string; type: Task['type']; priority: Task['priority']; labels: string[]; acceptance_criteria: string }
+
+/** A title short enough to be named in a message. */
+const short = (title: string) => {
+  const c = Array.from(title.trim())
+  return c.length <= 60 ? c.join('') : `${c.slice(0, 59).join('')}…`
+}
 
 export const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean)
 
@@ -42,7 +49,7 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
   const had = task?.files ?? []
   const [removed, setRemoved] = React.useState<string[]>([])
   const files = useAttachments({ kept: had.map((f) => f.id).filter((id) => !removed.includes(id)), had: had.length })
-  const save = useAppMutation({
+  const save = useSenderMutation({
     mutationFn: (v: Values): Promise<Task> => {
       const body = { ...inputOf(v), file_ids: files.ids }
       return (task ? api.put('/tasks/{id}', { path: { id: task.id }, body, ifMatch: task.etag }) : api.post('/spaces/{id}/tasks', { path: { id: v.space }, body })).catch(files.explain)
@@ -51,10 +58,16 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
     invalidate: changed,
     silentErrors: true, // the form shows it
   })
+  const sender = useSender()
   const form = useAppForm({
     defaultValues: valuesOf(task, space ?? (spaces.length === 1 ? spaces[0]!.id : '')),
     ...serverSubmit(async (values: Values) => {
-      const saved = await save.mutateAsync(values)
+      const say = sender()
+      const saved = await save.mutateAsync(values).catch((e: unknown) => {
+        // The dialog was closed meanwhile, and the text with it: only a toast can still say so.
+        if (!open.current) say(task ? `${task.key} was not saved. Edit it again. ${errorMessage(e)}` : `“${short(values.title)}” was not proposed. Propose it again. ${errorMessage(e)}`, 'error')
+        throw e
+      })
       if (!open.current) return
       onSaved?.(saved)
       onClose()
@@ -63,6 +76,17 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
   // While it is being saved the form is locked: what is typed or added then would be left out.
   const saving = useStore(form.store, (s) => s.isSubmitting)
   useKeptPage()
+  // Locking the form takes the focus from the field or button that sent. It goes
+  // back there; a field the server refused takes it from there.
+  const sentFrom = React.useRef<Element | null>(null)
+  React.useLayoutEffect(() => {
+    const el = sentFrom.current
+    if (saving || !el) return
+    sentFrom.current = null
+    // Nobody moved it elsewhere: it fell to the page, or to the dialog around the form.
+    const lost = document.activeElement === document.body || document.activeElement?.getAttribute('role') === 'dialog'
+    if (el instanceof HTMLElement && el.isConnected && lost) el.focus()
+  }, [saving])
   const stale = !save.isPending && !save.isSuccess && given?.etag !== task?.etag
   const dirty = useStore(form.store, (s) => (!s.isDefaultValue || !!removed.length || !!files.items.length) && !s.isSubmitting && !s.isSubmitted)
   const values = useStore(form.store, (s) => s.values)
@@ -86,7 +110,7 @@ export function TaskDialog({ task: given, space, spaces, onClose, onSaved }: { t
       >
         <UnsavedChangesGuard when={dirty} />
         <form.AppForm>
-          <form.FormRoot id="task-form">
+          <form.FormRoot id="task-form" onSubmit={() => (sentFrom.current = document.activeElement)}>
             <fieldset disabled={saving} className="flex min-w-0 flex-col gap-(--space-form)">
               {stale && (
                 <Notice tone="warning" icon title="The task changed while you were editing">

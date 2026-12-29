@@ -17,14 +17,32 @@ First version.
 - A logo of its own, related to the SpaceMan logo; sign-in and setup show it
 - Long words wrap in task titles, in "Done when" and in the dialogs about a task
   instead of running out of the page
-- The interface uses ts-x-ui 0.5.0: every page has its scrollbar where
+- The interface uses ts-x-ui 0.6.0: every page has its scrollbar where
   scrollbars take room, so centred pages do not jump sideways, also when a
   dialog opens with reduced motion, and times are shown in the time zone set
   under Settings, General
 - Renamed time zones are listed under their current names, such as
   Asia/Kolkata; a zone saved under an earlier name stays as it is
 - When a session ends, a dialog asks to sign in again and keeps what was typed;
-  forms and dialogs no longer say afterwards that it did not work
+  forms and dialogs no longer say afterwards that it did not work. With
+  two-factor sign-in the dialog asks for the code too and the page stays
+- A form that is refused moves the focus to the first wrong field, and Save asks
+  the server again each time
+- When the list of tasks cannot be loaded again, it says so above the rows and
+  offers to try again
+- A task that could not be saved after its dialog was closed is named in a
+  message; a save sent with Enter that fails leaves the focus where it was
+- A limit for an API token that is negative, not a whole number or above
+  100,000 is refused at the field, instead of being changed or left out; the
+  field says that 0 or empty means no limit
+- A message about something you sent is not shown to somebody who has signed in
+  since
+- A taken username is marked at its field, and a task that could not be saved
+  with the button gets the focus back there
+- The form of another account says that a new password does not end their API
+  tokens
+- When the place a result would be posted cannot be loaded, the task says why
+  "Try again" is off
 - Chat replies and the date the assistant is told use the time zone set under
   Settings, General; UTC when none is set
 - A first message that fails after "New" or another page was opened is reported
@@ -52,7 +70,9 @@ First version.
 - SpaceMan gets the files of an approved task. This needs the permission
   `attachment:write` for the inbox token: until it is there, tasks with files
   wait. When SpaceMan does not take a file, the reviewer reads which one and why,
-  and can send the task without its files
+  and can send the task without its files. A task with files that was approved
+  before this update and not delivered yet goes to SpaceMan **without** its
+  files: let such tasks be delivered before you update
 - Reviewers see the result that the agents wrote for a task, and can tell the
   requester what came of it. The text they release is on the task and is posted
   where the task was asked for, once, and only where the dialog said: if that

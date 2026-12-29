@@ -7,13 +7,14 @@ import { createFileRoute } from '@tanstack/react-router'
 import { AtSign } from 'lucide-react'
 import { api } from '@/api'
 import { sources } from '@/tasks/meta'
+import { useSenderMutation } from '@/sender'
 
 export const Route = createFileRoute('/_app/settings/chat-accounts')({ component: ChatAccounts })
 
 function ChatAccounts() {
   const q = useQuery({ queryKey: ['chat-accounts', 'mine'], queryFn: ({ signal }) => api.get('/me/chat-accounts', { signal }) })
   const code = useAppMutation({ mutationFn: () => api.post('/me/chat-accounts/codes') })
-  const unlink = useAppMutation({ mutationFn: (id: string) => api.delete('/me/chat-accounts/{id}', { path: { id } }), success: 'The account is not connected any more.', invalidate: [['chat-accounts']] })
+  const unlink = useSenderMutation({ mutationFn: (id: string) => api.delete('/me/chat-accounts/{id}', { path: { id } }), success: 'The account is not connected any more.', invalidate: [['chat-accounts']] })
   const confirm = useConfirm()
   return (
     <SettingsPage title="Chat accounts" description="A connected account has your spaces and permissions in the chat. Without one, SpaceMate only knows a name.">

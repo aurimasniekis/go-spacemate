@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Badge, Button, Dialog, EmptyState, Field, Input, Notice, Skeleton } from '@aurimasniekis/ts-x-ui'
-import { errorMessage, QueryBoundary, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { errorMessage, QueryBoundary } from '@aurimasniekis/ts-x-ui/api'
 import { NavLink } from '@aurimasniekis/ts-x-ui/navigation'
 import { SettingsList, SettingsPage, SettingsRow, SettingsSection } from '@aurimasniekis/ts-x-ui/settings'
 import { useQuery } from '@tanstack/react-query'
@@ -10,6 +10,7 @@ import { api, type Schemas } from '@/api'
 import { levelLabel, newSpace } from '@/spaces/meta'
 import { SpaceMark } from '@/tasks/meta'
 import { spacesQuery } from '@/tasks/queries'
+import { useSenderMutation } from '@/sender'
 
 export const Route = createFileRoute('/_app/settings/spaces/')({ component: SpacesSettings })
 
@@ -104,7 +105,7 @@ function SpacesSettings() {
 function ConnectDialog({ found, onClose }: { found: Schemas['SpacesDiscovered']; onClose: () => void }) {
   const navigate = Route.useNavigate()
   const [v, setV] = React.useState(() => newSpace(found))
-  const save = useAppMutation({ mutationFn: () => api.post('/spaces', { body: v }), success: `${v.name} is connected.`, invalidate: [['spaces'], ['overview']], silentErrors: true })
+  const save = useSenderMutation({ mutationFn: () => api.post('/spaces', { body: v }), success: `${v.name} is connected.`, invalidate: [['spaces'], ['overview']], silentErrors: true })
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Content

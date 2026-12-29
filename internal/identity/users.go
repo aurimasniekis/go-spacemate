@@ -170,6 +170,13 @@ func (s *Users) check(ctx context.Context, in *UserInput) (hash string, err erro
 	return hash, v.Err()
 }
 
+// taken names the field, so that a form marks it.
+func taken(username string) error {
+	err := apperr.New(apperr.CodeAlreadyExists, "a user named %q exists", username)
+	err.Fields = []apperr.FieldError{{Field: "username", Message: err.Message}}
+	return err
+}
+
 // freeEmail fails when an account other than id has the address.
 func freeEmail(ctx context.Context, tx *sqlitedb.Tx, id, email string) error {
 	if email == "" {
@@ -196,7 +203,7 @@ func insertUser(ctx context.Context, tx *sqlitedb.Tx, u *User, hash string) erro
 	if _, err := tx.ExecContext(ctx, `INSERT INTO users (id, username, display_name, email, password_hash, disabled, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, u.Username, u.DisplayName, u.Email, hash, u.Disabled, now, now); err != nil {
 		if sqlitedb.IsConstraint(err) {
-			return apperr.New(apperr.CodeAlreadyExists, "a user named %q exists", u.Username)
+			return taken(u.Username)
 		}
 		return err
 	}
@@ -315,7 +322,7 @@ func (s *Users) Update(ctx context.Context, id string, in UserInput, match func(
 			password_hash = CASE WHEN ? <> '' THEN ? ELSE password_hash END WHERE id = ?`,
 			in.Username, in.DisplayName, email, in.Disabled, tx.NowMillis(), hash, hash, id); err != nil {
 			if sqlitedb.IsConstraint(err) {
-				return apperr.New(apperr.CodeAlreadyExists, "a user named %q exists", in.Username)
+				return taken(in.Username)
 			}
 			return err
 		}

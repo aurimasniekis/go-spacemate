@@ -1,12 +1,13 @@
 import * as React from 'react'
 import { Badge, Button, Card, Dialog, Field, Notice, RelativeTime, Skeleton, Text, Textarea } from '@aurimasniekis/ts-x-ui'
-import { errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { errorMessage } from '@aurimasniekis/ts-x-ui/api'
 import { Markdown } from '@aurimasniekis/ts-x-ui/markdown'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
 import { api, type Schemas } from '@/api'
 import { changed, type TaskDetail } from './queries'
 import { OffBecause } from './task-form'
+import { useSenderMutation } from '@/sender'
 
 const longest = 10_000
 
@@ -75,7 +76,7 @@ export function Outcome({ task }: { task: TaskDetail }) {
 function Posting({ task, release: r }: { task: TaskDetail; release: Schemas['BoardRelease'] }) {
   const open = r.state !== 'posted' && r.state !== 'waiting'
   const { place, reload } = usePlace(task, open && r.can_post)
-  const resolve = useAppMutation({
+  const resolve = useSenderMutation({
     mutationFn: (action: Schemas['BoardReleaseDecision']['action']) => api.post('/tasks/{id}/releases/{release}', { path: { id: task.id, release: r.id }, body: { action, place: place.data?.id ?? '' } }),
     success: 'Noted.',
     invalidate: changed,
@@ -89,6 +90,7 @@ function Posting({ task, release: r }: { task: TaskDetail; release: Schemas['Boa
       <div className="grid gap-2">
         <p className="wrap-anywhere">{r.reason || 'The conversation in which it was asked for was deleted.'}</p>
         {unclear && <p>Look there first. Posting again could say it twice.</p>}
+        {r.can_post && !place.data && place.isError && <p className="wrap-anywhere">Where it would be posted could not be loaded: {errorMessage(place.error).replace(/\.$/, '')}. Reload the page to try again.</p>}
         {r.can_post && place.data && <p className="wrap-anywhere">{place.data.reason ? `It cannot be posted now. ${place.data.reason}` : `Posting it now goes here: ${place.data.where}`}</p>}
         <div className="flex flex-wrap gap-2">
           {unclear && (
@@ -112,7 +114,7 @@ function ReleaseDialog({ task, onClose }: { task: TaskDetail; onClose: () => voi
   const [after] = React.useState(task.releases?.length ?? 0)
   const [text, setText] = React.useState(task.result?.text ?? '')
   const { place, reload } = usePlace(task)
-  const release = useAppMutation({
+  const release = useSenderMutation({
     mutationFn: () => api.post('/tasks/{id}/releases', { path: { id: task.id }, body: { text, after, place: place.data?.id ?? '' } }),
     success: 'The requester can read it now.',
     invalidate: changed,

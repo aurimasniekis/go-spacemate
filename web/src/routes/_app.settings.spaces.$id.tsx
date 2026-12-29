@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Button, EmptyState, IconButton, Input, NativeSelect, Notice, Skeleton, Text } from '@aurimasniekis/ts-x-ui'
-import { errorMessage, QueryBoundary, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { errorMessage, QueryBoundary } from '@aurimasniekis/ts-x-ui/api'
 import { useConfirm } from '@aurimasniekis/ts-x-ui/notifications'
 import { useCan } from '@aurimasniekis/ts-x-ui/permissions'
 import { SectionForm, SettingsField, SettingsFields, SettingsList, SettingsPage, SettingsRow, SettingsSelectField, SettingsSwitchField, SettingsTextArea, SettingsTextField, type SettingsResource } from '@aurimasniekis/ts-x-ui/settings'
@@ -10,6 +10,7 @@ import { Plus, Trash2, Users } from 'lucide-react'
 import { api, type Schemas } from '@/api'
 import { FormSection } from '@/form-section'
 import { accessLevels, memberRoles, type SpaceInput } from '@/spaces/meta'
+import { useSenderMutation } from '@/sender'
 
 export const Route = createFileRoute('/_app/settings/spaces/$id')({ component: SpaceSettingsPage })
 
@@ -48,7 +49,7 @@ function SpaceSettings({ id }: { id: string }) {
     },
   }
   const confirm = useConfirm()
-  const remove = useAppMutation({ mutationFn: () => api.delete('/spaces/{id}', { path: { id } }), success: 'The space was disconnected.', invalidate: [['spaces'], ['overview']] })
+  const remove = useSenderMutation({ mutationFn: () => api.delete('/spaces/{id}', { path: { id } }), success: 'The space was disconnected.', invalidate: [['spaces'], ['overview']] })
   const s = query.data?.data
   return (
     <SettingsPage title={s?.name ?? 'Space'} description="Who takes part, and what they may learn." back={{ to: '/settings/spaces', label: 'Spaces' }}>
@@ -149,7 +150,7 @@ function Members({ space }: { space: string }) {
   const users = useQuery({ queryKey: ['users', 'names'], queryFn: ({ signal }) => api.get('/users', { signal }), enabled: mayList })
   const [user, setUser] = React.useState('')
   const qc = useQueryClient()
-  const put = useAppMutation({
+  const put = useSenderMutation({
     // A role change must not add somebody who was removed while this list was open.
     mutationFn: (v: { user: string; role: 'viewer' | 'contributor' | 'manager'; change?: boolean }) =>
       api.put('/spaces/{id}/members/{user_id}', { path: { ...path, user_id: v.user }, body: { role: v.role }, ifMatch: v.change ? '*' : undefined }),
@@ -157,7 +158,7 @@ function Members({ space }: { space: string }) {
     invalidate: [['spaces']],
     onError: () => void qc.invalidateQueries({ queryKey: ['spaces', 'members', space] }),
   })
-  const remove = useAppMutation({ mutationFn: (id: string) => api.delete('/spaces/{id}/members/{user_id}', { path: { ...path, user_id: id } }), success: 'The member was removed.', invalidate: [['spaces']] })
+  const remove = useSenderMutation({ mutationFn: (id: string) => api.delete('/spaces/{id}/members/{user_id}', { path: { ...path, user_id: id } }), success: 'The member was removed.', invalidate: [['spaces']] })
   const others = users.data?.items?.filter((u) => !q.data?.items?.some((m) => m.user_id === u.id)) ?? []
   return (
     <FormSection title="Members" description="Whoever manages spaces sees all of them without being a member.">

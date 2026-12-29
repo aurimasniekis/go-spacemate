@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { Button, Dialog, EmptyState, Field, holdIncomplete, NativeSelect, Notice, NumberInput, Skeleton } from '@aurimasniekis/ts-x-ui'
-import { errorMessage, QueryBoundary, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
+import { Button, Dialog, EmptyState, Field, Input, NativeSelect, Notice, Skeleton } from '@aurimasniekis/ts-x-ui'
+import { errorMessage, QueryBoundary } from '@aurimasniekis/ts-x-ui/api'
 import { CheckboxGroup } from '@aurimasniekis/ts-x-ui'
 import { NavLink } from '@aurimasniekis/ts-x-ui/navigation'
 import { SettingsList, SettingsPage, SettingsRow, SettingsSection } from '@aurimasniekis/ts-x-ui/settings'
@@ -10,10 +10,23 @@ import { KeyRound } from 'lucide-react'
 import { api, type Schemas } from '@/api'
 import { accessLevels } from '@/spaces/meta'
 import { spacesQuery } from '@/tasks/queries'
+import { useSenderMutation } from '@/sender'
 
 export const Route = createFileRoute('/_app/settings/clients')({ component: Clients })
 
 type Token = Schemas['WebapiTokenInfo']
+
+/** As the server has it, see ClientPolicy in internal/spaces. */
+const mostPerHour = 100_000
+
+/** Why a written limit cannot be saved. Nothing is 0, which is no limit. */
+function limitError(written: string) {
+  const t = written.trim()
+  if (t.startsWith('-')) return 'Enter 0 for no limit, or a larger number.'
+  if (!/^\d*$/.test(t)) return 'Enter a whole number, or 0 for no limit.'
+  if (Number(t) > mostPerHour) return `Enter ${mostPerHour.toLocaleString('en-US')} or less.`
+  return undefined
+}
 
 function Clients() {
   const q = useQuery({ queryKey: ['tokens'], queryFn: ({ signal }) => api.get('/auth/tokens', { signal }) })
@@ -65,18 +78,22 @@ function PolicyDialog({ token, onClose }: { token: Token; onClose: () => void })
   const q = useQuery({ queryKey: ['policy', token.id], queryFn: ({ signal }) => api.get('/clients/{id}/policy', { path: { id: token.id }, signal }), gcTime: 0 })
   const spaces = useQuery(spacesQuery)
   const [draft, setDraft] = React.useState<Partial<Schemas['SpacesClientPolicy']>>({})
-  const save = useAppMutation({
+  const save = useSenderMutation({
     mutationFn: (body: Schemas['SpacesClientPolicy']) => api.put('/clients/{id}/policy', { path: { id: token.id }, body }),
     success: `${token.name} was limited.`,
     invalidate: [['policy']],
     silentErrors: true,
   })
+  // The limit as written, so that nothing is read from it that was not typed.
+  const [written, setWritten] = React.useState<string>()
   const v = q.data && { ...q.data, ...draft }
+  const limit = written ?? String(q.data?.requests_per_hour ?? 0)
+  const wrong = limitError(limit)
   const fields = React.useRef<HTMLDivElement>(null)
   const send = () => {
-    // Half a number is not sent: the field still holds the last whole one.
-    if (!v || !fields.current || holdIncomplete(fields.current)) return
-    save.mutate({ space_ids: v.space_ids, inquiry_access: v.inquiry_access, requests_per_hour: v.requests_per_hour ?? 0 }, { onSuccess: onClose })
+    if (!v || !fields.current) return
+    if (wrong) return fields.current.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus()
+    save.mutate({ space_ids: v.space_ids, inquiry_access: v.inquiry_access, requests_per_hour: Number(limit.trim()) }, { onSuccess: onClose })
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -116,8 +133,8 @@ function PolicyDialog({ token, onClose }: { token: Token; onClose: () => void })
                 </NativeSelect>
               )}
             </Field>
-            <Field label="Questions and proposals in an hour" hint="0: no limit">
-              {(p) => <NumberInput {...p} integer value={v.requests_per_hour} onValueChange={(n) => setDraft({ ...draft, requests_per_hour: n === undefined ? undefined : Math.max(0, n) })} />}
+            <Field label="Questions and proposals in an hour" hint="0 or empty: no limit" error={wrong}>
+              {(p) => <Input {...p} inputMode="numeric" autoComplete="off" value={limit} onChange={(e) => setWritten(e.target.value)} />}
             </Field>
           </div>
         ) : (
