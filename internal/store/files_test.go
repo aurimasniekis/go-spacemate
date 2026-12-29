@@ -1,11 +1,10 @@
 package store_test
 
 import (
-	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"testing"
-	"testing/fstest"
 
 	_ "modernc.org/sqlite"
 
@@ -20,10 +19,11 @@ import (
 	"github.com/aurimasniekis/go-spacemate/migrations"
 )
 
-// A database from before there were files gets their tables, keeps its tasks
-// and learns when the closed ones were closed.
-func TestMigrationToFiles(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "spacemate.db")
+// before makes a database as a version without the application's migration number
+// and those after it left it.
+func before(t *testing.T, number int) (path string, db *sqlitedb.DB) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "spacemate.db")
 	db, err := sqlitedb.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
@@ -34,17 +34,12 @@ func TestMigrationToFiles(t *testing.T) {
 		}
 	}
 	for _, set := range migrations.Sets() {
-		old := fstest.MapFS{}
-		names, _ := fs.Glob(set.Files, "*.sql")
-		for _, n := range names {
-			if n < "0003" {
-				b, _ := fs.ReadFile(set.Files, n)
-				old[n] = &fstest.MapFile{Data: b}
-			}
-		}
-		list, err := sqlmigrate.Load(old)
+		list, err := sqlmigrate.Load(set.Files)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if set.Table == "app_migrations" {
+			list = slices.DeleteFunc(list, func(m sqlmigrate.Migration) bool { return m.Version >= int64(number) })
 		}
 		m, err := sqlmigrate.New(list, sqlmigrate.WithTable(set.Table))
 		if err != nil {
@@ -54,6 +49,13 @@ func TestMigrationToFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return path, db
+}
+
+// A database from before there were files gets their tables, keeps its tasks
+// and learns when the closed ones were closed.
+func TestMigrationToFiles(t *testing.T) {
+	path, db := before(t, 3)
 	if _, err := db.Write().ExecContext(t.Context(), `
 		INSERT INTO spaces (id, upstream_id, slug, name, task_prefix, created_at, updated_at) VALUES ('spc', 'up', 'orbit', 'Orbit', 'ORB', 1, 1);
 		INSERT INTO tasks (id, space_id, number, task_key, title, type, priority, suggested_priority, state, requester_name, source, created_at, updated_at) VALUES

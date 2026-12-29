@@ -160,9 +160,6 @@ type origin struct {
 	why   string
 }
 
-//nolint:gochecknoglobals // read-only
-var platformNames = map[string]string{Slack: "Slack", Telegram: "Telegram"}
-
 // origin finds where the task was requested, if the requester may still hear
 // about it there.
 func (s *Service) origin(ctx context.Context, q settings.Querier, t board.Task, sp spaces.Space) (o origin, err error) {
@@ -208,7 +205,7 @@ func (s *Service) origin(ctx context.Context, q settings.Querier, t board.Task, 
 		return o, err
 	}
 	o.in, o.to = in, in.To
-	name := platformNames[in.Platform]
+	name := names[in.Platform]
 	direct := "A direct message to " + t.RequesterName + " in " + name + "."
 	if in.Private {
 		who, err := s.spaces.Identity(ctx, q, identity)

@@ -1308,6 +1308,7 @@ components:
           enum:
             - slack
             - telegram
+            - discord
           type: string
         since:
           format: date-time
@@ -1344,6 +1345,7 @@ components:
             - web
             - slack
             - telegram
+            - discord
           type: string
         private:
           type: boolean
@@ -1555,6 +1557,7 @@ components:
             - web
             - slack
             - telegram
+            - discord
           type: string
         private:
           type: boolean
@@ -3313,7 +3316,7 @@ components:
         allow_proposals:
           type: boolean
         channel_id:
-          description: Slack channel ID (C…) or Telegram chat ID (-100…)
+          description: Slack channel ID (C…), Telegram chat ID (-100…) or Discord channel ID
           maxLength: 64
           minLength: 1
           type: string
@@ -3337,10 +3340,13 @@ components:
             - technical_read_only
           type: string
         installation:
-          description: Slack workspace ID (T…) or Telegram bot ID
+          description: Slack workspace ID (T…), Telegram bot ID or Discord application ID
           maxLength: 64
           minLength: 1
           type: string
+        members_only:
+          description: "Only members of the space may ask here, also when the space is open to whoever is in a channel. Left out: as it is, and for a new channel true for Discord, where strangers can often join, and false otherwise"
+          type: boolean
         name:
           maxLength: 200
           type: string
@@ -3351,9 +3357,10 @@ components:
           enum:
             - slack
             - telegram
+            - discord
           type: string
         reply_triggers:
-          description: "Telegram: a reply to the bot also counts as addressing it. Slack never does this."
+          description: "Telegram and Discord: a reply to the bot also counts as addressing it. Slack never does this."
           type: boolean
         space_id:
           description: "Empty: known, but not connected"
@@ -3392,7 +3399,7 @@ components:
         allow_proposals:
           type: boolean
         channel_id:
-          description: Slack channel ID (C…) or Telegram chat ID (-100…)
+          description: Slack channel ID (C…), Telegram chat ID (-100…) or Discord channel ID
           maxLength: 64
           minLength: 1
           type: string
@@ -3408,10 +3415,13 @@ components:
             - technical_read_only
           type: string
         installation:
-          description: Slack workspace ID (T…) or Telegram bot ID
+          description: Slack workspace ID (T…), Telegram bot ID or Discord application ID
           maxLength: 64
           minLength: 1
           type: string
+        members_only:
+          description: "Only members of the space may ask here, also when the space is open to whoever is in a channel. Left out: as it is, and for a new channel true for Discord, where strangers can often join, and false otherwise"
+          type: boolean
         name:
           maxLength: 200
           type: string
@@ -3422,9 +3432,10 @@ components:
           enum:
             - slack
             - telegram
+            - discord
           type: string
         reply_triggers:
-          description: "Telegram: a reply to the bot also counts as addressing it. Slack never does this."
+          description: "Telegram and Discord: a reply to the bot also counts as addressing it. Slack never does this."
           type: boolean
         space_id:
           description: "Empty: known, but not connected"
@@ -5037,7 +5048,7 @@ paths:
   /channels:
     get:
       description: |-
-        Slack channels and Telegram groups and topics; those without a space first.
+        Slack and Discord channels, and Telegram groups and topics; those without a space first.
 
         Requires `spaces:manage`.
       operationId: list-channels

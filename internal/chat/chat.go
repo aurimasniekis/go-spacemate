@@ -1,5 +1,5 @@
-// Package chat is the one conversation service behind the web chat, Slack and
-// Telegram. An adapter turns what its platform sends into an Incoming, which
+// Package chat is the one conversation service behind the web chat, Slack,
+// Telegram and Discord. An adapter turns what its platform sends into an Incoming, which
 // is stored before the platform hears that it arrived. A worker then finds
 // the space, reads the discussion, answers a command itself or asks the
 // assistant, and stores the answer, which another worker sends.
@@ -32,7 +32,13 @@ const (
 	Web      = "web"
 	Slack    = "slack"
 	Telegram = "telegram"
+	Discord  = "discord"
 )
+
+// names are what people call the chat platforms.
+//
+//nolint:gochecknoglobals // read-only
+var names = map[string]string{Slack: "Slack", Telegram: "Telegram", Discord: "Discord"}
 
 // Kinds of authors.
 const (
@@ -116,6 +122,11 @@ type Destination struct {
 	// Ephemeral is only shown to that person.
 	Ephemeral bool `json:"ephemeral,omitempty"`
 	Private   bool `json:"private,omitempty"`
+	// Title is the name of the thread, where the answer starts one.
+	Title string `json:"title,omitempty"`
+	// Interaction lets the platform show the answer to a command. It is a secret
+	// for as long as it is valid.
+	Interaction string `json:"interaction,omitempty"`
 	// Choices are answers to pick from, where the platform has buttons.
 	Choices []Choice `json:"choices,omitempty"`
 }
@@ -136,12 +147,17 @@ type History struct {
 
 // Platform is what an adapter offers to the service.
 type Platform interface {
-	// History reads the discussion a message belongs to.
-	History(ctx context.Context, in Incoming) (History, error)
 	// Send delivers Markdown and returns the platform's ID of it.
 	Send(ctx context.Context, to Destination, markdown string) (id string, err error)
 	// Working shows that an answer is being made. It may do nothing.
 	Working(ctx context.Context, in Incoming)
+}
+
+// Reader is a platform that lets a bot read earlier messages. For another one
+// the discussion is what was said to SpaceMate and what it answered.
+type Reader interface {
+	// History reads the discussion a message belongs to.
+	History(ctx context.Context, in Incoming) (History, error)
 }
 
 // Fetcher is a platform whose messages have files.

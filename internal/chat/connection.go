@@ -19,7 +19,7 @@ const (
 
 // ConnectionStatus is how a chat platform is doing.
 type ConnectionStatus struct {
-	Platform     string    `json:"platform" enum:"slack,telegram"`
+	Platform     string    `json:"platform" enum:"slack,telegram,discord"`
 	State        string    `json:"state" enum:"off,connecting,connected,error"`
 	Name         string    `json:"name" doc:"The bot, and its workspace"`
 	Installation string    `json:"installation" doc:"Workspace or bot ID, as channels name it"`

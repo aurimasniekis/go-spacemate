@@ -510,7 +510,7 @@ export interface paths {
         };
         /**
          * List channels
-         * @description Slack channels and Telegram groups and topics; those without a space first.
+         * @description Slack and Discord channels, and Telegram groups and topics; those without a space first.
          *
          *     Requires `spaces:manage`.
          */
@@ -2838,7 +2838,7 @@ export interface components {
             /** @description The bot, and its workspace */
             name: string;
             /** @enum {string} */
-            platform: "slack" | "telegram";
+            platform: "slack" | "telegram" | "discord";
             /** Format: date-time */
             since: string;
             /** @enum {string} */
@@ -2851,7 +2851,7 @@ export interface components {
             /** @description The caller can continue it here */
             mine: boolean;
             /** @enum {string} */
-            platform: "web" | "slack" | "telegram";
+            platform: "web" | "slack" | "telegram" | "discord";
             private: boolean;
             space_id: string;
             space_name: string;
@@ -2928,7 +2928,7 @@ export interface components {
             /** @description The caller can continue it here */
             mine: boolean;
             /** @enum {string} */
-            platform: "web" | "slack" | "telegram";
+            platform: "web" | "slack" | "telegram" | "discord";
             private: boolean;
             requests: components["schemas"]["ChatRequest"][] | null;
             space_id: string;
@@ -3693,7 +3693,7 @@ export interface components {
             /** @description Slack Connect: answer people of other organizations too */
             allow_foreign: boolean;
             allow_proposals: boolean;
-            /** @description Slack channel ID (C…) or Telegram chat ID (-100…) */
+            /** @description Slack channel ID (C…), Telegram chat ID (-100…) or Discord channel ID */
             channel_id: string;
             /** Format: date-time */
             created_at: string;
@@ -3706,14 +3706,16 @@ export interface components {
              * @enum {string}
              */
             inquiry_access: "disabled" | "board_only" | "project_summary" | "documentation" | "technical_read_only";
-            /** @description Slack workspace ID (T…) or Telegram bot ID */
+            /** @description Slack workspace ID (T…), Telegram bot ID or Discord application ID */
             installation: string;
+            /** @description Only members of the space may ask here, also when the space is open to whoever is in a channel. Left out: as it is, and for a new channel true for Discord, where strangers can often join, and false otherwise */
+            members_only?: boolean;
             name?: string;
             /** @description Tell the channel about its tasks */
             notify: boolean;
             /** @enum {string} */
-            platform: "slack" | "telegram";
-            /** @description Telegram: a reply to the bot also counts as addressing it. Slack never does this. */
+            platform: "slack" | "telegram" | "discord";
+            /** @description Telegram and Discord: a reply to the bot also counts as addressing it. Slack never does this. */
             reply_triggers: boolean;
             /** @description Empty: known, but not connected */
             space_id?: string;
@@ -3728,7 +3730,7 @@ export interface components {
             /** @description Slack Connect: answer people of other organizations too */
             allow_foreign: boolean;
             allow_proposals: boolean;
-            /** @description Slack channel ID (C…) or Telegram chat ID (-100…) */
+            /** @description Slack channel ID (C…), Telegram chat ID (-100…) or Discord channel ID */
             channel_id: string;
             enabled: boolean;
             /**
@@ -3736,14 +3738,16 @@ export interface components {
              * @enum {string}
              */
             inquiry_access: "disabled" | "board_only" | "project_summary" | "documentation" | "technical_read_only";
-            /** @description Slack workspace ID (T…) or Telegram bot ID */
+            /** @description Slack workspace ID (T…), Telegram bot ID or Discord application ID */
             installation: string;
+            /** @description Only members of the space may ask here, also when the space is open to whoever is in a channel. Left out: as it is, and for a new channel true for Discord, where strangers can often join, and false otherwise */
+            members_only?: boolean;
             name?: string;
             /** @description Tell the channel about its tasks */
             notify: boolean;
             /** @enum {string} */
-            platform: "slack" | "telegram";
-            /** @description Telegram: a reply to the bot also counts as addressing it. Slack never does this. */
+            platform: "slack" | "telegram" | "discord";
+            /** @description Telegram and Discord: a reply to the bot also counts as addressing it. Slack never does this. */
             reply_triggers: boolean;
             /** @description Empty: known, but not connected */
             space_id?: string;

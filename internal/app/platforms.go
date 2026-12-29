@@ -34,8 +34,10 @@ func (a *App) platforms() modules.Module {
 			return nil
 		}}
 	}
+	checks := []health.Check{{Name: "spaceman", Func: a.spaceman.check}}
 	for _, c := range links {
 		c.Changed = a.integration
+		checks = append(checks, check(c))
 	}
 	return modules.Module{
 		ID: "platforms",
@@ -45,14 +47,18 @@ func (a *App) platforms() modules.Module {
 			httpapi.Add(ops, huma.Operation{OperationID: "list-chat-connections", Method: http.MethodGet, Path: "/chat-connections", Summary: "How Slack and Telegram are doing",
 				Tags: []string{"Channels"}, Extensions: spaces.ByHand()}, httpapi.Can(identity.SettingsRead),
 				func(context.Context, *struct{}) (*httpapi.List[chat.ConnectionStatus], error) {
-					return httpapi.ListOf([]chat.ConnectionStatus{links[0].Status(), links[1].Status()}, nil)
+					list := []chat.ConnectionStatus{}
+					for _, c := range links {
+						list = append(list, c.Status())
+					}
+					return httpapi.ListOf(list, nil)
 				})
 		},
 		Settings: []settings.Raw{settings.Slack, settings.Telegram},
 		Changed:  map[string]func(){settings.Slack.Name(): a.Slack.Reconfigured, settings.Telegram.Name(): a.Telegram.Reconfigured},
 		Workers:  []func(context.Context){a.Slack.Run, a.Telegram.Run},
 		Jobs:     []scheduler.Job{{Name: "spaceman-health", Description: "Looks whether SpaceMan answers.", Every: time.Minute, Run: a.checkSpaceMan}},
-		Checks:   []health.Check{check(links[0]), check(links[1]), {Name: "spaceman", Func: a.spaceman.check}},
+		Checks:   checks,
 		Events: []publish.EventType{
 			{Name: "integration.failed", Description: "The connection to Slack or Telegram broke."},
 			{Name: "integration.recovered", Description: "The connection to Slack or Telegram works again."},

@@ -34,8 +34,8 @@ func TestTerraLink(t *testing.T) {
 			Update: map[string]any{"space_id": space.ID, "user_id": user.ID, "role": "manager"},
 		},
 		"channel": {
-			Create: map[string]any{"platform": "slack", "installation": "T1", "channel_id": "C1"},
-			Update: map[string]any{"platform": "slack", "installation": "T1", "channel_id": "C1", "space_id": space.ID, "inquiry_access": "project_summary"},
+			Create: map[string]any{"platform": "discord", "installation": "1", "channel_id": "2"},
+			Update: map[string]any{"platform": "discord", "installation": "1", "channel_id": "2", "space_id": space.ID, "inquiry_access": "project_summary", "members_only": false},
 		},
 		"webhook": {
 			Create: map[string]any{"name": "Hook", "url": "https://hooks.example.com/a"},

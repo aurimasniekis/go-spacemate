@@ -70,10 +70,8 @@ type connected struct {
 	team, enterprise, user, bot, base string
 	emails                            bool // link people by their address
 
-	missing  []string // permissions
-	token    string   // for downloads, and only sent to files
-	files    string   // scheme and host of the files
-	download *http.Client
+	missing []string // permissions
+	files   *chat.Downloads
 }
 
 type person struct {
@@ -136,11 +134,12 @@ func (b *Bot) connect(ctx context.Context) error {
 		return fmt.Errorf("sign in to Slack: %w", err)
 	}
 	c := &connected{api: api, team: who.TeamID, enterprise: who.EnterpriseID, user: who.UserID, bot: who.BotID, base: strings.TrimRight(who.URL, "/"), emails: cfg.MatchEmail,
-		missing: missing(who.Header.Get("X-OAuth-Scopes"), cfg.MatchEmail), token: bot, files: fileHost}
+		missing: missing(who.Header.Get("X-OAuth-Scopes"), cfg.MatchEmail)}
+	host := fileHost
 	if u, err := url.Parse(b.url); err == nil && b.url != "" {
-		c.files = u.Scheme + "://" + strings.ToLower(u.Host)
+		host = u.Scheme + "://" + u.Host
 	}
-	c.download = c.downloads()
+	c.files = chat.NewDownloads(chat.Slack, host, bot, files.ReasonPermission)
 	b.mu.Lock()
 	b.conn = c
 	b.mu.Unlock()
