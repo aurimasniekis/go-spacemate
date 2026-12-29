@@ -15,7 +15,7 @@ const hidden = "Discord does not show the bot what others wrote, because its " +
 
 // said turns a message into one of a discussion. ok is false when it has nothing
 // to say, or Discord does not show it: see unseen.
-func (b *Bot) said(ctx context.Context, c *connected, guild string, m discord.Message, at place) (out chat.Message, ok bool) {
+func (b *Bot) said(c *connected, guild string, m discord.Message, at place) (out chat.Message, ok bool) {
 	out = chat.Message{ID: m.ID, AuthorID: m.Author.ID, AuthorName: m.Author.Name(), Kind: chat.Human, At: discord.Time(m.ID), Attached: attached(m)}
 	if m.Referenced != nil && m.Type == discord.Reply {
 		out.ReplyTo = m.Referenced.ID
@@ -30,7 +30,7 @@ func (b *Bot) said(ctx context.Context, c *connected, guild string, m discord.Me
 		return out, false
 	}
 	m.GuildID = guild
-	switch out.Text = b.text(ctx, c, m, m.Content, at); {
+	switch out.Text = b.text(c, m, m.Content, at); {
 	case out.Text != "":
 	case len(out.Attached) > 0:
 		out.Text = chat.OnlyFiles
@@ -72,7 +72,7 @@ func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, er
 			}
 			return
 		}
-		if one, ok := b.said(ctx, c, guild, m, place{channel: in.ChannelID, thread: in.ThreadID, guild: guild}); ok {
+		if one, ok := b.said(c, guild, m, place{channel: in.ChannelID, thread: in.ThreadID}); ok {
 			h.Messages = append(h.Messages, one)
 		}
 	}

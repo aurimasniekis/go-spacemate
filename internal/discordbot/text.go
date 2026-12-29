@@ -1,7 +1,6 @@
 package discordbot
 
 import (
-	"context"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,10 +26,10 @@ var (
 )
 
 // text is what a person sees of a message whose own text is content.
-func (b *Bot) text(ctx context.Context, c *connected, m discord.Message, content string, at place) string {
-	out := b.read(ctx, c, m.GuildID, m.Mentions, content, at)
+func (b *Bot) text(c *connected, m discord.Message, content string, at place) string {
+	out := b.read(c, m.GuildID, m.Mentions, content, at)
 	for _, f := range m.Forwarded {
-		said := b.read(ctx, c, "", f.Message.Mentions, f.Message.Content, at)
+		said := b.read(c, "", f.Message.Mentions, f.Message.Content, at)
 		if said == "" && len(f.Message.Attachments) > 0 {
 			said = "(only files)"
 		}
@@ -44,7 +43,7 @@ func (b *Bot) text(ctx context.Context, c *connected, m discord.Message, content
 // read turns Discord's text into what a person sees: names for mentions. Only
 // what is already known has a name: anybody can write any number into a
 // message, and each question would hold up all other events.
-func (b *Bot) read(ctx context.Context, c *connected, guild string, people []discord.User, text string, at place) string {
+func (b *Bot) read(c *connected, guild string, people []discord.User, text string, at place) string {
 	return refRE.ReplaceAllStringFunc(text, func(mark string) string {
 		m := refRE.FindStringSubmatch(mark)
 		kind, id := m[1], m[2]
@@ -69,7 +68,7 @@ func (b *Bot) read(ctx context.Context, c *connected, guild string, people []dis
 			}
 			return "@role"
 		case kind == "#":
-			return b.named(ctx, c, at, id)
+			return b.named(at, id)
 		case kind == "t:":
 			if n, err := strconv.ParseInt(id, 10, 64); err == nil {
 				return time.Unix(n, 0).UTC().Format("2006-01-02 15:04 MST")

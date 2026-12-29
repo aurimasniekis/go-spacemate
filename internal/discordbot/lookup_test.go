@@ -9,6 +9,7 @@ import (
 
 	"github.com/aurimasniekis/go-spacemate/internal/apptest"
 	"github.com/aurimasniekis/go-spacemate/internal/chat"
+	"github.com/aurimasniekis/go-spacemate/internal/discord"
 	"github.com/aurimasniekis/go-spacemate/internal/discordbot/discordtest"
 )
 
@@ -28,8 +29,8 @@ func (w *world) patient(quiet, refused, giveUp time.Duration) {
 	w.connected()
 }
 
-// The text of a message asks Discord for nothing, and names no channel that is
-// not of the request or of its space.
+// The text of a message asks Discord for nothing, and names no channel but that
+// of the request.
 func TestChannelsInText(t *testing.T) {
 	t.Parallel()
 	w := setup(t)
@@ -68,13 +69,12 @@ func TestChannelsInText(t *testing.T) {
 	}
 }
 
-// Two servers in one space. A title names only the channel of the request. What
-// a member asks names the space's channels of the same server, and no answer to
-// a stranger names any.
+// Only the channel of the request is named, whoever asks and wherever: not a
+// members-only channel of the same server and space either.
 func TestNamesOfChannels(t *testing.T) {
 	t.Parallel()
 	w := setup(t)
-	const design = "606" // of acme, as closed is; lab is on the other server
+	const design = "606" // of acme, as dev is; lab is on the other server
 	w.discord.Channel(closed, acme, "staff", 0, "")
 	w.discord.Channel(design, acme, "design", 0, "")
 	w.channel(closed, map[string]any{"members_only": true})
@@ -83,49 +83,56 @@ func TestNamesOfChannels(t *testing.T) {
 	// The bot gets to know both.
 	w.discord.Tell(design, by(max, at+"help"))
 	w.discord.Tell(lab, by(max, at+"help"))
-	w.sent(3)
-	both := "<#" + design + "> and <#" + lab + ">"
-	noNames := func(what, text string) {
+	n := 3 // with the answer to the code
+	w.sent(n)
+	others := "<#" + design + "> and <#" + lab + ">"
+	// next waits for one more answer.
+	next := func() {
 		t.Helper()
-		if strings.Contains(text, "design") || strings.Contains(text, "#lab") {
-			t.Errorf("%s names a channel: %s", what, text)
+		n++
+		w.sent(n)
+	}
+
+	for _, c := range []struct {
+		who             discord.User
+		channel, itself string
+	}{
+		{sarah, closed, "#staff"}, // refused
+		{sarah, dev, "#orbit-dev"},
+		{max, closed, "#staff"},
+		{max, dev, "#orbit-dev"},
+	} {
+		text := "see " + others + " in <#" + c.channel + ">"
+		asked := w.discord.Tell(c.channel, by(c.who, at+text))
+		next()
+		if name := w.discord.Name(asked.ID); name != "see #channel and #channel in "+c.itself {
+			t.Errorf("%s in %s: the thread is called %q", c.who.Global, c.itself, name)
+		}
+		w.discord.Slash(c.channel, c.who, "task "+text, "")
+		next()
+		w.discord.Shortcut(c.channel, c.who, w.discord.Say(c.channel, by(c.who, text)))
+		next()
+	}
+
+	said := []string{}
+	for _, turn := range w.brain.Turns() {
+		said = append(said, turn.Prompt)
+	}
+	for _, task := range w.tasks() {
+		said = append(said, task.Title)
+	}
+	for _, s := range w.discord.Sent()[3:] {
+		said = append(said, s.Content)
+	}
+	all := strings.Join(said, "\n")
+	for _, name := range []string{"design", "#lab"} {
+		if strings.Contains(all, name) {
+			t.Errorf("%q is named: %s", name, all)
 		}
 	}
-
-	// A stranger.
-	refused := w.discord.Tell(closed, by(sarah, at+"see "+both+" in <#"+closed+">"))
-	w.discord.Slash(closed, sarah, "task see "+both, "")
-	chosen := w.discord.Say(closed, by(sarah, "see "+both))
-	w.discord.Shortcut(closed, sarah, chosen)
-	for _, s := range w.sent(6)[3:] {
-		noNames("an answer to a stranger", s.Content)
-	}
-	if name := w.discord.Name(refused.ID); name != "see #channel and #channel in #staff" {
-		t.Errorf("the thread of a stranger is called %q", name)
-	}
-	if len(w.brain.Turns()) != 0 || len(w.tasks()) != 0 {
-		t.Fatal("the stranger was not refused")
-	}
-
-	// A member.
-	asked := w.discord.Tell(closed, by(max, at+"compare "+both))
-	w.sent(7)
-	if name := w.discord.Name(asked.ID); name != "compare #channel and #channel" {
-		t.Errorf("the thread of a member is called %q", name)
-	}
-	if p := w.brain.Last().Prompt; !strings.Contains(p, "compare #design and #channel") {
-		t.Errorf("mention: %s", p)
-	}
-	w.discord.Slash(closed, max, "task Tidy "+both, "")
-	w.sent(8)
-	if list := w.tasks(); len(list) != 1 || list[0].Title != "Tidy #design and #channel" {
-		t.Errorf("command: %+v", list)
-	}
-	chosen = w.discord.Say(closed, by(max, "move "+both))
-	w.discord.Shortcut(closed, max, chosen)
-	w.sent(9)
-	if p := w.brain.Last().Prompt; !strings.Contains(p, "move #design and #channel") || strings.Contains(p, "#lab") {
-		t.Errorf("shortcut: %s", p)
+	// The assistant was asked and tasks were proposed, with the own name.
+	if !strings.Contains(all, "see #channel and #channel in #orbit-dev") || len(w.tasks()) == 0 {
+		t.Errorf("said: %s", all)
 	}
 }
 
@@ -152,6 +159,63 @@ func TestRefusedLookupIsForgotten(t *testing.T) {
 	w.sent(1)
 	if !strings.Contains(w.Logs(), "Discord does not show it") {
 		t.Error("nothing says why the first was not answered")
+	}
+}
+
+func TestCommandInHiddenChannel(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	// A thread without its channel says too little, so the bot has to ask.
+	w.discord.Channel(unknown, acme, "hidden", 11, "")
+	w.discord.Fail("GET /channels/"+unknown, http.StatusForbidden, 50001, 1)
+	w.discord.Slash(unknown, sarah, "help", "")
+	apptest.Eventually(t, "the log line", func() bool {
+		return strings.Contains(w.Logs(), "a Discord command is in a channel Discord does not show the bot")
+	})
+	w.quiet(0, 0)
+}
+
+// After a channel was given up, further requests in it are not waited for again
+// for a while, until Discord answers about it.
+func TestLookupNotWaitedForAgain(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	const wait = 3 * time.Second
+	w.patient(100*time.Millisecond, 100*time.Millisecond, wait)
+	w.discord.Channel(unknown, acme, "broken", 0, "")
+	broken := func() { w.discord.Fail("GET /channels/"+unknown, http.StatusInternalServerError, 0, -1) }
+	dropped := func() int { return strings.Count(w.Logs(), "a Discord message is dropped") }
+	tell := func() { w.discord.Tell(unknown, by(sarah, at+"help")) }
+	within := func(d time.Duration, what string, done func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(d); !done(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("no " + what)
+			}
+		}
+	}
+	broken()
+	tell()
+	within(time.Minute, "first drop", func() bool { return dropped() == 1 })
+
+	tries := w.discord.Calls("GET /channels/" + unknown)
+	tell()
+	within(wait*2/3, "drop at once", func() bool { return dropped() == 2 })
+	if n := w.discord.Calls("GET /channels/"+unknown) - tries; n != 1 {
+		t.Errorf("%d attempts", n)
+	}
+
+	// Discord answers, if only to refuse: the next failure is waited for again.
+	w.discord.Fail("GET /channels/"+unknown, http.StatusForbidden, 50001, 1)
+	tell()
+	within(wait*2/3, "answer", func() bool { return strings.Contains(w.Logs(), "Discord does not show it") })
+	time.Sleep(200 * time.Millisecond) // the refusal is forgotten
+	broken()
+	tries = w.discord.Calls("GET /channels/" + unknown)
+	tell()
+	within(time.Minute, "second attempt", func() bool { return w.discord.Calls("GET /channels/"+unknown) >= tries+2 })
+	if n := dropped(); n != 2 {
+		t.Errorf("%d dropped", n)
 	}
 }
 

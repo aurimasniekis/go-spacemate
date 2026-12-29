@@ -87,6 +87,9 @@ type Bot struct {
 	channels map[string]known[discord.Channel]
 	guilds   map[string]known[discord.Guild]
 	waiting  stall
+	// gaveUp is when an event was last dropped for want of an answer about a
+	// channel or server, by its ID.
+	gaveUp map[string]known[struct{}]
 	// The times a test shortens.
 	quiet, refused, giveUp time.Duration
 
@@ -101,7 +104,10 @@ type stall struct {
 }
 
 // lookupError says that Discord did not answer a question an event needs.
-type lookupError struct{ err error }
+type lookupError struct {
+	id  string // what was asked about
+	err error
+}
 
 func (e lookupError) Error() string {
 	return "a message waits, because Discord does not answer about its channel: " + e.err.Error()
@@ -151,6 +157,7 @@ func (b *Bot) use(c *connected) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.conn, b.channels, b.guilds = c, map[string]known[discord.Channel]{}, map[string]known[discord.Guild]{}
+	b.gaveUp = map[string]known[struct{}]{}
 }
 
 func (b *Bot) connect(ctx context.Context) error {
@@ -322,7 +329,8 @@ func (b *Bot) event(ctx context.Context, c *connected, e discord.Event) (took bo
 }
 
 // unless gives up an event that Discord has failed to answer about for too
-// long, so that it does not hold up all others for ever. It is the only case in
+// long, so that it does not hold up all others for ever. For as long again, an
+// event that needs the same answer gets one attempt. These are the only cases in
 // which a request is dropped.
 func (b *Bot) unless(ctx context.Context, c *connected, event, channel string, took bool, err error) (bool, error) {
 	var failed lookupError
@@ -345,6 +353,13 @@ func (b *Bot) unless(ctx context.Context, c *connected, event, channel string, t
 		w.at = time.Time{}
 		return took, err
 	}
+	drop := func() (bool, error) {
+		b.log.Warn("a Discord message is dropped: Discord kept failing to say what its channel is", "channel", channel, "status", discord.Status(failed.err))
+		return false, nil
+	}
+	if last, there := b.gaveUp[failed.id]; there && now.Sub(last.at) < b.giveUp {
+		return drop()
+	}
 	if gap := now.Sub(w.at); !w.at.IsZero() && gap <= maxGap {
 		w.spent += gap
 	}
@@ -352,8 +367,8 @@ func (b *Bot) unless(ctx context.Context, c *connected, event, channel string, t
 	if w.spent < b.giveUp {
 		return took, err
 	}
-	b.log.Warn("a Discord message is dropped: Discord kept failing to say what its channel is", "channel", channel, "status", discord.Status(failed.err))
-	return false, nil
+	remember(b.gaveUp, failed.id, known[struct{}]{at: now})
+	return drop()
 }
 
 // broken reports whether an error is a server error or a timeout.
@@ -406,7 +421,7 @@ func (b *Bot) message(ctx context.Context, c *connected, m discord.Message) (too
 	name := m.Author.Name()
 	in := chat.Incoming{Key: "discord:" + c.app + ":" + m.ID, Platform: chat.Discord, Installation: c.app, ChannelID: at.channel, ChannelName: at.name, ThreadID: at.thread, Private: private,
 		Person:  spaces.Person{Platform: chat.Discord, Installation: c.app, ExternalID: m.Author.ID, Name: name},
-		Message: chat.Message{ID: m.ID, AuthorID: m.Author.ID, AuthorName: name, Kind: chat.Human, Text: b.text(ctx, c, m, text, at), At: discord.Time(m.ID), Attached: attached(m)},
+		Message: chat.Message{ID: m.ID, AuthorID: m.Author.ID, AuthorName: name, Kind: chat.Human, Text: b.text(c, m, text, at), At: discord.Time(m.ID), Attached: attached(m)},
 		URL:     link(m.GuildID, m.ChannelID, m.ID)}
 	if !private && in.ThreadID == "" { // the request starts the thread
 		in.ThreadID = m.ID
@@ -414,7 +429,7 @@ func (b *Bot) message(ctx context.Context, c *connected, m discord.Message) (too
 	in.To = chat.Destination{Installation: c.app, ChannelID: in.ChannelID, ThreadID: in.ThreadID, ReplyTo: m.ID, MentionID: m.Author.ID, MentionName: name, Private: private}
 	if r := m.Referenced; r != nil {
 		in.Message.ReplyTo = r.ID
-		if said, ok := b.said(ctx, c, m.GuildID, *r, at); ok {
+		if said, ok := b.said(c, m.GuildID, *r, at); ok {
 			in.Supplied = []chat.Message{said}
 		}
 	}
@@ -431,10 +446,8 @@ func (b *Bot) message(ctx context.Context, c *connected, m discord.Message) (too
 			in.Command, in.Message.Text = "help", "(only a mention)"
 		}
 	}
-	if !private { // everybody who sees the channel reads the title
-		own := at
-		own.guild = ""
-		in.To.Title = title(b.text(ctx, c, m, text, own))
+	if !private {
+		in.To.Title = title(in.Message.Text)
 	}
 	_, err = b.chat.Accept(ctx, in)
 	return err == nil, err
@@ -484,8 +497,11 @@ func (b *Bot) interaction(ctx context.Context, c *connected, i discord.Interacti
 		soon, cancel := context.WithTimeout(ctx, lookupFor)
 		defer cancel()
 		var ok bool
-		if at, ok, err = b.place(soon, c, i.GuildID, i.ChannelID); err != nil || !ok {
+		if at, ok, err = b.place(soon, c, i.GuildID, i.ChannelID); err != nil {
 			return false, err
+		} else if !ok {
+			b.log.Info("a Discord command is in a channel Discord does not show the bot", "channel", i.ChannelID)
+			return false, nil
 		}
 	}
 	in := chat.Incoming{Key: "discord:" + c.app + ":interaction:" + i.ID, Platform: chat.Discord, Installation: c.app, ChannelID: at.channel, ChannelName: at.name, ThreadID: "command:" + i.ID, Private: private,
@@ -493,14 +509,14 @@ func (b *Bot) interaction(ctx context.Context, c *connected, i discord.Interacti
 		Message: chat.Message{ID: i.ID, AuthorID: who.ID, AuthorName: who.Name(), Kind: chat.Human, At: discord.Time(i.ID)},
 		To:      chat.Destination{Installation: c.app, ChannelID: at.channel, ReplyTo: i.ID, MentionID: who.ID, MentionName: who.Name(), Ephemeral: true, Private: private, Interaction: i.ID + "/" + i.Token}}
 	if slash {
-		in.Message.Text, in.Alone = b.read(ctx, c, i.GuildID, nil, strings.TrimSpace(i.Option(field)), at), true
+		in.Message.Text, in.Alone = b.read(c, i.GuildID, nil, strings.TrimSpace(i.Option(field)), at), true
 		in.Command, in.Args = chat.Parse(in.Message.Text)
 		in.Message.Text = cmp.Or(in.Message.Text, "help")
 	} else {
 		// A message somebody chose becomes a proposal of whoever chose it.
 		in.ThreadID, in.Until, in.Alone = cmp.Or(at.thread, target.ID), target.ID, private
 		in.URL = link(i.GuildID, i.ChannelID, target.ID)
-		said, _ := b.said(ctx, c, i.GuildID, target, at)
+		said, _ := b.said(c, i.GuildID, target, at)
 		in.Command, in.Args, in.Supplied = chat.FromMessage, said.Text, []chat.Message{said}
 		in.Message.Text = "Propose a task from the last message of the discussion, which I selected. The messages before it are only its background."
 	}
@@ -539,11 +555,7 @@ func link(guild, channel, message string) string {
 
 // place is where a message is: its channel, which a space is connected to, and
 // the thread, if it is in one.
-type place struct {
-	channel, thread, name string
-	// guild is the server whose other channels a text may name; empty: none.
-	guild string
-}
+type place struct{ channel, thread, name string }
 
 // place looks up a channel. ok is false when Discord does not show it to the
 // bot: then there is nobody to answer.
@@ -552,7 +564,7 @@ func (b *Bot) place(ctx context.Context, c *connected, guild, id string) (p plac
 	if err != nil || !ok {
 		return p, ok, err
 	}
-	p.channel, p.guild = id, guild
+	p.channel = id
 	if ch.Thread() {
 		p.channel, p.thread = ch.ParentID, id
 		if ch, _, err = b.channel(ctx, c, ch.ParentID); err != nil {
@@ -604,9 +616,10 @@ func look[T any](ctx context.Context, b *Bot, in func() map[string]known[T], id 
 	defer cancel()
 	v, err = ask(ctx, id)
 	if s := discord.Status(err); err != nil && s != http.StatusForbidden && s != http.StatusNotFound {
-		return v, false, lookupError{err}
+		return v, false, lookupError{id, err}
 	}
 	b.mu.Lock()
+	delete(b.gaveUp, id)
 	remember(in(), id, known[T]{v, err == nil, time.Now()})
 	b.mu.Unlock()
 	return v, err == nil, nil
@@ -631,28 +644,15 @@ func seen[T any](b *Bot, in func() map[string]known[T], id string) (T, bool) {
 	return k.v, k.ok
 }
 
-// named is how a text may call the channel it speaks of: by its name if that is
-// already known and it is the channel of the request, or one of the same server
-// connected to the same space. No answer to somebody who may not ask repeats the
-// text, so only the title of a thread, which everybody sees, is read without a
-// server.
-func (b *Bot) named(ctx context.Context, c *connected, at place, id string) string {
-	const unnamed = "#channel"
-	ch, ok := seen(b, func() map[string]known[discord.Channel] { return b.channels }, id)
-	if !ok || ch.Name == "" {
-		return unnamed
-	}
-	if id != at.channel && id != at.thread {
-		if ch.Thread() || at.guild == "" || ch.GuildID != at.guild {
-			return unnamed
-		}
-		here, ok1, err1 := b.spaces.Resolve(ctx, b.st.Read(), chat.Discord, c.app, at.channel, "")
-		there, ok2, err2 := b.spaces.Resolve(ctx, b.st.Read(), chat.Discord, c.app, id, "")
-		if err := errors.Join(err1, err2); err != nil || !ok1 || !ok2 || !there.Enabled || here.SpaceID != there.SpaceID {
-			return unnamed
+// named is how a text may call the channel it speaks of: by its name only if
+// that is where the request is, so that nobody learns of another one this way.
+func (b *Bot) named(at place, id string) string {
+	if id == at.channel || id == at.thread {
+		if ch, ok := seen(b, func() map[string]known[discord.Channel] { return b.channels }, id); ok && ch.Name != "" {
+			return "#" + ch.Name
 		}
 	}
-	return "#" + ch.Name
+	return "#channel"
 }
 
 // Fetch writes a file of a message to w. It comes from Discord's file host and

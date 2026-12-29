@@ -91,9 +91,8 @@ stays stopped until you do that.
   sends it again. Discord drops the messages it got in the last few minutes; after
   a longer failure the first ones can appear twice.
 - The bot asks Discord nothing about the text of a message. A channel that is
-  mentioned reads "#channel", unless the bot already knows it and it is the channel
-  of the request, or one of the same server that is connected to the same space.
-  The title of a thread names no other channel than the one of the request.
+  mentioned reads "#channel". Only the channel of the request, or its thread, can
+  keep its name, so that nobody learns of another channel this way.
 - If the answer to a command takes longer than about 15 minutes, it comes as a
   direct message.
 - If the bot may not start a thread, it does not answer openly in the channel. It
@@ -125,6 +124,8 @@ To answer, SpaceMate has to hear from Discord which channel a message is in.
 While Discord fails to say that, later messages wait, and after a minute Settings,
 Discord says so. If it keeps failing for 5 minutes although Discord answers
 otherwise, SpaceMate drops that one message and logs it, without its text.
+For the next 5 minutes, another message that needs the same answer gets one
+attempt and is dropped in the same way if that fails, until Discord answers.
 
 Discord resets the token of a bot that signs in more than 1,000 times in 24 hours.
 SpaceMate stops before that and says when it goes on.
