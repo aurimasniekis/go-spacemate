@@ -118,6 +118,12 @@ func TestUserEmail(t *testing.T) {
 	admin.Want(http.StatusCreated, "POST", "/api/v1/users", with("bob", "Bob@Example.com"), &u)
 	path := "/api/v1/users/" + u.ID
 	admin.Want(http.StatusConflict, "POST", "/api/v1/users", with("eve", "bob@example.com"), nil)
+	// A taken name says which field it is, so that the form marks it.
+	var taken struct{ Errors []struct{ Field string } }
+	admin.Want(http.StatusConflict, "POST", "/api/v1/users", with("bob", "other@example.com"), &taken)
+	if len(taken.Errors) != 1 || !strings.HasSuffix(taken.Errors[0].Field, "username") {
+		t.Errorf("fields of a taken username: %+v", taken.Errors)
+	}
 	admin.Want(http.StatusUnprocessableEntity, "POST", "/api/v1/users", with("eve", "Bob <bob@example.org>"), nil)
 	// Two accounts without an address are fine.
 	admin.Want(http.StatusCreated, "POST", "/api/v1/users", with("eve", ""), nil)

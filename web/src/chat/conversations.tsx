@@ -2,12 +2,12 @@ import * as React from 'react'
 import { Button, EmptyState, NativeSelect, Notice, RelativeTime, Skeleton, Text, cn } from '@aurimasniekis/ts-x-ui'
 import { ApiError, errorMessage, useAppMutation } from '@aurimasniekis/ts-x-ui/api'
 import { Page, SplitLayout } from '@aurimasniekis/ts-x-ui/layouts'
-import { announce } from '@aurimasniekis/ts-x-ui/notifications'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useRouter } from '@tanstack/react-router'
 import { Lock, MessagesSquare, Plus } from 'lucide-react'
 import { api } from '@/api'
 import { useAttachments } from '@/files'
+import { useSender } from '@/sender'
 import { sources } from '@/tasks/meta'
 import { spacesQuery } from '@/tasks/queries'
 import { conversationQuery, conversationsQuery } from './queries'
@@ -124,8 +124,11 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
     here.current = true
     return () => void (here.current = false)
   }, [])
+  const sender = useSender()
+  const say = React.useRef<ReturnType<typeof sender>>(undefined)
   const start = useAppMutation({
     mutationFn: async (sent: { text: string; file_ids: string[] }) => {
+      say.current = sender()
       const c = await api.post('/conversations', { body: { space_id: space!.id, ...sent } }).catch(files.explain)
       // This box stays, and stays busy, until the next page can be shown at
       // once: nothing typed meanwhile is lost. The message is sent, so a page
@@ -146,7 +149,7 @@ function FirstMessage({ space: given, back, onAgain }: { space?: string; back?: 
       // It may have arrived although the answer did not: the list shows it.
       void client.invalidateQueries({ queryKey: ['conversations'] })
       if (here.current || (e instanceof ApiError && (e.status === 401 || e.code === 'user_changed'))) return
-      announce(`${notSent}. ${errorMessage(e)}`, 'error')
+      say.current?.(`${notSent}. ${errorMessage(e)}`, 'error')
     },
   })
   // Also after the answer: this box is shown until the code of the next page has come.

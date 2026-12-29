@@ -14,6 +14,7 @@ import { sources } from '@/tasks/meta'
 import { Stale } from '@/tasks/stale'
 import { conversationQuery, type Thread } from './queries'
 import { useAnswer } from './stream'
+import { useSenderMutation } from '@/sender'
 
 /** What the assistant looks at, in the words of people. */
 const toolNames: Record<string, string> = {
@@ -82,7 +83,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
     end.current?.scrollIntoView({ block: 'nearest' })
   }, [count])
   const cancel = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/cancel', { path: { id: t.id } }), invalidate: [['conversations']] })
-  const remove = useAppMutation({ mutationFn: () => api.delete('/conversations/{id}', { path: { id: t.id } }), success: 'The conversation was deleted.', invalidate: [['conversations']], onSuccess: () => client.removeQueries({ queryKey: conversationQuery(t.id).queryKey }) })
+  const remove = useSenderMutation({ mutationFn: () => api.delete('/conversations/{id}', { path: { id: t.id } }), success: 'The conversation was deleted.', invalidate: [['conversations']], onSuccess: () => client.removeQueries({ queryKey: conversationQuery(t.id).queryKey }) })
   // Only from the page of the deleted one: this is not called once it has been left.
   const deleteIt = () => remove.mutate(undefined, { onSuccess: () => void navigate({ to: '/conversations', replace: true }) })
   const confirm = useConfirm()

@@ -93,6 +93,98 @@ test('a proposal that fails after the dialog was closed is named in a toast', as
   await expect(page.locator('[data-sonner-toast]')).toContainText('“Sort notes by hand” was not proposed. Propose it again. No answer this time.')
 })
 
+/**
+ * Signs mara in from a second tab, where this one has tomas, and lets this one
+ * hear of it, as when it is looked at again.
+ */
+async function somebodyElseSignsIn(page: Page) {
+  const other = await page.context().newPage()
+  await other.context().clearCookies()
+  await signIn(other, demo('mara'))
+  await other.close()
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  await expect(page.getByText('Mara Lind').first()).toBeVisible()
+}
+
+/** Lets a held request be answered, and gives a toast the time to show. */
+async function answerAndWait(page: Page, url: RegExp, release: () => void) {
+  const answered = page.waitForResponse((r) => url.test(r.url()) && r.request().method() === 'POST')
+  release()
+  await (await answered).finished()
+  // Nothing to wait for: what is tested is that nothing comes.
+  await page.waitForTimeout(1000)
+  // Counted once: an assertion that waits would pass when a toast has gone.
+  expect(await page.locator('[data-sonner-toast]').allTextContents()).toEqual([])
+}
+
+for (const [name, answer] of [
+  ['fails', problem(400, { detail: 'No answer this time.' })],
+  ['succeeds', { status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'tsk_1', key: 'ORB-99', title: 'Sort notes by hand' }) }],
+] as const) {
+  test(`a proposal that ${name} after somebody else signed in says nothing to them`, async ({ page }) => {
+    await signIn(page, demo('tomas'))
+    const dialog = await newTask(page, 'Sort notes by hand')
+    const { release } = await refuseProposals(page, () => answer, true)
+    await dialog.getByLabel('Title').press('Enter')
+    await expect(dialog.getByLabel('Title')).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await somebodyElseSignsIn(page)
+    await answerAndWait(page, proposals, release)
+  })
+}
+
+test('a first message that fails after somebody else signed in says nothing to them', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  const url = /\/api\/v1\/conversations$/
+  let release = () => {}
+  const wait = new Promise<void>((resolve) => (release = resolve))
+  await page.route(url, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    await wait
+    await route.fulfill(problem(400, { detail: 'No answer this time.' }))
+  })
+  await page.goto('/conversations?draft=true')
+  const box = page.getByLabel('Message')
+  await box.fill('Who deployed last?')
+  await box.press('Enter')
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible()
+  await somebodyElseSignsIn(page)
+  await answerAndWait(page, url, release)
+})
+
+test('a proposal sent with the button that fails gives the button the focus back', async ({ page }) => {
+  await signIn(page, demo('tomas'))
+  const dialog = await newTask(page, 'Sort notes')
+  await refuseProposals(page, () => problem(400, { detail: 'No answer this time.' }))
+  // The second click hits the button while it is busy.
+  await dialog.getByRole('button', { name: 'Propose' }).dblclick()
+  await expect(dialog.getByText('No answer this time.')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Propose' })).toBeFocused()
+})
+
+test('a taken username is marked at its field and gets the focus', async ({ page }) => {
+  await signIn(page, demo('admin'))
+  await page.goto('/settings/users')
+  await page.getByRole('button', { name: 'New user' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New user' })
+  await dialog.getByLabel('Username').fill('mara')
+  await dialog.getByRole('radio').first().check()
+  await dialog.getByRole('button', { name: 'Create user' }).click()
+  const username = dialog.getByLabel('Username')
+  await expect(username).toHaveAttribute('aria-invalid', 'true')
+  await expect(username).toBeFocused()
+  await expect(dialog.getByText('a user named "mara" exists')).toHaveCount(1)
+})
+
+test('the form of another account says that its API tokens outlive a new password', async ({ page }) => {
+  await signIn(page, demo('admin'))
+  await page.goto('/settings/users')
+  await page.getByRole('button', { name: 'Mara Lind', exact: true }).click()
+  await expect(page.getByRole('dialog').getByText('A new password does not end their API tokens')).toBeVisible()
+})
+
 /** The 6 digits of an authenticator app, `ahead` steps of 30 seconds from now. */
 function totp(secret: string, ahead = 0) {
   const bits = [...secret.replace(/=+$/, '')].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')

@@ -32,8 +32,15 @@ First version.
   offers to try again
 - A task that could not be saved after its dialog was closed is named in a
   message; a save sent with Enter that fails leaves the focus where it was
-- A negative limit for an API token is refused at the field instead of becoming
-  0, which means no limit
+- A limit for an API token that is negative, not a whole number or above
+  100,000 is refused at the field, instead of being changed or left out; the
+  field says that 0 or empty means no limit
+- A message about something you sent is not shown to somebody who has signed in
+  since
+- A taken username is marked at its field, and a task that could not be saved
+  with the button gets the focus back there
+- The form of another account says that a new password does not end their API
+  tokens
 - When the place a result would be posted cannot be loaded, the task says why
   "Try again" is off
 - Chat replies and the date the assistant is told use the time zone set under
