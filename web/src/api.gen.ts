@@ -1347,14 +1347,14 @@ export interface paths {
         };
         /**
          * SpaceMan settings
-         * @description Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         * @description Secrets (read_token, inbox_token, inquiry_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
          *
          *     Requires `settings:read`.
          */
         get: operations["get-settings-spaceman"];
         /**
          * Change the spaceMan settings
-         * @description Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         * @description Secrets (read_token, inbox_token, inquiry_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
          *
          *     Requires `settings:manage`.
          */
@@ -2892,12 +2892,15 @@ export interface components {
             working: boolean;
         };
         ChatNotification: {
+            /** @description Empty when it is about a task */
+            conversation_id: string;
             /** Format: date-time */
             created_at: string;
             id: string;
             kind: string;
             read: boolean;
             space_slug: string;
+            /** @description Empty when it is about a conversation */
             task_key: string;
             text: string;
         };
@@ -3575,6 +3578,25 @@ export interface components {
              * @description Requests of one person in an hour; 0: no limit
              */
             person_hourly_limit: number;
+            /** @description Let a member of the space allow the question of somebody else in an open channel, with a reaction. Off: only members ask. Left out: on */
+            question_approval?: boolean | null;
+            /**
+             * Format: int64
+             * @description Questions from one channel in an hour; 0: no limit. Left out: 5
+             */
+            question_channel_limit?: number | null;
+            /** @description The reaction that allows a question; empty: ✅ */
+            question_emoji?: string;
+            /**
+             * Format: int64
+             * @description Questions of one person to projects' spaces in an hour; 0: no limit. Left out: 3
+             */
+            question_person_limit?: number | null;
+            /**
+             * Format: int64
+             * @description All questions in an hour, to all spaces together, as SpaceMan counts them for the token; 0: no limit. Left out: 10
+             */
+            question_total_limit?: number | null;
             /**
              * Format: int64
              * @description Requests for one space in an hour; 0: no limit
@@ -3700,11 +3722,15 @@ export interface components {
         };
         SettingsSpaceManValues: {
             clear_inbox_token?: boolean;
+            clear_inquiry_token?: boolean;
             clear_read_token?: boolean;
             readonly has_inbox_token?: boolean;
+            readonly has_inquiry_token?: boolean;
             readonly has_read_token?: boolean;
             /** @description API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one */
             inbox_token?: string;
+            /** @description API token for questions to a project's space: an operator grant narrowed to inquiry:ask and inquiry:read_own. Without one the assistant cannot ask. Leave out to keep the stored one */
+            inquiry_token?: string;
             /**
              * Format: int64
              * @description The largest file SpaceMan takes, its http.max_upload_bytes; 0: its default of 25 MB. A task with a larger file is not sent before somebody decides

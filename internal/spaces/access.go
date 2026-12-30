@@ -149,6 +149,13 @@ func (s *Service) ChannelAccess(ctx context.Context, q querier, a Actor, foreign
 	return out, nil // never Review or Manage: approving needs the web application
 }
 
+// Member reports whether an active account is a member of a space now. An
+// administrator who is not listed there is none, whatever else they may do.
+func (s *Service) Member(ctx context.Context, q querier, userID, spaceID string) (bool, error) {
+	roles, member, err := standing(ctx, q, userID, spaceID)
+	return len(roles) > 0 && member != "", err
+}
+
 func standing(ctx context.Context, q querier, userID, spaceID string) (roles []string, member string, err error) {
 	var raw string
 	err = q.QueryRowContext(ctx, `SELECT (SELECT json_group_array(role) FROM user_roles WHERE user_id = u.id),

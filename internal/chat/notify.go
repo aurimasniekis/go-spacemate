@@ -21,15 +21,18 @@ import (
 	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
 
-// Notification tells somebody about a task.
+// Notification tells somebody about a task, or about an answer in a
+// conversation.
 type Notification struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Text      string    `json:"text"`
-	TaskKey   string    `json:"task_key"`
-	SpaceSlug string    `json:"space_slug"`
-	Read      bool      `json:"read"`
-	CreatedAt time.Time `json:"created_at"`
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Text    string `json:"text"`
+	TaskKey string `json:"task_key" doc:"Empty when it is about a conversation"`
+	// ConversationID is set when it is about an answer that came later.
+	ConversationID string    `json:"conversation_id" doc:"Empty when it is about a task"`
+	SpaceSlug      string    `json:"space_slug"`
+	Read           bool      `json:"read"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // recorded hears of every change, in its transaction, and tells whom it
@@ -160,6 +163,59 @@ type origin struct {
 	why   string
 }
 
+// spot is where somebody wrote in a chat, and whether it still belongs to the
+// space they wrote about.
+type spot struct {
+	// scope is what they may do there now.
+	scope   spaces.Scope
+	binding spaces.Binding
+	to      Destination
+	// gone says in words why the place is not one of the space any more.
+	gone string
+}
+
+// spot looks up the place of a request in a chat.
+func (s *Service) spot(ctx context.Context, q settings.Querier, in Incoming, spaceID string) (at spot, err error) {
+	if in.Platform == Web {
+		return spot{scope: s.spaces.Direct(in.Actor, spaceID)}, nil
+	}
+	who, err := s.known(ctx, q, in.Person)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return at, err
+	}
+	at.to = in.To
+	if in.Private {
+		at.scope = s.spaces.Direct(who.Actor(), spaceID)
+	} else {
+		b, ok, err := s.spaces.Resolve(ctx, q, in.Platform, in.Installation, in.ChannelID, in.TopicID)
+		switch {
+		case err != nil:
+			return at, err
+		case !ok || b.SpaceID != spaceID:
+			at.gone = "The channel where it was asked for does not belong to this space any more."
+			return at, nil
+		case !b.Enabled:
+			at.gone = "The channel where it was asked for is turned off under Settings, Channels."
+			return at, nil
+		}
+		at.binding, at.scope = b, s.spaces.Through(who.Actor(), in.Person.Foreign, spaceID, b.ID)
+	}
+	if to := at.to; to.Ephemeral { // asked with a slash command: nobody else saw it
+		at.to = Destination{Installation: to.Installation, ChannelID: to.MentionID, MentionID: to.MentionID, MentionName: to.MentionName, Private: true}
+	}
+	at.to.ReplyTo = ""
+	return at, nil
+}
+
+// known returns the identity of a person who wrote before.
+func (s *Service) known(ctx context.Context, q settings.Querier, p spaces.Person) (spaces.Identity, error) {
+	var id string
+	if err := q.QueryRowContext(ctx, `SELECT id FROM external_identities WHERE platform = ? AND installation = ? AND external_id = ?`, p.Platform, p.Installation, p.ExternalID).Scan(&id); err != nil {
+		return spaces.Identity{}, err
+	}
+	return s.spaces.Identity(ctx, q, id)
+}
+
 // origin finds where the task was requested, if the requester may still hear
 // about it there.
 func (s *Service) origin(ctx context.Context, q settings.Querier, t board.Task, sp spaces.Space) (o origin, err error) {
@@ -204,30 +260,26 @@ func (s *Service) origin(ctx context.Context, q settings.Querier, t board.Task, 
 	if err := json.Unmarshal([]byte(request), &in); err != nil {
 		return o, err
 	}
-	o.in, o.to = in, in.To
+	at, err := s.spot(ctx, q, in, sp.ID)
+	if err != nil {
+		return o, err
+	}
+	if at.gone != "" {
+		return no(at.gone)
+	}
+	o.in, o.to = in, at.to
 	name := names[in.Platform]
 	direct := "A direct message to " + t.RequesterName + " in " + name + "."
 	if in.Private {
-		who, err := s.spaces.Identity(ctx, q, identity)
-		if err != nil {
-			return o, err
-		}
-		if _, acc, err := s.spaces.Direct(who.Actor(), sp.ID).Look(ctx, q); err != nil {
+		if _, acc, err := at.scope.Look(ctx, q); err != nil {
 			return o, err
 		} else if !acc.Read && !acc.Own {
 			return no(mayNot)
 		}
 		o.where = direct
 	} else {
-		b, ok, err := s.spaces.Resolve(ctx, q, in.Platform, in.Installation, in.ChannelID, in.TopicID)
-		switch {
-		case err != nil:
-			return o, err
-		case !ok || b.SpaceID != sp.ID:
-			return no("The channel where it was asked for does not belong to this space any more.")
-		case !b.Enabled:
-			return no("The channel where it was asked for is turned off under Settings, Channels.")
-		case !b.Notify:
+		b := at.binding
+		if !b.Notify {
 			return no("The channel where it was asked for does not want notifications. That is set under Settings, Channels.")
 		}
 		channel := cmp.Or(b.Name, in.ChannelName, in.ChannelID)
@@ -236,11 +288,9 @@ func (s *Service) origin(ctx context.Context, q settings.Querier, t board.Task, 
 			o.where = channel + " in " + name + ". Everybody there can read it."
 		}
 	}
-	if to := o.to; to.Ephemeral { // asked with a slash command: nobody else saw it
-		o.to = Destination{Installation: to.Installation, ChannelID: to.MentionID, MentionID: to.MentionID, MentionName: to.MentionName, Private: true}
+	if in.To.Ephemeral {
 		o.where = direct
 	}
-	o.to.ReplyTo = ""
 	return o, nil
 }
 
@@ -300,15 +350,15 @@ func (s *Service) named(t board.Task) string {
 
 // Notifications lists the newest of a person.
 func (s *Service) notifications(ctx context.Context, user string) ([]Notification, error) {
-	rows, err := s.st.Read().QueryContext(ctx, `SELECT n.id, n.kind, n.text, t.task_key, s.slug, n.read_at IS NOT NULL, n.created_at, s.id FROM notifications n JOIN tasks t ON t.id = n.task_id
-		JOIN spaces s ON s.id = t.space_id WHERE n.user_id = ? ORDER BY n.created_at DESC, n.id DESC LIMIT 100`, user)
+	rows, err := s.st.Read().QueryContext(ctx, `SELECT n.id, n.kind, n.text, coalesce(t.task_key, ''), coalesce(n.conversation_id, ''), s.slug, n.read_at IS NOT NULL, n.created_at, s.id FROM notifications n
+		LEFT JOIN tasks t ON t.id = n.task_id LEFT JOIN conversations c ON c.id = n.conversation_id JOIN spaces s ON s.id = coalesce(t.space_id, c.space_id) WHERE n.user_id = ? ORDER BY n.created_at DESC, n.id DESC LIMIT 100`, user)
 	type row struct {
 		Notification
 		space string
 	}
 	list, err := store.Collect(rows, err, func(r *sql.Rows) (x row, err error) {
 		var at int64
-		err = r.Scan(&x.ID, &x.Kind, &x.Text, &x.TaskKey, &x.SpaceSlug, &x.Read, &at, &x.space)
+		err = r.Scan(&x.ID, &x.Kind, &x.Text, &x.TaskKey, &x.ConversationID, &x.SpaceSlug, &x.Read, &at, &x.space)
 		x.CreatedAt = sqlitedb.FromMillis(at)
 		return x, err
 	})

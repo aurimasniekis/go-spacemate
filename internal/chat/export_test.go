@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"math"
+	"time"
 
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 )
@@ -20,3 +21,14 @@ func Candidates(ctx context.Context, s *Service, user string) (ids []string, err
 	}
 	return ids, err
 }
+
+// NextQuestion does one step of the worker that follows questions to spaces.
+func NextQuestion(ctx context.Context, s *Service) (called, found bool, err error) {
+	return s.nextQuestion(ctx)
+}
+
+// SetClock replaces the clock of the questions, before the workers run.
+func SetClock(s *Service, now func() time.Time) { s.now = now }
+
+// Harmless is what is left of an answer of a space.
+func Harmless(text string) string { return plain(text) }

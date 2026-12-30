@@ -473,7 +473,7 @@ func (s *Service) Module() modules.Module {
 			{Pattern: "GET /conversations/{id}/stream", Rule: httpapi.Can(identity.AssistantUse), Handler: http.HandlerFunc(s.stream)},
 			{Pattern: "GET /conversations/{id}/files/{file}", Rule: httpapi.Can(identity.AssistantUse), Handler: http.HandlerFunc(s.download)},
 		},
-		Workers: []func(context.Context){s.Run, s.SendAll},
+		Workers: []func(context.Context){s.Run, s.SendAll, s.AskProjects},
 		Storage: []storage.Category{
 			storage.Table{Name: "conversation_messages", Time: "stored_at", Bytes: "length(content) + length(author_name) + 100"}.
 				Category(s.st, "conversations", "Conversation messages", "What was said to SpaceMate, read along and answered. Tasks keep what they need."),

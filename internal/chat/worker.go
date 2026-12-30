@@ -221,6 +221,9 @@ func (s *Service) finish(ctx context.Context, inv invocation, r reply, cfg setti
 				}
 			}
 		}
+		if err := s.offer(ctx, tx, inv); err != nil {
+			return err
+		}
 		return s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: inv.conversation})
 	})
 }
@@ -250,11 +253,7 @@ type place struct {
 func (s *Service) find(ctx context.Context, inv invocation) (p place, identity spaces.Identity, err error) {
 	in, q := inv.in, s.st.Read()
 	if in.Platform != Web {
-		var id string
-		if err := q.QueryRowContext(ctx, `SELECT id FROM external_identities WHERE platform = ? AND installation = ? AND external_id = ?`, in.Platform, in.Installation, in.Person.ExternalID).Scan(&id); err != nil {
-			return p, identity, err
-		}
-		if identity, err = s.spaces.Identity(ctx, q, id); err != nil {
+		if identity, err = s.known(ctx, q, in.Person); err != nil {
 			return p, identity, err
 		}
 	}
@@ -341,6 +340,12 @@ func (s *Service) answer(ctx context.Context, inv invocation, cfg settings.Assis
 		}
 		return reply{state: "done"}
 	}
+	if p.ok {
+		// Also for a command: its answer may tell something of the space.
+		if _, err := s.st.Write().ExecContext(ctx, `UPDATE invocations SET about_space = ? WHERE id = ?`, p.space.ID, inv.id); err != nil {
+			return reply{text: "I could not look up this conversation. Please try again.", state: "failed", err: err}
+		}
+	}
 	if in.Command != "" && in.Command != FromMessage {
 		if r, ok := s.command(ctx, inv, p, person); ok {
 			return r
@@ -363,6 +368,9 @@ func (s *Service) answer(ctx context.Context, inv invocation, cfg settings.Assis
 	}
 	began := time.Now()
 	h := s.history(ctx, inv, payer(p.scope.Actor))
+	if h.Messages, err = s.aboutSpace(ctx, inv, p.space.ID, h.Messages); err != nil {
+		return reply{text: "I could not look up this conversation. Please try again.", state: "failed", err: err}
+	}
 	left := s.withFiles(ctx, inv, &h, began)
 	r := s.converse(ctx, inv, cfg, p, h)
 	r.asked, r.space, r.left = true, p.space.ID, left
@@ -494,6 +502,9 @@ func (s *Service) converse(ctx context.Context, inv invocation, cfg settings.Ass
 	if note != "" {
 		sess.incomplete = note
 	}
+	if err := sess.mayAsk(ctx); err != nil {
+		return reply{text: "I could not look up this conversation. Please try again.", state: "failed", err: err}
+	}
 	a, err := s.think(ctx, cfg, Job{System: system(cfg, p, sess, inv.in, time.Now().In(s.zone(ctx))), Prompt: prompt, Images: images, Tools: sess.server(), OnText: func(d string) {
 		s.live.Publish(inv.conversation, Live{InvocationID: inv.id, Delta: d})
 	}})
@@ -530,7 +541,8 @@ func hash(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
-// Cancel stops the requests of a conversation that are not answered yet.
+// cancel stops the requests of a conversation that are not answered yet, and its
+// questions to the project's space.
 func (s *Service) cancel(ctx context.Context, conversation, except string) (int, error) {
 	var ids []string
 	err := s.st.Tx(ctx, "chat.cancel", func(tx *sqlitedb.Tx) error {
@@ -540,6 +552,11 @@ func (s *Service) cancel(ctx context.Context, conversation, except string) (int,
 		if err != nil {
 			return err
 		}
+		// Also what a project's space was asked, whose answer nobody wants now.
+		if _, err := tx.ExecContext(ctx, `UPDATE space_questions SET state = 'canceling', next_attempt_at = 0 WHERE conversation_id = ? AND state IN ('approval', 'asking', 'waiting')`, conversation); err != nil {
+			return err
+		}
+		tx.AfterCommit(func() { kick(s.wakeQuestions) })
 		return s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: conversation})
 	})
 	s.mu.Lock()
@@ -645,20 +662,26 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 	if err := json.Unmarshal([]byte(to), &dest); err != nil {
 		return true, err
 	}
-	var external, withheld string
+	var external, stopped string
 	pf := s.platforms[platform]
 	release := strings.HasPrefix(key, releaseKey)
 	if release {
 		// It may have waited: a reviewer allowed one place, which must still
 		// be the one and still be allowed.
-		if withheld, err = s.board.MayPost(ctx, s.st.Read(), key); err != nil {
+		if stopped, err = s.board.MayPost(ctx, s.st.Read(), key); err != nil {
+			err = RetryError{Err: err}
+		}
+	}
+	question := strings.HasPrefix(key, questionKey)
+	if question {
+		if body, stopped, err = s.mayTell(ctx, key, body); err != nil {
 			err = RetryError{Err: err}
 		}
 	}
 	switch {
 	case err != nil:
-	case withheld != "":
-		err = PermanentError{errors.New(withheld)}
+	case stopped != "":
+		err = PermanentError{errors.New(stopped)}
 	case pf == nil:
 		err = PermanentError{errors.New("the platform is not there")}
 	default:
@@ -691,8 +714,8 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 		if release && !notSent(err, external) {
 			state, how = "failed", board.Unclear
 		}
-		if withheld != "" {
-			state, how, reason = "dropped", board.NotPosted, withheld
+		if stopped != "" {
+			state, how, reason = "dropped", board.NotPosted, stopped
 		}
 		s.log.Warn("a message was not sent", "platform", platform, "state", state, "error", reason)
 	}
@@ -705,6 +728,11 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 		}
 		if release {
 			if err := s.board.Posted(keep, tx, key, how, reason); err != nil {
+				return err
+			}
+		}
+		if question {
+			if err := s.told(keep, tx, key, platform, dest, external, state); err != nil {
 				return err
 			}
 		}

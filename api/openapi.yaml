@@ -1382,6 +1382,9 @@ components:
     ChatNotification:
       additionalProperties: false
       properties:
+        conversation_id:
+          description: Empty when it is about a task
+          type: string
         created_at:
           format: date-time
           type: string
@@ -1394,6 +1397,7 @@ components:
         space_slug:
           type: string
         task_key:
+          description: Empty when it is about a conversation
           type: string
         text:
           type: string
@@ -1402,6 +1406,7 @@ components:
         - kind
         - text
         - task_key
+        - conversation_id
         - space_slug
         - read
         - created_at
@@ -3019,6 +3024,39 @@ components:
           maximum: 10000
           minimum: 0
           type: integer
+        question_approval:
+          description: "Let a member of the space allow the question of somebody else in an open channel, with a reaction. Off: only members ask. Left out: on"
+          type:
+            - boolean
+            - "null"
+        question_channel_limit:
+          description: "Questions from one channel in an hour; 0: no limit. Left out: 5"
+          format: int64
+          maximum: 1000
+          minimum: 0
+          type:
+            - integer
+            - "null"
+        question_emoji:
+          description: "The reaction that allows a question; empty: ✅"
+          maxLength: 64
+          type: string
+        question_person_limit:
+          description: "Questions of one person to projects' spaces in an hour; 0: no limit. Left out: 3"
+          format: int64
+          maximum: 1000
+          minimum: 0
+          type:
+            - integer
+            - "null"
+        question_total_limit:
+          description: "All questions in an hour, to all spaces together, as SpaceMan counts them for the token; 0: no limit. Left out: 10"
+          format: int64
+          maximum: 1000
+          minimum: 0
+          type:
+            - integer
+            - "null"
         space_hourly_limit:
           description: "Requests for one space in an hour; 0: no limit"
           format: int64
@@ -3271,10 +3309,16 @@ components:
         clear_inbox_token:
           type: boolean
           writeOnly: true
+        clear_inquiry_token:
+          type: boolean
+          writeOnly: true
         clear_read_token:
           type: boolean
           writeOnly: true
         has_inbox_token:
+          readOnly: true
+          type: boolean
+        has_inquiry_token:
           readOnly: true
           type: boolean
         has_read_token:
@@ -3282,6 +3326,11 @@ components:
           type: boolean
         inbox_token:
           description: "API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one"
+          maxLength: 500
+          type: string
+          writeOnly: true
+        inquiry_token:
+          description: "API token for questions to a project's space: an operator grant narrowed to inquiry:ask and inquiry:read_own. Without one the assistant cannot ask. Leave out to keep the stored one"
           maxLength: 500
           type: string
           writeOnly: true
@@ -6806,7 +6855,7 @@ paths:
   /settings/spaceman:
     get:
       description: |-
-        Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+        Secrets (read_token, inbox_token, inquiry_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
 
         Requires `settings:read`.
       operationId: get-settings-spaceman
@@ -6837,7 +6886,7 @@ paths:
       x-mcp-permission: settings:read
     put:
       description: |-
-        Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+        Secrets (read_token, inbox_token, inquiry_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
 
         Requires `settings:manage`.
       operationId: update-settings-spaceman
