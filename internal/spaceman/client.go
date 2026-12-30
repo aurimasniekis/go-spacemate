@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,10 +39,35 @@ type Client struct {
 // New returns a client of the SpaceMan at base, its origin.
 func New(base, token string) *Client {
 	return &Client{base: strings.TrimRight(base, "/") + "/api/v1", token: token, http: &http.Client{
-		Timeout: timeout,
+		Timeout:   timeout,
+		Transport: transport(),
 		// A redirect would send the token somewhere nobody configured.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
+}
+
+// transport is shared by all clients, so that connections are used again.
+var transport = sync.OnceValue(newTransport) //nolint:gochecknoglobals // one pool of connections
+
+// newTransport is the default transport, and it types the refusal of a proxy,
+// which Go only reports as text.
+func newTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.OnProxyConnectResponse = func(_ context.Context, _ *url.URL, _ *http.Request, res *http.Response) error {
+		if res.StatusCode != http.StatusOK {
+			return &proxyError{status: res.StatusCode}
+		}
+		return nil
+	}
+	return t
+}
+
+// proxyError says that a proxy did not open the way to SpaceMan. It names no
+// address.
+type proxyError struct{ status int }
+
+func (e *proxyError) Error() string {
+	return fmt.Sprintf("the proxy refused the connection with status %d", e.status)
 }
 
 // Fingerprint names the token without revealing it. SpaceMan keeps
@@ -79,11 +106,15 @@ func Status(err error) int {
 	return 0
 }
 
-// NotSent reports whether the request certainly did not reach SpaceMan.
+// NotSent reports whether the request certainly did not reach SpaceMan: there
+// was no connection to it, or none that could be trusted.
 func NotSent(err error) bool {
 	var op *net.OpError
 	var dns *net.DNSError
-	return errors.As(err, &dns) || errors.As(err, &op) && op.Op == "dial"
+	var cert *tls.CertificateVerificationError
+	var proxy *proxyError
+	return errors.As(err, &dns) || errors.As(err, &cert) || errors.As(err, &proxy) ||
+		errors.As(err, &op) && (op.Op == "dial" || op.Op == "proxyconnect")
 }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, header http.Header, in, out any) error {

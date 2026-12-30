@@ -18,8 +18,11 @@ func Why(err error) string {
 		invalid x509.CertificateInvalidError
 		dns     *net.DNSError
 		network net.Error
+		proxy   *proxyError
 	)
 	switch {
+	case errors.As(err, &proxy):
+		return proxy.Error()
 	case errors.As(err, &name):
 		return "the certificate is for another name"
 	case errors.As(err, &invalid) && invalid.Reason == x509.Expired:

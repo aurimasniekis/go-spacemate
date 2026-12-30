@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -449,6 +450,24 @@ func TestDeliveryOutageAndRestart(t *testing.T) {
 	w.due("60000")
 	w.Board.Wake()
 	apptest.Eventually(t, "delivery after a restart", func() bool { return w.get(w.admin, "ORB-1").State == "in_spaceman" })
+	w.delivery("delivered", false, 1)
+}
+
+// Nothing was sent to a server with a certificate that is not trusted: the task
+// waits, and is then sent without looking for it first.
+func TestDeliveryUntrustedCertificate(t *testing.T) {
+	w := approved(t)
+	untrusted := httptest.NewTLSServer(w.up.Handler())
+	t.Cleanup(untrusted.Close)
+	w.admin.Put(200, "/api/v1/settings/spaceman", map[string]any{"url": untrusted.URL}, nil)
+	w.step()
+	w.delivery("retrying", false, 0)
+	if got := w.get(w.admin, "ORB-1").Submitted.LastError; got != "SpaceMan could not be reached: the certificate is not trusted." {
+		t.Errorf("said %q", got)
+	}
+	w.connect(spacemantest.InboxToken)
+	w.due("60000")
+	w.step()
 	w.delivery("delivered", false, 1)
 }
 

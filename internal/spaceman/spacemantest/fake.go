@@ -25,6 +25,7 @@ import (
 const (
 	ReadToken  = "spaceman_at_read"
 	InboxToken = "spaceman_at_inbox"
+	AskToken   = "spaceman_at_ask"
 )
 
 // Item is an inbox item it holds.
@@ -90,12 +91,13 @@ type Fake struct {
 	uploadFault func(w http.ResponseWriter, r *http.Request, before bool) bool
 	// fault, when set, may answer a creation instead. before says the item
 	// is not stored yet.
-	fault func(w http.ResponseWriter, before bool) bool
+	fault     func(w http.ResponseWriter, before bool) bool
+	inquiries inquiries
 }
 
 // New returns a stand-in with the given spaces.
 func New(spaces ...Space) *Fake {
-	return &Fake{spaces: spaces, keys: map[string]string{}, bodies: map[string]string{}, tasks: map[string]map[string]string{}, files: map[string]string{},
+	return &Fake{spaces: spaces, inquiries: newInquiries(), keys: map[string]string{}, bodies: map[string]string{}, tasks: map[string]map[string]string{}, files: map[string]string{},
 		uploads: map[string]Attachment{}, uploadKeys: map[string]Attachment{}}
 }
 
@@ -270,6 +272,7 @@ func (f *Fake) Handler() http.Handler {
 		}
 		problem(w, 404, "not_found", "no such file")
 	}))
+	f.handleInquiries(mux, p)
 	mux.HandleFunc("POST "+p+"/{space}/inbox", both(f.create))
 	mux.HandleFunc("POST "+p+"/{space}/attachments", both(f.upload))
 	mux.HandleFunc("GET "+p+"/{space}/inbox", both(func(w http.ResponseWriter, r *http.Request) {
@@ -311,14 +314,17 @@ func bearer(r *http.Request) string {
 	return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 }
 
-// guard lets one token in. Any other token that starts like the inbox token
-// stands for a replacement of it.
+// guard lets one token in. Any other token that starts like it stands for a
+// replacement of it.
 func (f *Fake) guard(h http.HandlerFunc, token string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		got := bearer(r)
 		switch {
-		case !strings.HasPrefix(got, ReadToken) && !strings.HasPrefix(got, InboxToken):
+		case !known(got):
 			problem(w, 401, "unauthenticated", "the token is not valid")
+		case strings.HasPrefix(got, AskToken):
+			// It has no space:read: what it may not do looks like nothing there.
+			problem(w, 404, "not_found", "no such space")
 		case !strings.HasPrefix(got, token):
 			problem(w, 403, "forbidden", "the token does not grant this")
 		default:
@@ -327,6 +333,10 @@ func (f *Fake) guard(h http.HandlerFunc, token string) http.HandlerFunc {
 			h(w, r)
 		}
 	}
+}
+
+func known(token string) bool {
+	return strings.HasPrefix(token, ReadToken) || strings.HasPrefix(token, InboxToken) || strings.HasPrefix(token, AskToken)
 }
 
 func (f *Fake) index(r *http.Request) int {
