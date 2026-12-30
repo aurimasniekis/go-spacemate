@@ -1,11 +1,13 @@
 package spaceman
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -61,5 +63,35 @@ func TestNothingSent(t *testing.T) {
 	}
 	if reached {
 		t.Error("a request reached the server with the untrusted certificate")
+	}
+}
+
+// A question that arrived never looks like one that was not sent, also when the
+// connection was used before and nothing listens any more after it broke. Go
+// would send it again by itself and report only that this did not connect.
+func TestAskIsSentOnce(t *testing.T) {
+	var asked atomic.Int32
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if r.Method == http.MethodPost && asked.Add(1) == 2 {
+			_ = srv.Listener.Close()
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id": "inq_1", "state": "queued", "items": []}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := New(srv.URL, "spaceman_at_example-token")
+	// Leaves a connection behind that could be used again.
+	if _, err := c.Spaces(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Ask(t.Context(), "spc_1", "one", NewInquiry{Question: "Why?"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Ask(t.Context(), "spc_1", "two", NewInquiry{Question: "Why?"})
+	if err == nil || NotSent(err) || asked.Load() != 2 {
+		t.Errorf("sent %d times, and it says that nothing was sent: %v (%v)", asked.Load()-1, NotSent(err), err)
 	}
 }

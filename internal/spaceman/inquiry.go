@@ -54,27 +54,30 @@ type NewInquiry struct {
 // question is a conflict (409). A space that takes no inquiries refuses with 409
 // and the code inquiries_disabled, a reached limit with 429 and RetryAfter.
 //
+// It is sent once: nothing repeats it unseen, so an error for which NotSent holds
+// says that this question did not arrive.
+//
 // An empty NewInquiry asks nothing and counts against no limit: it is refused
 // with 422 when the token may ask in the space, and with 404 or 403 when it may
 // not.
 func (c *Client) Ask(ctx context.Context, space, key string, in NewInquiry) (Inquiry, error) {
-	return c.inquiry(ctx, http.MethodPost, space, "", http.Header{"Idempotency-Key": {key}}, in)
+	return c.inquiry(ctx, c.asking, http.MethodPost, space, "", http.Header{"Idempotency-Key": {key}}, in)
 }
 
 // Inquiry returns an inquiry; a token with inquiry:read_own sees its own only.
 func (c *Client) Inquiry(ctx context.Context, space, id string) (Inquiry, error) {
-	return c.inquiry(ctx, http.MethodGet, space, "/"+url.PathEscape(id), nil, nil)
+	return c.inquiry(ctx, c.http, http.MethodGet, space, "/"+url.PathEscape(id), nil, nil)
 }
 
 // CancelInquiry cancels an inquiry this token asked. One that has ended stays as
 // it is and is returned.
 func (c *Client) CancelInquiry(ctx context.Context, space, id string) (Inquiry, error) {
-	return c.inquiry(ctx, http.MethodPost, space, "/"+url.PathEscape(id)+"/cancel", nil, nil)
+	return c.inquiry(ctx, c.http, http.MethodPost, space, "/"+url.PathEscape(id)+"/cancel", nil, nil)
 }
 
-func (c *Client) inquiry(ctx context.Context, method, space, path string, header http.Header, in any) (Inquiry, error) {
+func (c *Client) inquiry(ctx context.Context, client *http.Client, method, space, path string, header http.Header, in any) (Inquiry, error) {
 	var out Inquiry
-	err := c.do(ctx, method, "/spaces/"+url.PathEscape(space)+"/inquiries"+path, nil, header, in, &out)
+	err := c.through(ctx, client, method, "/spaces/"+url.PathEscape(space)+"/inquiries"+path, nil, header, in, &out)
 	if err == nil && out.ID == "" {
 		err = errors.New("SpaceMan's answer names no inquiry")
 	}
