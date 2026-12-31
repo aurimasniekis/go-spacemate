@@ -258,6 +258,7 @@ type Service struct {
 	now      func() time.Time
 
 	wake, wakeSender, wakeQuestions chan struct{}
+	wakeSigns                       chan struct{}
 	mu                              sync.Mutex
 	running                         map[string]context.CancelFunc
 	wg                              sync.WaitGroup
@@ -271,7 +272,7 @@ type Service struct {
 // New returns the service. url gives the address of the web application.
 func New(st *store.Store, sp *spaces.Service, b *board.Service, f *files.Service, rt Runtime, log *slog.Logger, url func() string) *Service {
 	s := &Service{st: st, spaces: sp, board: b, files: f, runtime: rt, log: log, url: url, live: pubsub.New[Live](), platforms: map[string]Platform{},
-		wake: make(chan struct{}, 1), wakeSender: make(chan struct{}, 1), wakeQuestions: make(chan struct{}, 1), now: time.Now, FirstLook: firstLook, running: map[string]context.CancelFunc{}}
+		wake: make(chan struct{}, 1), wakeSender: make(chan struct{}, 1), wakeQuestions: make(chan struct{}, 1), wakeSigns: make(chan struct{}, 1), now: time.Now, FirstLook: firstLook, running: map[string]context.CancelFunc{}}
 	s.knowledge.fetch = s.fetchFile
 	st.OnRecord(s.recorded)
 	b.PostTo(s)

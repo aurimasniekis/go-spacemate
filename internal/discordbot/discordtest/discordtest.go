@@ -76,20 +76,22 @@ type Server struct {
 	guilds   map[string]discord.Guild
 	channels map[string]discord.Channel
 	messages map[string][]discord.Message
-	nonces   map[string]string // to the message's ID
-	reads    bool
-	left     int
-	reset    time.Duration
-	refusals map[string]*refusal
-	calls    map[string]int
-	sent     []Sent
-	commands []discord.Command
-	pending  map[string]bool // interaction tokens; true: deferred
-	flags    map[string]int  // of the first response
-	slow     chan struct{}
-	contents map[string]*content
-	fetched  map[string]int
-	leaked   []string
+	// reactions are those of the bot, by channel and message.
+	reactions map[string][]string
+	nonces    map[string]string // to the message's ID
+	reads     bool
+	left      int
+	reset     time.Duration
+	refusals  map[string]*refusal
+	calls     map[string]int
+	sent      []Sent
+	commands  []discord.Command
+	pending   map[string]bool // interaction tokens; true: deferred
+	flags     map[string]int  // of the first response
+	slow      chan struct{}
+	contents  map[string]*content
+	fetched   map[string]int
+	leaked    []string
 
 	sessions   map[string]*session
 	current    *session
@@ -103,7 +105,7 @@ type Server struct {
 // New starts it for a test.
 func New(tb testing.TB) *Server {
 	tb.Helper()
-	s := &Server{tb: tb, guilds: map[string]discord.Guild{}, channels: map[string]discord.Channel{}, messages: map[string][]discord.Message{}, nonces: map[string]string{}, reads: true, left: 1000, reset: time.Hour,
+	s := &Server{tb: tb, guilds: map[string]discord.Guild{}, channels: map[string]discord.Channel{}, messages: map[string][]discord.Message{}, reactions: map[string][]string{}, nonces: map[string]string{}, reads: true, left: 1000, reset: time.Hour,
 		refusals: map[string]*refusal{}, calls: map[string]int{}, pending: map[string]bool{}, flags: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{}, sessions: map[string]*session{}, beats: 40 * time.Second}
 	s.srv = httptest.NewServer(s)
 	tb.Cleanup(func() { s.Drop(0); s.srv.Close() })
@@ -301,6 +303,12 @@ func (s *Server) Tell(channel string, m discord.Message) discord.Message {
 	m = s.say(channel, m)
 	s.dispatch("MESSAGE_CREATE", s.seen(m, true))
 	return m
+}
+
+// Reactions are those the bot has on a message.
+func (s *Server) Reactions(channel, message string) []string {
+	defer s.lock()()
+	return slices.Clone(s.reactions[channel+"/"+message])
 }
 
 // Delete removes a message.
@@ -645,6 +653,17 @@ func (s *Server) inChannel(a answer, r *http.Request, p []string) {
 	switch {
 	case r.Method == "GET" && len(p) == 2:
 		a.ok(ch)
+	case len(p) == 7 && p[4] == "reactions" && p[6] == "@me" && (r.Method == "PUT" || r.Method == "DELETE"):
+		if _, ok := find(p[3]); !ok {
+			a.refuse(http.StatusNotFound, discord.UnknownMessage, 0)
+			return
+		}
+		at := ch.ID + "/" + p[3]
+		s.reactions[at] = slices.DeleteFunc(s.reactions[at], func(e string) bool { return e == p[5] })
+		if r.Method == "PUT" {
+			s.reactions[at] = append(s.reactions[at], p[5])
+		}
+		a.w.WriteHeader(http.StatusNoContent)
 	case r.Method == "POST" && p[2] == "typing":
 		a.w.WriteHeader(http.StatusNoContent)
 	case r.Method == "GET" && len(p) == 4:

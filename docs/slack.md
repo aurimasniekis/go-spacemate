@@ -29,7 +29,7 @@ connection, so it needs no public address.
 | `chat:write` | answering |
 | `commands` | `/spacemate` and the shortcut |
 | `files:read` | opening files and pictures of a request and its thread; without it all else works |
-| `reactions:write` | the reaction that shows it is working; optional |
+| `reactions:write` | the reactions that show it is working, or that a [question waits](inquiry-role.md#while-it-waits); optional |
 | `reactions:read` | hearing a member [allow a question](#allowing-a-question) of somebody else; optional |
 
 ## Without a mention

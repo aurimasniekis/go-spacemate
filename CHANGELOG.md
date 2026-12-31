@@ -12,6 +12,9 @@ This project follows [Semantic Versioning](https://semver.org).
   then sends SpaceMate every message of the channels the bot is in; what is not
   for it is dropped, not stored. Without the events nothing changes. Discord
   needs the Message Content Intent, which it was set up with before
+- While a question to a project's space waits, the message of whoever asked has
+  a ⏳ in Slack and Discord and a 👀 in Telegram. It needs no new permission;
+  where reacting is not allowed, nothing is shown
 - Upgrading changes the database
 
 ## 0.2.0 - 2026-12-31

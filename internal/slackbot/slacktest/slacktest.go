@@ -84,6 +84,8 @@ type Server struct {
 	emails   map[string]email
 	posts    []Post
 	calls    map[string]int
+	// reactions are those of the bot, by channel and message.
+	reactions map[string][]string
 	// PageSize is how many messages conversations.replies returns at once.
 	PageSize int
 	// Fail answers a method with an error, such as "missing_scope".
@@ -106,7 +108,7 @@ func New(tb testing.TB) *Server {
 
 // Start starts it for whoever closes it, such as the demo.
 func Start() *Server {
-	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, robots: map[string]bool{}, emails: map[string]email{}, calls: map[string]int{}, PageSize: 200,
+	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, robots: map[string]bool{}, emails: map[string]email{}, calls: map[string]int{}, reactions: map[string][]string{}, PageSize: 200,
 		fail: map[string]string{}, limit: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{},
 		Scopes: "app_mentions:read,chat:write,users:read,channels:history,files:read,reactions:read"}
 	s.srv = httptest.NewServer(s)
@@ -223,6 +225,13 @@ func (s *Server) Edit(channel, ts, text string) {
 			s.channels[channel][i].Text = text
 		}
 	}
+}
+
+// Reactions are those the bot has on a message.
+func (s *Server) Reactions(channel, ts string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.reactions[channel+":"+ts])
 }
 
 // Delete removes a message.
@@ -469,7 +478,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer(map[string]any{"ok": true, "file": File{ID: id, Size: len(c.b), URL: s.srv.URL + "/files/" + id}})
-	case "reactions.add":
+	case "reactions.add", "reactions.remove":
+		at, name := f.Get("channel")+":"+f.Get("timestamp"), f.Get("name")
+		has := slices.Contains(s.reactions[at], name)
+		switch {
+		case method == "reactions.add" && has:
+			refuse("already_reacted")
+			return
+		case method == "reactions.add":
+			s.reactions[at] = append(s.reactions[at], name)
+		case !has:
+			refuse("no_reaction")
+			return
+		default:
+			s.reactions[at] = slices.DeleteFunc(s.reactions[at], func(n string) bool { return n == name })
+		}
 		answer(map[string]any{"ok": true})
 	default:
 		refuse("unknown_method")

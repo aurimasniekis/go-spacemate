@@ -65,7 +65,9 @@ there is nothing to turn on.
 | Send Messages in Threads | answering |
 
 The invitation link asks for exactly these. The bot needs no administrator rights
-and cannot mention everybody.
+and cannot mention everybody. To show that a
+[question waits](inquiry-role.md#while-it-waits) it reacts with ⏳, which needs
+**Add Reactions**; everybody on a server has it unless somebody took it away.
 
 ### Without the Message Content Intent
 

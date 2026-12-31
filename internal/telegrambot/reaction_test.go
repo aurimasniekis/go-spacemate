@@ -25,11 +25,21 @@ import (
 
 const offer = "A member of the space has to allow it"
 
+type reactionType struct{ Emoji string }
+
 // front adds reactions and getChatMember to the stand-in.
 type front struct {
 	mu        sync.Mutex
 	status    string // of the bot in the group
 	reactions map[int64]any
+	signs     map[int64]string // the reaction of the bot on a message
+}
+
+// sign is the reaction the bot has on a message.
+func (f *front) sign(message int64) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.signs[message]
 }
 
 func (f *front) start(t *testing.T) func(*bottest.Server) string {
@@ -42,6 +52,21 @@ func (f *front) start(t *testing.T) func(*bottest.Server) string {
 			w.WriteHeader(http.StatusBadGateway)
 		}}
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/setMessageReaction") {
+				var in struct {
+					MessageID int64 `json:"message_id"`
+					Reaction  []reactionType
+				}
+				_ = json.NewDecoder(r.Body).Decode(&in)
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				delete(f.signs, in.MessageID)
+				if len(in.Reaction) == 1 {
+					f.signs[in.MessageID] = in.Reaction[0].Emoji
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": true})
+				return
+			}
 			if !strings.HasSuffix(r.URL.Path, "/getChatMember") {
 				pass.ServeHTTP(w, r)
 				return
@@ -105,7 +130,7 @@ func (f *front) react(w *world, message int64, who *bot.User, old, now string) {
 // member of it and Ben as somebody else.
 func asking(t *testing.T, status string) (*world, *front, *spacemantest.Fake) {
 	t.Helper()
-	f := &front{status: status, reactions: map[int64]any{}}
+	f := &front{status: status, reactions: map[int64]any{}, signs: map[int64]string{}}
 	w := setup(t, map[string]any{"inquiry_access": "project_summary"}, f.start(t))
 	up := spacemantest.New(spacemantest.Space{ID: "spc_01m9d27ymwed59kcc8p0yftccw", Slug: "orbit", Name: "Orbit", State: "active"})
 	w.admin.Put(200, "/api/v1/settings/spaceman", map[string]any{"url": up.Serve(t), "read_token": spacemantest.ReadToken, "inbox_token": spacemantest.InboxToken, "inquiry_token": spacemantest.AskToken}, nil)

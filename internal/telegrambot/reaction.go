@@ -2,6 +2,7 @@ package telegrambot
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"time"
@@ -114,6 +115,43 @@ func (b *Bot) Reaction(want string) string {
 		return want
 	}
 	return approves
+}
+
+// waiting is the sign that a question waits for its answer. Telegram has no ⏳
+// to react with.
+const waiting = "👀"
+
+// SignAt is the message of the request.
+func (b *Bot) SignAt(in chat.Incoming) (chat.Posted, bool) {
+	// What a button sends is no message.
+	if _, err := strconv.ParseInt(in.Message.ID, 10, 64); err != nil {
+		return chat.Posted{}, false
+	}
+	return chat.Posted{Platform: chat.Telegram, Installation: in.Installation, ChannelID: in.ChannelID, ID: in.Message.ID}, true
+}
+
+// Sign reacts to a message, or takes the bot's reaction back.
+func (b *Bot) Sign(ctx context.Context, on chat.Posted, put bool) error {
+	api, me, err := b.current()
+	if err != nil {
+		return err
+	}
+	channel, err1 := strconv.ParseInt(on.ChannelID, 10, 64)
+	message, err2 := strconv.ParseInt(on.ID, 10, 64)
+	if err1 != nil || err2 != nil || on.Installation != strconv.FormatInt(me.ID, 10) {
+		return chat.PermanentError{Err: errors.New("the message is not one of the connected bot")}
+	}
+	list := []any{}
+	if put {
+		list = []any{map[string]string{"type": "emoji", "emoji": waiting}}
+	}
+	var ok bool
+	err = api.Call(ctx, "setMessageReaction", map[string]any{"chat_id": channel, "message_id": message, "reaction": list}, &ok)
+	var refused *bot.Error
+	if errors.As(err, &refused) && refused.Code >= 400 && refused.Code < 500 && refused.Code != 429 {
+		return chat.PermanentError{Err: err}
+	}
+	return err
 }
 
 // reaction allows a question, if a member newly gave the emoji to the message

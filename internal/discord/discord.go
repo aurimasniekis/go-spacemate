@@ -250,6 +250,20 @@ func (c *Client) Typing(ctx context.Context, channel string) error {
 	return c.do(ctx, http.MethodPost, "/channels/"+url.PathEscape(channel)+"/typing", true, nil, nil)
 }
 
+// React puts the bot's own emoji on a message, and Unreact takes it away.
+func (c *Client) React(ctx context.Context, channel, message, emoji string) error {
+	return c.do(ctx, http.MethodPut, reaction(channel, message, emoji), true, nil, nil)
+}
+
+// Unreact takes away what React put there.
+func (c *Client) Unreact(ctx context.Context, channel, message, emoji string) error {
+	return c.do(ctx, http.MethodDelete, reaction(channel, message, emoji), true, nil, nil)
+}
+
+func reaction(channel, message, emoji string) string {
+	return "/channels/" + url.PathEscape(channel) + "/messages/" + url.PathEscape(message) + "/reactions/" + url.PathEscape(emoji) + "/@me"
+}
+
 // Defer tells Discord that the answer to a command comes later, and that only
 // whoever sent the command sees it.
 func (c *Client) Defer(ctx context.Context, id, token string) error {

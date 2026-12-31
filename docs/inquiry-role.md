@@ -82,6 +82,21 @@ the channel. It waits 24 hours. One person has at most one question waiting, a
 channel at most five. A reaction allows a question only: a task is still approved
 by a reviewer on the web.
 
+### While it waits
+
+In Slack, Discord and Telegram the message of whoever asked gets a reaction while
+the question is with the project's space: ⏳, and 👀 in Telegram, which does not
+let a bot react with ⏳. It is taken away when the question ends, however it ends,
+also if that happened while SpaceMate was not running. It is only a sign: it
+allows nothing, and the answer does not depend on it. A slash command has no
+message, so nothing is shown.
+
+It needs what reacting needs on the platform. In Slack that is the permission
+`reactions:write`. In Discord the bot needs **Add Reactions** and **Read Message
+History**; everybody on a server has Add Reactions unless somebody took it away,
+and the invitation link does not ask for it. A Telegram group may not allow the
+reaction. Where it is refused, nothing is shown.
+
 ### The answer
 
 It comes later, usually within minutes, in the same conversation, thread or
