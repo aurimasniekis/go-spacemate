@@ -52,42 +52,53 @@ func person(m discord.Message) bool {
 	return (m.Type == discord.Default || m.Type == discord.Reply) && m.WebhookID == "" && !m.Author.Bot && m.Author.ID != ""
 }
 
-// others reads the thread a message is in and reports whether a person but its
-// author wrote in it, also in the message the thread was started from.
-func (b *Bot) others(ctx context.Context, c *connected, m discord.Message) (bool, error) {
+// others is a chat.ReadThread for the thread of a message. A person but its
+// author may also have written the message the thread was started from, which is
+// looked at when all of the thread is read. Discord gives a thread newest first,
+// so only a whole reading tells up to where it was read.
+func (b *Bot) others(ctx context.Context, c *connected, m discord.Message, since string) (bool, string, error) {
 	thread := m.ChannelID
 	other := func(o discord.Message) bool { return person(o) && o.Author.ID != c.bot && o.Author.ID != m.Author.ID }
-	before, root, found := discord.After(m.ID), false, false
+	before, upTo, root, found := "", "", false, false
 	for range maxPages {
 		list, err := c.api.Messages(ctx, thread, before, discord.PageSize)
 		if err != nil {
-			return false, err
+			return false, "", err
 		}
 		for _, o := range list {
-			found = true
+			if !found {
+				found, upTo = true, o.ID // the newest one
+			}
+			if since != "" && discord.Compare(o.ID, since) <= 0 {
+				return false, upTo, nil
+			}
 			root = root || o.ID == thread // the first post of a forum
 			if o.Type == discord.ThreadStarter {
 				if o.Referenced == nil {
-					return true, nil // deleted: nobody knows who wrote it
+					return true, "", nil // deleted: nobody knows who wrote it
 				}
 				root, o = true, *o.Referenced
 			}
 			if other(o) {
-				return true, nil
+				return true, "", nil
 			}
 		}
 		if len(list) < discord.PageSize {
 			switch {
 			case !found: // Discord says that with an empty list and not with an error
-				return false, errors.New("the thread could not be read; the bot may lack the permission Read Message History")
-			case root:
-				return false, nil
+				return false, "", errors.New("the thread could not be read; the bot may lack the permission Read Message History")
+			case root || since != "":
+				return false, upTo, nil
 			}
-			return b.startedByOther(ctx, c, thread, other)
+			more, err := b.startedByOther(ctx, c, thread, other)
+			if err != nil {
+				upTo = ""
+			}
+			return more, upTo, err
 		}
 		before = list[len(list)-1].ID
 	}
-	return false, errors.New("the thread is too long to read")
+	return false, "", errors.New("the thread is too long to read")
 }
 
 // startedByOther looks in the channel of a thread for the message it was

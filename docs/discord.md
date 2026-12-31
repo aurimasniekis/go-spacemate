@@ -127,8 +127,14 @@ the Message Content Intent and Read Message History.
 - A message that mentions another person or a role, `@everyone` or `@here`, and
   not SpaceMate, is never a request. Neither is an edit, a message of a bot or a
   system message. A reply that pings another person mentions them.
+- The thread is read after the message was taken, so it delays nothing else. A
+  message needs a mention if the thread cannot be read within 10 seconds (it is
+  then left alone for a minute), if 10 messages of the thread already wait, if it
+  waited 30 seconds, or if the server stops first. A message that waits to be
+  answered gets no answer once a second person has written.
 - Rights and limits are the same as with a mention. Who may not use SpaceMate in
-  the channel is told so for a mention, and not for what they write after it.
+  the channel is told so for a mention, and not for what they write after it:
+  that is not read, stored or counted against a limit.
 - SpaceMate asks Discord about a message only in a thread it takes part in.
 
 ## Files and pictures

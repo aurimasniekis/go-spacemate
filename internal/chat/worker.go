@@ -336,6 +336,17 @@ func (s *Service) answer(ctx context.Context, inv invocation, cfg settings.Assis
 	if in.Untagged && !p.ok {
 		return reply{state: "done"}
 	}
+	// It was a request when it was written, but a second person has written in
+	// the thread while it waited.
+	if in.Untagged {
+		shared, _, err := s.readState(ctx, inv.conversation)
+		if err != nil {
+			return reply{text: "I could not look up this conversation. Please try again.", state: "failed", err: err}
+		}
+		if shared {
+			return reply{state: "done"}
+		}
+	}
 	if in.Command == limited {
 		return said("You or this space asked a lot in the last hour. Please try again later.")
 	}

@@ -3,6 +3,7 @@ package slackbot_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aurimasniekis/go-spacemate/internal/apptest"
 	"github.com/aurimasniekis/go-spacemate/internal/slackbot/slacktest"
@@ -170,15 +171,19 @@ func TestThreadOfAShortcut(t *testing.T) {
 	w.quiet(1, turns)
 }
 
-// A thread that cannot be read needs a mention.
+// A thread that cannot be read needs a mention, and is left alone for a while.
 func TestThreadUnreadable(t *testing.T) {
 	t.Parallel()
 	w := started(t)
+	w.Chat.ReadPause = time.Second
 	w.slack.Fail("conversations.replies", "missing_scope")
 	w.say(w.msg(2, sarah, "and since when?", 1))
 	w.quiet(1, 1)
 	w.slack.Fail("conversations.replies", "")
-	w.say(w.msg(3, sarah, "and now?", 1))
+	w.say(w.msg(3, sarah, "too soon", 1))
+	w.quiet(1, 1)
+	time.Sleep(time.Second)
+	w.say(w.msg(4, sarah, "and now?", 1))
 	w.posts(2)
 }
 

@@ -16,6 +16,13 @@ settings SpaceMate says less, not more.
    holds for what was written while it was not running. If it cannot read the
    thread, a mention is needed. It cannot know of a message that was written and
    deleted before it could see it.
+
+   The thread is read after the message was taken, so it delays nothing else. A
+   message then needs a mention, and gets no answer without one, if the thread
+   cannot be read within 10 seconds (it is then left alone for a minute), if 10
+   messages of the thread already wait, if it waited 30 seconds, or if the server
+   stops first. The server log says so for all but the last. A message that waits
+   to be answered gets no answer either once a second person has written.
 3. **The answer goes into the thread.** A mention at the top of a channel starts
    one.
 4. **It starts with a mention of whoever asked**, and mentions nobody else.
@@ -43,7 +50,7 @@ in it.
 
 Rights, limits and approvals are the same with and without a mention. Who may not
 use SpaceMate in the channel is told so for a mention, and not for what they
-write after it. An answer that only its person sees, as after a shortcut or
+write after it: that is not read, stored or counted against a limit. An answer that only its person sees, as after a shortcut or
 `/spacemate`, is no part in a thread.
 
 ## When something is missing

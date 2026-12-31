@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aurimasniekis/go-spacemate/internal/apptest"
 	"github.com/aurimasniekis/go-spacemate/internal/discord"
@@ -194,14 +195,18 @@ func TestThreadReply(t *testing.T) {
 	w.sent(2)
 }
 
-// A thread that cannot be read needs a mention.
+// A thread that cannot be read needs a mention, and is left alone for a while.
 func TestThreadUnreadable(t *testing.T) {
 	t.Parallel()
 	w, thread := started(t)
+	w.Chat.ReadPause = time.Second
 	w.discord.Fail("GET /messages", http.StatusForbidden, 50001, -1)
 	w.discord.Tell(thread, by(sarah, "and since when?"))
 	w.quiet(1, 1)
 	w.discord.Fail("GET /messages", 0, 0, 0)
+	w.discord.Tell(thread, by(sarah, "too soon"))
+	w.quiet(1, 1)
+	time.Sleep(time.Second)
 	w.discord.Tell(thread, by(sarah, "and now?"))
 	w.sent(2)
 }

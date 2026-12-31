@@ -89,6 +89,7 @@ type Server struct {
 	pending   map[string]bool // interaction tokens; true: deferred
 	flags     map[string]int  // of the first response
 	slow      chan struct{}
+	lag       map[string]time.Duration
 	contents  map[string]*content
 	fetched   map[string]int
 	leaked    []string
@@ -106,7 +107,7 @@ type Server struct {
 func New(tb testing.TB) *Server {
 	tb.Helper()
 	s := &Server{tb: tb, guilds: map[string]discord.Guild{}, channels: map[string]discord.Channel{}, messages: map[string][]discord.Message{}, reactions: map[string][]string{}, nonces: map[string]string{}, reads: true, left: 1000, reset: time.Hour,
-		refusals: map[string]*refusal{}, calls: map[string]int{}, pending: map[string]bool{}, flags: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{}, sessions: map[string]*session{}, beats: 40 * time.Second}
+		refusals: map[string]*refusal{}, lag: map[string]time.Duration{}, calls: map[string]int{}, pending: map[string]bool{}, flags: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{}, sessions: map[string]*session{}, beats: 40 * time.Second}
 	s.srv = httptest.NewServer(s)
 	tb.Cleanup(func() { s.Drop(0); s.srv.Close() })
 	return s
@@ -174,6 +175,13 @@ func (s *Server) Fail(call string, status, code, times int) {
 func (s *Server) Limit(call string, seconds float64) {
 	defer s.lock()()
 	s.refusals[call] = &refusal{status: http.StatusTooManyRequests, after: seconds, times: 1}
+}
+
+// Slow makes calls take that long: a method and the end of a path, as in Fail;
+// 0 ends that.
+func (s *Server) Slow(call string, d time.Duration) {
+	defer s.lock()()
+	s.lag[call] = d
 }
 
 // Hold keeps the bot's first responses to commands waiting until release is
@@ -554,6 +562,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			case <-r.Context().Done():
 				return
 			}
+		}
+	}
+	s.mu.Lock()
+	var lag time.Duration
+	for pattern, d := range s.lag {
+		if d > 0 && matches(call, pattern) {
+			lag = d
+		}
+	}
+	s.mu.Unlock()
+	if lag > 0 {
+		select {
+		case <-time.After(lag):
+		case <-r.Context().Done():
+			return
 		}
 	}
 	defer s.lock()()

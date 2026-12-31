@@ -92,6 +92,7 @@ type Server struct {
 	fail map[string]string
 	// limit answers a method once with 429.
 	limit map[string]int
+	slow  map[string]time.Duration
 	// Scopes is what the bot was allowed.
 	Scopes   string
 	contents map[string]*content
@@ -109,7 +110,7 @@ func New(tb testing.TB) *Server {
 // Start starts it for whoever closes it, such as the demo.
 func Start() *Server {
 	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, robots: map[string]bool{}, emails: map[string]email{}, calls: map[string]int{}, reactions: map[string][]string{}, PageSize: 200,
-		fail: map[string]string{}, limit: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{},
+		fail: map[string]string{}, slow: map[string]time.Duration{}, limit: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{},
 		Scopes: "app_mentions:read,chat:write,users:read,channels:history,files:read,reactions:read"}
 	s.srv = httptest.NewServer(s)
 	return s
@@ -253,6 +254,13 @@ func (s *Server) Limit(method string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.limit[method]++
+}
+
+// Slow makes every call of a method take that long; 0 ends that.
+func (s *Server) Slow(method string, d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.slow[method] = d
 }
 
 // Posts returns what the bot sent.
@@ -401,6 +409,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		token = r.Form.Get("token")
 	}
 	s.mu.Lock()
+	slow := s.slow[method]
+	s.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-r.Context().Done():
+			return
+		}
+	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls[method]++
 	answer := func(v map[string]any) {
@@ -451,7 +469,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		list := []Msg{}
 		for _, m := range s.channels[f.Get("channel")] {
 			in := method == "conversations.history" && m.Thread == "" || method == "conversations.replies" && (m.TS == f.Get("ts") || m.Thread == f.Get("ts"))
-			if in && (f.Get("latest") == "" || m.TS <= f.Get("latest")) && m.TS >= f.Get("oldest") {
+			// Slack also gives the first message of a thread when it is older.
+			if in && (f.Get("latest") == "" || m.TS <= f.Get("latest")) && (m.TS >= f.Get("oldest") || method == "conversations.replies" && m.TS == f.Get("ts")) {
 				list = append(list, m)
 			}
 		}

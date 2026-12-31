@@ -42,7 +42,8 @@ For this the app subscribes to the events `message.channels` and
 private channels the bot is in**. It looks whether a message is for it. What is
 not, it drops at once: it does not store it, log it or show it to the assistant.
 It asks Slack about a message only in a thread it takes part in. So invite the
-bot only to channels it is for.
+bot only to channels it is for. When it cannot read a thread in time, a mention
+is needed: see [Slack threads](slack-thread-model.md).
 
 An app that was installed earlier needs both events: add them under **Event
 Subscriptions**, **Subscribe to bot events**, and save. Slack's documentation
