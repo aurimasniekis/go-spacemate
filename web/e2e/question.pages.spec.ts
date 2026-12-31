@@ -2,6 +2,25 @@ import { demo, expect, goodPage, picture, signIn, test } from './fixtures'
 
 test.use({ serverName: 'question-pages', demo: true })
 
+test('long words of a waiting question wrap', async ({ page }, info) => {
+  await signIn(page, demo('tomas'))
+  const long = `Why does /srv/${'exports'.repeat(10)} differ from https://example.com/${'calendar'.repeat(12)}?`
+  await page.route('**/api/v1/conversations/*', async (route) => {
+    const response = await route.fetch()
+    const json = (await response.json()) as { question?: { question: string } }
+    if (json.question) json.question.question = long
+    await route.fulfill({ response, json })
+  })
+  await page.goto('/conversations')
+  await page.getByRole('link', { name: /whether we can schedule an export/ }).click()
+  const log = page.getByRole('log', { name: 'Discussion' })
+  await expect(log).toContainText(long)
+  expect(await log.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+  await goodPage(page)
+  await picture(page, `question-${info.project.name}-long`)
+  await page.unrouteAll({ behavior: 'wait' })
+})
+
 test('a waiting question is canceled from its line', async ({ page }, info) => {
   await signIn(page, demo('tomas'))
   await page.goto('/conversations')

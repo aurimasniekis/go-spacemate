@@ -172,7 +172,7 @@ function Waiting({ question: q, canceling, onCancel }: { question: NonNullable<T
       <Text size="meta" tone="secondary" className="flex items-center gap-2" role="status">
         <Hourglass className="size-3.5 shrink-0" aria-hidden="true" /> {title}
       </Text>
-      <p className="whitespace-pre-wrap break-words">{q.question}</p>
+      <p className="whitespace-pre-wrap wrap-anywhere">{q.question}</p>
       {q.held && (
         <Text size="meta" tone="secondary">
           Somebody checks the answer first. That can take up to three days.
