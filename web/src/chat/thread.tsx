@@ -85,17 +85,17 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
   const cancel = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/cancel', { path: { id: t.id } }), invalidate: [['conversations']] })
   // Only the question: an answer that is being made has Stop.
   const giveUp = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/cancel', { path: { id: t.id }, query: { question: true } }), invalidate: [['conversations']] })
-  const box = React.useRef<HTMLTextAreaElement>(null)
+  const log = React.useRef<HTMLDivElement>(null)
   // Two quick presses come before the button shows that it is busy.
   const givingUp = React.useRef(false)
   const cancelQuestion = () => {
     if (givingUp.current) return
     givingUp.current = true
     giveUp.mutate(undefined, {
-      // The button goes with the question. Not before the answer: a second
-      // Enter in the box would send what is written there.
+      // The button goes with the question. To the discussion, not to the box:
+      // there a second or held Enter would send what is written.
       onSuccess: () => {
-        if (document.activeElement === document.body || document.activeElement?.closest('[role="log"]')) box.current?.focus()
+        if (document.activeElement === document.body || log.current?.contains(document.activeElement)) log.current?.focus()
       },
       onSettled: () => {
         givingUp.current = false
@@ -135,7 +135,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
         )}
       </header>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- what scrolls must be reachable with the keyboard */}
-      <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="log" aria-label="Discussion">
+      <div ref={log} className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="log" aria-label="Discussion">
         <ol className="mx-auto grid max-w-3xl gap-4 p-4">
           {t.messages?.map((m) => <Message key={m.id} m={m} conversation={t.id} links={!inspecting} external={t.platform !== 'web'} request={t.requests?.find((r) => r.message_id === m.id)} />)}
           {t.question && <Waiting question={t.question} canceling={giveUp.isPending} onCancel={t.mine && t.platform === 'web' && !inspecting ? cancelQuestion : undefined} />}
@@ -171,7 +171,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
         <div ref={end} />
       </div>
       {t.mine && t.platform === 'web' ? (
-        <Composer box={box} conversation={t.id} working={t.working} onStop={() => cancel.mutate()} />
+        <Composer conversation={t.id} working={t.working} onStop={() => cancel.mutate()} />
       ) : (
         <Text size="meta" tone="secondary" className="border-t border-subtle p-4 text-center">
           {t.platform === 'web' ? 'This is a conversation of somebody else.' : `It goes on in ${sources[t.platform]}. SpaceMate answers there when it is mentioned.`}
@@ -277,9 +277,10 @@ window.addEventListener('pagehide', () => {
 /** Hands what is written, and whether the box had the focus, to the message box of a conversation that is about to open. */
 export const keepForBox = (conversation: string, kept: Kept) => unsent.set(conversation, kept)
 
-function Composer({ box, conversation, working, onStop }: { box: React.RefObject<HTMLTextAreaElement | null>; conversation: string; working: boolean; onStop: () => void }) {
+function Composer({ conversation, working, onStop }: { conversation: string; working: boolean; onStop: () => void }) {
   const [kept] = React.useState(() => unsent.get(conversation))
   const [text, setText] = React.useState(() => kept?.text() ?? '')
+  const box = React.useRef<HTMLTextAreaElement>(null)
   // Before the next key: without the focus it would act as a shortcut. Only
   // when the box before had it and nothing else has taken it since.
   React.useLayoutEffect(() => {
@@ -288,7 +289,7 @@ function Composer({ box, conversation, working, onStop }: { box: React.RefObject
     if (!kept?.focus || !el || document.activeElement !== document.body) return
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
-  }, [box, conversation, kept])
+  }, [conversation, kept])
   const files = useAttachments()
   const client = useQueryClient()
   const send = useAppMutation({

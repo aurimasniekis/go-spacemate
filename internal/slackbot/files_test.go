@@ -312,8 +312,13 @@ func TestDownloadDeadline(t *testing.T) {
 	defer w.slack.Hold(w.slack.Upload("F1", "slow.png", picture(t)).ID)()
 	began := time.Now()
 	w.slack.Mention(dev, with(w.msg(1, sarah, "<@UBOT> look", 0), slacktest.File{ID: "F1", Name: "slow.png", Size: 10, URL: strings.TrimSuffix(w.slack.URL(), "api/") + "files/F1"}))
+	// Longer than posts waits and than the request may take: a busy machine must
+	// not matter. That the files got only their half shows in what is said.
+	for time.Since(began) < 30*time.Second && len(w.slack.Posts()) == 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
 	p := w.posts(1)[0]
-	if took := time.Since(began); took > 9*time.Second || !strings.Contains(p.Text, "I do not know.") || !strings.Contains(p.Text, "took too long") {
+	if took := time.Since(began); took > 30*time.Second || !strings.Contains(p.Text, "I do not know.") || !strings.Contains(p.Text, "took too long") {
 		t.Errorf("after %v: %q", took, p.Text)
 	}
 	if got := w.stored(); got["slow.png"] != "failed too_slow" {

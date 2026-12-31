@@ -30,31 +30,34 @@ test('a waiting question is canceled from its line', async ({ page }, info) => {
   await expect(cancel).toBeVisible()
   await goodPage(page)
   await picture(page, `question-${info.project.name}-cancel`)
-  // The answer waits, so that a second Enter comes while the request is on its way.
   const sent: string[] = []
-  let answer = () => {}
-  const held = new Promise<void>((done) => (answer = done))
-  await page.route('**/api/v1/conversations/*/cancel*', async (route) => {
-    sent.push(new URL(route.request().url()).search)
-    await held
-    await route.continue()
+  const messages: string[] = []
+  page.on('request', (r) => {
+    const url = new URL(r.url())
+    if (r.method() !== 'POST') return
+    if (url.pathname.endsWith('/cancel')) sent.push(url.search)
+    if (url.pathname.endsWith('/messages')) messages.push(url.pathname)
   })
   const box = page.getByRole('textbox', { name: 'Message' })
-  // Two presses of Enter in one go, before anything is drawn again, and one
-  // more while the button is busy.
+  await box.fill('Not ready to be sent')
   await cancel.focus()
+  // Two presses of Enter in one go, before anything is drawn again.
   await cancel.evaluate((b: HTMLButtonElement) => {
     b.click()
     b.click()
   })
-  await expect.poll(() => sent.length).toBe(1)
+  // And one more after the server has answered, which it does at once.
+  await page.waitForTimeout(150)
   await page.keyboard.press('Enter')
-  answer()
   await expect(line).toHaveCount(0)
-  await expect(box).toBeFocused()
+  const log = page.getByRole('log', { name: 'Discussion' })
+  await expect(log).toBeFocused()
+  // Time for a message to leave, if that Enter had sent one.
+  await page.waitForTimeout(500)
+  expect(messages).toEqual([])
+  await expect(box).toHaveValue('Not ready to be sent')
   // Only the question, whatever the assistant is doing by then, and only once.
   expect(sent).toEqual(['?question=true'])
-  const log = page.getByRole('log', { name: 'Discussion' })
   const said = log.getByText("The question to the project's space was canceled, so no answer comes from it.")
   await expect(said).toBeVisible()
   await page.reload()
