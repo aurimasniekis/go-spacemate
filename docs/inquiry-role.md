@@ -55,8 +55,8 @@ its answer. Credentials are removed. Files and pictures are not sent.
 The assistant words the question, so something of the discussion that the
 question does not need can reach the people who run the space. HTML, comments
 and characters that show as nothing are taken out before it is kept or sent. The
-question is shown under the answer. In a direct message, what was said about
-another space is left out.
+question is shown under the answer. In a direct message, and in a channel that
+was moved to another space, what was said about another space is left out.
 
 ### When a member has to allow it
 

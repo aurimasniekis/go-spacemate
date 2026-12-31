@@ -25,10 +25,11 @@ func ids(list []Message) (string, error) {
 	return string(b), err
 }
 
-// aboutSpace leaves out of a direct message what was said while it was about
-// another space, and marks what a project's space answered. Direct messages are
-// one conversation whatever space they are about, and what one space told must
-// not reach another: not in a task, and not in a question.
+// aboutSpace leaves out of a discussion on a platform what was said while it was
+// about another space, and marks what a project's space answered. A direct
+// message is one conversation whatever space it is about, and a channel can be
+// moved to another space. What one space told must not reach another: not in a
+// task, and not in a question.
 func (s *Service) aboutSpace(ctx context.Context, inv invocation, space string, list []Message) ([]Message, error) {
 	named, err := ids(list)
 	if err != nil {
@@ -41,7 +42,8 @@ func (s *Service) aboutSpace(ctx context.Context, inv invocation, space string, 
 		return nil, err
 	}
 	in := inv.in
-	if !in.Private || in.Platform == Web {
+	// A conversation on the web stays with its space.
+	if in.Platform == Web {
 		return marked(list, said), nil
 	}
 	// The last request about another space.

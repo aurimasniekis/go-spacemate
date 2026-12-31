@@ -976,3 +976,43 @@ func TestTooMuchToAllow(t *testing.T) {
 		t.Errorf("a member: %s", w.heard())
 	}
 }
+
+// A channel that is moved to another space does not take along what the old one
+// said.
+func TestChannelMovedToAnotherSpace(t *testing.T) {
+	t.Parallel()
+	w := asking(t)
+	w.exec(`INSERT INTO space_members (space_id, user_id, role, created_at) SELECT s.id, u.id, 'contributor', 1 FROM spaces s, users u WHERE s.slug = 'foreman' AND u.username = 'sarah'`)
+	var mu sync.Mutex
+	log := []chat.Message{}
+	w.slack.shows(func() chat.History { mu.Lock(); defer mu.Unlock(); return chat.History{Messages: slices.Clone(log)} })
+	w.Work()
+	say := func(text string) {
+		in := w.request(chat.Slack, "USARAH", func(in *chat.Incoming) { in.ThreadID, in.To.ThreadID = "7.1", "7.1" })
+		in.Message.Text = text
+		mu.Lock()
+		log = append(log, in.Message)
+		mu.Unlock()
+		w.accept(in)
+	}
+	say("tell me about falcons")
+	w.up.Answer(w.up.Inquiries()[0].ID, "Orbit keeps falcons.")
+	w.follow()
+	apptest.Eventually(t, "the answer", func() bool { return len(w.slack.all("Orbit keeps falcons.")) == 1 })
+	post := w.slack.all("Orbit keeps falcons.")[0]
+	mu.Lock()
+	log = append(log, chat.Message{ID: post.id, AuthorID: "BOT", Kind: chat.Assistant, Text: post.text, At: time.Now().UTC()})
+	mu.Unlock()
+
+	w.exec(`UPDATE chat_bindings SET space_id = (SELECT id FROM spaces WHERE slug = 'foreman') WHERE platform = 'slack'`)
+	w.asks(question, map[string]any{"background": "as above"})
+	say("what does it export?")
+	p := w.brain.Last().Prompt
+	if strings.Contains(p, "falcons") || !strings.Contains(p, "what does it export?") {
+		t.Errorf("prompt: %s", p)
+	}
+	list := w.up.Inquiries()
+	if len(list) != 2 || list[1].SpaceID != foremanUp || strings.Contains(list[1].Context, "falcons") {
+		t.Errorf("asked %+v", list)
+	}
+}
