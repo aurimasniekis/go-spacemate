@@ -174,7 +174,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
         <Composer conversation={t.id} working={t.working} onStop={() => cancel.mutate()} />
       ) : (
         <Text size="meta" tone="secondary" className="border-t border-subtle p-4 text-center">
-          {t.platform === 'web' ? 'This is a conversation of somebody else.' : `It goes on in ${sources[t.platform]}. SpaceMate answers there when it is mentioned.`}
+          {t.platform === 'web' ? 'This is a conversation of somebody else.' : `It goes on in ${sources[t.platform]}. SpaceMate answers there when it is mentioned${t.platform === 'telegram' ? '.' : ', and one person alone in a thread needs no mention.'}`}
         </Text>
       )}
     </div>

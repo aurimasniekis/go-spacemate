@@ -20,12 +20,9 @@ func TestManifest(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("the manifest has %v, the bot needs %v", got, want)
 	}
-	for _, s := range []string{"command: " + Command + "\n", "callback_id: " + Shortcut + "\n", "- app_mention\n", "- message.im\n", "- reaction_added\n", "socket_mode_enabled: true"} {
+	for _, s := range []string{"command: " + Command + "\n", "callback_id: " + Shortcut + "\n", "- app_mention\n", "- message.im\n", "- message.channels\n", "- message.groups\n", "- reaction_added\n", "socket_mode_enabled: true"} {
 		if !strings.Contains(string(b), s) {
 			t.Errorf("the manifest lacks %q", s)
 		}
-	}
-	if strings.Contains(string(b), "- message.channels") {
-		t.Error("the bot must not hear every message of a channel")
 	}
 }

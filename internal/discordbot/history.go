@@ -1,6 +1,7 @@
 package discordbot
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -45,6 +46,84 @@ func (c *connected) unseen(m discord.Message) bool {
 	return !c.reads && m.Empty() && m.Author.ID != c.bot
 }
 
+// person reports whether somebody wrote a message themselves, and not a bot or
+// Discord.
+func person(m discord.Message) bool {
+	return (m.Type == discord.Default || m.Type == discord.Reply) && m.WebhookID == "" && !m.Author.Bot && m.Author.ID != ""
+}
+
+// others is a chat.ReadThread for the thread of a message. A person but its
+// author may also have written the message the thread was started from, which is
+// looked at when all of the thread is read. Discord gives a thread newest first,
+// so only a whole reading tells up to where it was read.
+func (b *Bot) others(ctx context.Context, c *connected, m discord.Message, since string) (bool, string, error) {
+	thread := m.ChannelID
+	other := func(o discord.Message) bool { return person(o) && o.Author.ID != c.bot && o.Author.ID != m.Author.ID }
+	before, upTo, root, found := "", "", false, false
+	for range maxPages {
+		list, err := c.api.Messages(ctx, thread, before, discord.PageSize)
+		if err != nil {
+			return false, "", err
+		}
+		for _, o := range list {
+			if !found {
+				found, upTo = true, o.ID // the newest one
+			}
+			if since != "" && discord.Compare(o.ID, since) <= 0 {
+				return false, upTo, nil
+			}
+			root = root || o.ID == thread // the first post of a forum
+			if o.Type == discord.ThreadStarter {
+				if o.Referenced == nil {
+					return true, "", nil // deleted: nobody knows who wrote it
+				}
+				root, o = true, *o.Referenced
+			}
+			if other(o) {
+				return true, "", nil
+			}
+		}
+		if len(list) < discord.PageSize {
+			switch {
+			case !found: // Discord says that with an empty list and not with an error
+				return false, "", errors.New("the thread could not be read; the bot may lack the permission Read Message History")
+			case root || since != "":
+				return false, upTo, nil
+			}
+			more, err := b.startedByOther(ctx, c, thread, other)
+			if err != nil {
+				upTo = ""
+			}
+			return more, upTo, err
+		}
+		before = list[len(list)-1].ID
+	}
+	return false, "", errors.New("the thread is too long to read")
+}
+
+// startedByOther looks in the channel of a thread for the message it was
+// started from.
+func (b *Bot) startedByOther(ctx context.Context, c *connected, thread string, other func(discord.Message) bool) (bool, error) {
+	ch, ok, err := b.channel(ctx, c, thread)
+	if err != nil || !ok {
+		return false, cmp.Or(err, errors.New("the thread cannot be seen"))
+	}
+	m, err := c.api.Message(ctx, ch.ParentID, thread)
+	switch {
+	case err == nil:
+		return other(m), nil
+	case !discord.Is(err, discord.UnknownMessage, discord.WrongChannel):
+		return false, err
+	}
+	parent, ok, err := b.channel(ctx, c, ch.ParentID)
+	if err != nil || !ok {
+		return false, cmp.Or(err, errors.New("the channel of the thread cannot be seen"))
+	}
+	// A post of a forum always had a first message, so this one is deleted.
+	// Elsewhere a thread can be made without one.
+	return parent.Forum(), nil
+}
+
 // History reads the thread of a request up to and including it, page by page.
 func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, err error) {
 	c, err := b.current()
@@ -61,7 +140,14 @@ func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, er
 	if !c.reads && in.Message.ReplyTo != "" && !came(in.Message.ReplyTo) {
 		h.Missing = hidden
 	}
-	guild := ""
+	guild, writer := "", ""
+	// note looks who wrote in the thread.
+	note := func(m discord.Message) {
+		if person(m) && m.Author.ID != c.bot && discord.Compare(m.ID, until) <= 0 {
+			h.Shared = h.Shared || writer != "" && writer != m.Author.ID
+			writer = m.Author.ID
+		}
+	}
 	add := func(m discord.Message) {
 		if discord.Compare(m.ID, until) > 0 || slices.ContainsFunc(h.Messages, func(o chat.Message) bool { return o.ID == m.ID }) {
 			return
@@ -107,10 +193,14 @@ func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, er
 			empty = false
 			if m.Type == discord.ThreadStarter {
 				if started = true; m.Referenced != nil {
+					note(*m.Referenced)
 					first(*m.Referenced, add)
+				} else {
+					h.Shared = true // deleted: nobody knows who wrote it
 				}
 				continue
 			}
+			note(m)
 			add(m)
 		}
 		if len(list) < discord.PageSize {
@@ -118,7 +208,7 @@ func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, er
 				h.Missing = "the thread could not be read; the bot may lack the permission Read Message History"
 				return h, nil
 			}
-			return h, b.start(ctx, c, in, started, &h, add)
+			return h, b.start(ctx, c, in, started, &h, note, add)
 		}
 		before = list[len(list)-1].ID
 	}
@@ -128,13 +218,14 @@ func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, er
 
 // start adds the message a thread was started from. It is not in the thread but
 // in its channel.
-func (b *Bot) start(ctx context.Context, c *connected, in chat.Incoming, started bool, h *chat.History, add func(discord.Message)) error {
+func (b *Bot) start(ctx context.Context, c *connected, in chat.Incoming, started bool, h *chat.History, note, add func(discord.Message)) error {
 	if slices.ContainsFunc(h.Messages, func(m chat.Message) bool { return m.ID == in.ThreadID }) {
 		return nil
 	}
 	m, err := c.api.Message(ctx, in.ChannelID, in.ThreadID)
 	switch {
 	case err == nil:
+		note(m)
 		first(m, add)
 	case started:
 		h.Missing = "the first message of the thread is not there"

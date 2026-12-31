@@ -2,9 +2,11 @@ package slackbot
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
+	"github.com/slack-go/slack"
 	"github.com/slack-go/slack/slackevents"
 
 	"github.com/aurimasniekis/go-spacemate/internal/chat"
@@ -46,6 +48,36 @@ func (b *Bot) Reaction(want string) string {
 		}
 	}
 	return approves
+}
+
+// waiting is Slack's name of the sign that a question waits for its answer.
+const waiting = "hourglass_flowing_sand"
+
+// SignAt is the message of the request.
+func (b *Bot) SignAt(in chat.Incoming) (chat.Posted, bool) {
+	return chat.Posted{Platform: chat.Slack, Installation: in.Installation, ChannelID: in.ChannelID, ID: in.Message.ID}, true
+}
+
+// Sign reacts to a message, or takes the reaction back. Without the permission
+// to react nothing is shown.
+func (b *Bot) Sign(ctx context.Context, on chat.Posted, put bool) error {
+	c, err := b.current()
+	if err != nil {
+		return err
+	}
+	if on.Installation != c.team {
+		return chat.PermanentError{Err: errors.New("the workspace is not the connected one")}
+	}
+	ref, react := slack.NewRefToMessage(on.ChannelID, on.ID), c.api.RemoveReactionContext
+	if put {
+		react = c.api.AddReactionContext
+	}
+	err = react(ctx, waiting, ref)
+	var refused slack.SlackErrorResponse
+	if errors.As(err, &refused) && (refused.Err == "already_reacted" || refused.Err == "no_reaction") {
+		return nil
+	}
+	return failure(err)
 }
 
 // reaction allows a question, if a member gave the emoji to the message that

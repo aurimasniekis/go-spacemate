@@ -118,6 +118,7 @@ func (s *Service) record(ctx context.Context, tx *sqlitedb.Tx, q spaceQuestion, 
 	for k, v := range details {
 		d[k] = v
 	}
+	tx.AfterCommit(func() { kick(s.wakeSigns) })
 	if err := s.st.Record(ctx, tx, store.Change{Kind: "space_question", Action: action, ID: q.id, Details: d, Event: map[string]any{"id": q.id, "space_id": q.space}}); err != nil {
 		return err
 	}
@@ -494,8 +495,8 @@ func (s *Service) askProject(ctx context.Context, x *session, question, backgrou
 			}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO space_questions (id, invocation_id, conversation_id, space_id, upstream_space, asker, place, level, question, context, state, credential, attempts,
-			next_attempt_at, created_at, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, q.id, q.invocation, q.conversation, q.space, q.upstream, q.asker, q.place, q.level, q.question, q.context,
-			q.state, q.credential, q.attempts, due.UnixMilli(), now.UnixMilli(), asked); err != nil {
+			next_attempt_at, created_at, asked_at, sign_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, q.id, q.invocation, q.conversation, q.space, q.upstream, q.asker, q.place, q.level, q.question, q.context,
+			q.state, q.credential, q.attempts, due.UnixMilli(), now.UnixMilli(), asked, s.signAt(in)); err != nil {
 			return err
 		}
 		return s.record(ctx, tx, q, map[bool]string{true: "asked", false: "proposed"}[p.asks], nil)

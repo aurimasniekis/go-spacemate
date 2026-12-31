@@ -36,7 +36,7 @@ export function ConnectionState({ platform }: { platform: keyof typeof installat
       )}
       {!!c.missing?.length && platform === 'discord' && (
         <Notice tone="warning" icon title="The bot cannot read the discussions it is asked about">
-          Turn on {c.missing.join(', ')} under Bot in Discord’s developer portal. Then turn the connection off and on again here.
+          Turn on {c.missing.join(', ')} under Bot in Discord’s developer portal. Then turn the connection off and on again here. Until then every message in a thread needs a mention.
         </Notice>
       )}
       {!!c.missing?.length && platform === 'slack' && (

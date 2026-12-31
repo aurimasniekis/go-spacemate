@@ -76,20 +76,24 @@ type Server struct {
 	guilds   map[string]discord.Guild
 	channels map[string]discord.Channel
 	messages map[string][]discord.Message
-	nonces   map[string]string // to the message's ID
-	reads    bool
-	left     int
-	reset    time.Duration
-	refusals map[string]*refusal
-	calls    map[string]int
-	sent     []Sent
-	commands []discord.Command
-	pending  map[string]bool // interaction tokens; true: deferred
-	flags    map[string]int  // of the first response
-	slow     chan struct{}
-	contents map[string]*content
-	fetched  map[string]int
-	leaked   []string
+	// reactions are those of the bot, by channel and message.
+	reactions map[string][]string
+	nonces    map[string]string // to the message's ID
+	reads     bool
+	left      int
+	reset     time.Duration
+	refusals  map[string]*refusal
+	calls     map[string]int
+	sent      []Sent
+	commands  []discord.Command
+	pending   map[string]bool // interaction tokens; true: deferred
+	flags     map[string]int  // of the first response
+	slow      chan struct{}
+	lag       map[string]time.Duration
+	held      map[string]chan struct{}
+	contents  map[string]*content
+	fetched   map[string]int
+	leaked    []string
 
 	sessions   map[string]*session
 	current    *session
@@ -103,8 +107,8 @@ type Server struct {
 // New starts it for a test.
 func New(tb testing.TB) *Server {
 	tb.Helper()
-	s := &Server{tb: tb, guilds: map[string]discord.Guild{}, channels: map[string]discord.Channel{}, messages: map[string][]discord.Message{}, nonces: map[string]string{}, reads: true, left: 1000, reset: time.Hour,
-		refusals: map[string]*refusal{}, calls: map[string]int{}, pending: map[string]bool{}, flags: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{}, sessions: map[string]*session{}, beats: 40 * time.Second}
+	s := &Server{tb: tb, guilds: map[string]discord.Guild{}, channels: map[string]discord.Channel{}, messages: map[string][]discord.Message{}, reactions: map[string][]string{}, nonces: map[string]string{}, reads: true, left: 1000, reset: time.Hour,
+		refusals: map[string]*refusal{}, lag: map[string]time.Duration{}, held: map[string]chan struct{}{}, calls: map[string]int{}, pending: map[string]bool{}, flags: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{}, sessions: map[string]*session{}, beats: 40 * time.Second}
 	s.srv = httptest.NewServer(s)
 	tb.Cleanup(func() { s.Drop(0); s.srv.Close() })
 	return s
@@ -172,6 +176,22 @@ func (s *Server) Fail(call string, status, code, times int) {
 func (s *Server) Limit(call string, seconds float64) {
 	defer s.lock()()
 	s.refusals[call] = &refusal{status: http.StatusTooManyRequests, after: seconds, times: 1}
+}
+
+// Slow makes calls take that long: a method and the end of a path, as in Fail;
+// 0 ends that.
+func (s *Server) Slow(call string, d time.Duration) {
+	defer s.lock()()
+	s.lag[call] = d
+}
+
+// HoldCalls makes calls wait until release is called: a method and the end of
+// a path, as in Fail.
+func (s *Server) HoldCalls(call string) (release func()) {
+	defer s.lock()()
+	c := make(chan struct{})
+	s.held[call] = c
+	return sync.OnceFunc(func() { close(c) })
 }
 
 // Hold keeps the bot's first responses to commands waiting until release is
@@ -301,6 +321,12 @@ func (s *Server) Tell(channel string, m discord.Message) discord.Message {
 	m = s.say(channel, m)
 	s.dispatch("MESSAGE_CREATE", s.seen(m, true))
 	return m
+}
+
+// Reactions are those the bot has on a message.
+func (s *Server) Reactions(channel, message string) []string {
+	defer s.lock()()
+	return slices.Clone(s.reactions[channel+"/"+message])
 }
 
 // Delete removes a message.
@@ -548,6 +574,36 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.mu.Lock()
+	var held chan struct{}
+	for pattern, c := range s.held {
+		if matches(call, pattern) {
+			held = c
+		}
+	}
+	s.mu.Unlock()
+	if held != nil {
+		select {
+		case <-held:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	s.mu.Lock()
+	var lag time.Duration
+	for pattern, d := range s.lag {
+		if d > 0 && matches(call, pattern) {
+			lag = d
+		}
+	}
+	s.mu.Unlock()
+	if lag > 0 {
+		select {
+		case <-time.After(lag):
+		case <-r.Context().Done():
+			return
+		}
+	}
 	defer s.lock()()
 	s.calls[call]++
 	a := answer{w}
@@ -645,6 +701,17 @@ func (s *Server) inChannel(a answer, r *http.Request, p []string) {
 	switch {
 	case r.Method == "GET" && len(p) == 2:
 		a.ok(ch)
+	case len(p) == 7 && p[4] == "reactions" && p[6] == "@me" && (r.Method == "PUT" || r.Method == "DELETE"):
+		if _, ok := find(p[3]); !ok {
+			a.refuse(http.StatusNotFound, discord.UnknownMessage, 0)
+			return
+		}
+		at := ch.ID + "/" + p[3]
+		s.reactions[at] = slices.DeleteFunc(s.reactions[at], func(e string) bool { return e == p[5] })
+		if r.Method == "PUT" {
+			s.reactions[at] = append(s.reactions[at], p[5])
+		}
+		a.w.WriteHeader(http.StatusNoContent)
 	case r.Method == "POST" && p[2] == "typing":
 		a.w.WriteHeader(http.StatusNoContent)
 	case r.Method == "GET" && len(p) == 4:
@@ -656,7 +723,8 @@ func (s *Server) inChannel(a answer, r *http.Request, p []string) {
 		a.ok(s.seen(m, false))
 	case r.Method == "GET" && p[2] == "messages":
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		if limit < 1 || limit > 100 {
+		// An empty ID is no ID.
+		if limit < 1 || limit > 100 || r.URL.Query().Has("before") && r.URL.Query().Get("before") == "" {
 			a.refuse(http.StatusBadRequest, 50035, 0)
 			return
 		}

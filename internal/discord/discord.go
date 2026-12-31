@@ -217,10 +217,13 @@ func (c *Client) Guild(ctx context.Context, id string) (g Guild, err error) {
 // PageSize is the most messages Messages returns.
 const PageSize = 100
 
-// Messages returns the messages of a channel or thread before the ID, the newest
-// first.
+// Messages returns the messages of a channel or thread before the ID, or the
+// last ones when it is empty, the newest first.
 func (c *Client) Messages(ctx context.Context, channel, before string, limit int) (list []Message, err error) {
-	q := url.Values{"limit": {strconv.Itoa(limit)}, "before": {before}}
+	q := url.Values{"limit": {strconv.Itoa(limit)}}
+	if before != "" { // Discord takes no empty ID
+		q.Set("before", before)
+	}
 	return list, c.do(ctx, http.MethodGet, "/channels/"+url.PathEscape(channel)+"/messages?"+q.Encode(), true, nil, &list)
 }
 
@@ -248,6 +251,20 @@ func (c *Client) Direct(ctx context.Context, user string) (ch Channel, err error
 // Typing shows for some seconds that the bot is writing.
 func (c *Client) Typing(ctx context.Context, channel string) error {
 	return c.do(ctx, http.MethodPost, "/channels/"+url.PathEscape(channel)+"/typing", true, nil, nil)
+}
+
+// React puts the bot's own emoji on a message, and Unreact takes it away.
+func (c *Client) React(ctx context.Context, channel, message, emoji string) error {
+	return c.do(ctx, http.MethodPut, reaction(channel, message, emoji), true, nil, nil)
+}
+
+// Unreact takes away what React put there.
+func (c *Client) Unreact(ctx context.Context, channel, message, emoji string) error {
+	return c.do(ctx, http.MethodDelete, reaction(channel, message, emoji), true, nil, nil)
+}
+
+func reaction(channel, message, emoji string) string {
+	return "/channels/" + url.PathEscape(channel) + "/messages/" + url.PathEscape(message) + "/reactions/" + url.PathEscape(emoji) + "/@me"
 }
 
 // Defer tells Discord that the answer to a command comes later, and that only

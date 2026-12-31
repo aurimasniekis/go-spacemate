@@ -4,6 +4,28 @@ This project follows [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-31
+
+- In a Slack or Discord thread that SpaceMate takes part in, the only person
+  writing there needs no mention after the first. As soon as another person has
+  written in the thread, everybody needs one again. A mention never waits for
+  the thread to be read, so its answer can come before the one to an earlier
+  message without a mention
+- Slack: an app that is installed already needs the events `message.channels`
+  and `message.groups`: add them under **Event Subscriptions** and save. It need
+  not be installed again if it has the permissions of the manifest; if Slack asks
+  you to, do it. Slack then sends SpaceMate every message of the channels the bot
+  is in; what is not for it is dropped, not stored
+- Discord needs the Message Content Intent, which the setup asks for
+- Without the events in Slack or the intent in Discord, a mention is needed as
+  before
+- While a question to a project's space waits, the message of whoever asked has
+  a ⏳ in Slack and Discord and a 👀 in Telegram. It needs no new permission;
+  where reacting is not allowed, nothing is shown
+- Upgrading from 0.2.0 changes the database (migrations 0008 and 0009), after a
+  snapshot into the data directory. 0.2.0 can't open it afterwards: to go back,
+  restore the snapshot, which loses what was written since
+
 ## 0.2.0 - 2026-12-31
 
 - The assistant can ask a project's space in SpaceMan what the board and the

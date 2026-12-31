@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -88,6 +89,10 @@ func (u *upstream) rest(fingerprint string, now time.Time) time.Duration {
 
 // AskProjects follows the questions to projects' spaces until ctx ends.
 func (s *Service) AskProjects(ctx context.Context) {
+	// On its own, so that a platform that is slow holds up no question.
+	var signs sync.WaitGroup
+	signs.Go(func() { s.showSigns(ctx) })
+	defer signs.Wait()
 	for ctx.Err() == nil {
 		called, found, err := s.nextQuestion(ctx)
 		if err != nil && ctx.Err() == nil {

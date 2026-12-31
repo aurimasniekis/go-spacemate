@@ -98,6 +98,8 @@ type Incoming struct {
 	// Until is the last message of the discussion that counts, when that is
 	// not Message, as for a shortcut on an older message.
 	Until string `json:"until,omitempty"`
+	// Untagged says that nothing addressed it to SpaceMate: see FollowUp.
+	Untagged bool `json:"untagged,omitempty"`
 	// Alone is a request without a discussion, such as a slash command.
 	Alone bool `json:"alone,omitempty"`
 	// Files are uploads of Actor that go with Message, as the web sends them.
@@ -143,6 +145,8 @@ type History struct {
 	Messages []Message
 	// Missing says why the history is not complete; empty: it is.
 	Missing string
+	// Shared says that more than one person has written in the thread.
+	Shared bool
 }
 
 // Platform is what an adapter offers to the service.
@@ -254,12 +258,17 @@ type Service struct {
 	now      func() time.Time
 
 	wake, wakeSender, wakeQuestions chan struct{}
+	wakeSigns                       chan struct{}
 	mu                              sync.Mutex
 	running                         map[string]context.CancelFunc
 	wg                              sync.WaitGroup
 	// FirstLook is how long after asking a project's space SpaceMan is first
 	// asked for the answer. The demo shortens it.
 	FirstLook time.Duration
+	// ReadFor, ReadPause and WaitFor bound the reading of a thread; tests
+	// shorten them. See FollowUp.
+	ReadFor, ReadPause, WaitFor time.Duration
+	pauses                      map[string]time.Time // threads left alone, by conversation
 	// Observe hears of every finished answer, for metrics; it may be nil.
 	Observe func(platform, outcome string, a Answer, took time.Duration)
 }
@@ -267,7 +276,8 @@ type Service struct {
 // New returns the service. url gives the address of the web application.
 func New(st *store.Store, sp *spaces.Service, b *board.Service, f *files.Service, rt Runtime, log *slog.Logger, url func() string) *Service {
 	s := &Service{st: st, spaces: sp, board: b, files: f, runtime: rt, log: log, url: url, live: pubsub.New[Live](), platforms: map[string]Platform{},
-		wake: make(chan struct{}, 1), wakeSender: make(chan struct{}, 1), wakeQuestions: make(chan struct{}, 1), now: time.Now, FirstLook: firstLook, running: map[string]context.CancelFunc{}}
+		wake: make(chan struct{}, 1), wakeSender: make(chan struct{}, 1), wakeQuestions: make(chan struct{}, 1), wakeSigns: make(chan struct{}, 1), now: time.Now, FirstLook: firstLook, running: map[string]context.CancelFunc{},
+		ReadFor: readFor, ReadPause: readPause, WaitFor: waitFor, pauses: map[string]time.Time{}}
 	s.knowledge.fetch = s.fetchFile
 	st.OnRecord(s.recorded)
 	b.PostTo(s)

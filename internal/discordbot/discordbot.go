@@ -5,9 +5,10 @@
 // What is not a request is dropped here: it is neither stored nor logged.
 //
 // The rules of a shared channel are as in Slack: only a new message that
-// mentions the bot is a request, unless the channel says that a reply to the
-// bot counts, the answer goes into a thread, and it starts with a mention of
-// whoever asked.
+// mentions the bot is a request, and the next ones of its person in a thread
+// that only they write in (see chat.FollowUp), unless the channel says that a
+// reply to the bot counts. The answer goes into a thread, and it starts with a
+// mention of whoever asked.
 package discordbot
 
 import (
@@ -82,6 +83,8 @@ type Bot struct {
 	spaces *spaces.Service
 	log    *slog.Logger
 	url    string // of the API; empty: the real one
+	// lanes hold what waits for a thread to be read.
+	lanes *chat.Lanes
 
 	mu       sync.Mutex
 	conn     *connected
@@ -120,6 +123,9 @@ type connected struct {
 	app, bot string
 	reads    bool // the Message Content Intent is on
 	files    *chat.Downloads
+	// ctx ends with the connection the settings ask for, not with each new one
+	// to the gateway, as that of an event does.
+	ctx context.Context //nolint:containedctx // for what waits in a lane
 }
 
 // known is something looked up. ok is false when Discord refused.
@@ -132,7 +138,7 @@ type known[T any] struct {
 // New returns the adapter and registers it. url replaces the address of
 // Discord's API, for tests.
 func New(st *store.Store, c *chat.Service, sp *spaces.Service, log *slog.Logger, url string) *Bot {
-	b := &Bot{Connection: chat.NewConnection(chat.Discord, log), st: st, chat: c, spaces: sp, log: log, url: url,
+	b := &Bot{Connection: chat.NewConnection(chat.Discord, log), st: st, chat: c, spaces: sp, log: log, url: url, lanes: chat.NewLanes(log),
 		refused: refusedAge, giveUp: giveUpAfter, defers: make(chan struct{}, deferring)}
 	b.use(nil)
 	c.Register(chat.Discord, b)
@@ -140,7 +146,10 @@ func New(st *store.Store, c *chat.Service, sp *spaces.Service, log *slog.Logger,
 }
 
 // Run keeps the bot connected until ctx ends.
-func (b *Bot) Run(ctx context.Context) { b.Connection.Run(ctx, b.connect) }
+func (b *Bot) Run(ctx context.Context) {
+	b.Connection.Run(ctx, b.connect)
+	b.lanes.Wait()
+}
 
 //nolint:gochecknoglobals // sentinel
 var errNotConnected = errors.New("not connected to Discord")
@@ -187,7 +196,7 @@ func (b *Bot) connect(ctx context.Context) error {
 	if err := errors.Join(err1, err2); err != nil {
 		return fmt.Errorf("sign in to Discord: %w", err)
 	}
-	c := &connected{api: api, app: app.ID, bot: me.ID, reads: app.ReadsMessages()}
+	c := &connected{api: api, app: app.ID, bot: me.ID, reads: app.ReadsMessages(), ctx: ctx}
 	host := fileHost
 	if u, err := url.Parse(b.url); err == nil && b.url != "" {
 		host = u.Scheme + "://" + u.Host
@@ -408,27 +417,46 @@ func (b *Bot) message(ctx context.Context, c *connected, m discord.Message) (too
 	}
 	// A reply notifies the bot without a mention in its text.
 	replied := m.Referenced != nil && m.Referenced.Author.ID == c.bot && !m.Empty()
-	if !private && !mentioned && !replied {
-		return false, nil
-	}
-	at := place{channel: m.ChannelID}
-	if !private {
-		var ok bool
-		if at, ok, err = b.place(soon, c, m.GuildID, m.ChannelID); err != nil {
-			return false, err
-		} else if !ok {
-			b.log.Info("a Discord message for the bot is in a channel Discord does not show it", "channel", m.ChannelID)
-			return false, nil
-		}
-		if !mentioned {
-			bind, ok, err := b.spaces.Resolve(ctx, b.st.Read(), chat.Discord, c.app, at.channel, "")
-			if err != nil || !ok || !bind.ReplyTriggers {
+	if !private && !mentioned {
+		if replied {
+			if replied, err = b.repliesCount(soon, c, m); err != nil {
 				return false, err
 			}
 		}
+		if !replied {
+			return false, b.followUp(ctx, c, m, text)
+		}
+	}
+	if !private {
+		// Another person in a thread counts at once, also while theirs waits.
+		if _, err := b.chat.FollowUp(ctx, c.thread(m), m.Author.ID, false); err != nil {
+			return false, err
+		}
+	}
+	in, ok, err := b.incoming(soon, c, m, text, false)
+	if err != nil || !ok {
+		return false, err
+	}
+	// Stored at once, also while messages of its thread wait to be read.
+	_, err = b.chat.Accept(ctx, in)
+	return err == nil, err
+}
+
+// incoming is the request of a message. ok is false when Discord does not show
+// the bot where it is.
+func (b *Bot) incoming(ctx context.Context, c *connected, m discord.Message, text string, untagged bool) (in chat.Incoming, ok bool, err error) {
+	private := m.GuildID == ""
+	at := place{channel: m.ChannelID}
+	if !private {
+		if at, ok, err = b.place(ctx, c, m.GuildID, m.ChannelID); err != nil {
+			return in, false, err
+		} else if !ok {
+			b.log.Info("a Discord message for the bot is in a channel Discord does not show it", "channel", m.ChannelID)
+			return in, false, nil
+		}
 	}
 	name := m.Author.Name()
-	in := chat.Incoming{Key: "discord:" + c.app + ":" + m.ID, Platform: chat.Discord, Installation: c.app, ChannelID: at.channel, ChannelName: at.name, ThreadID: at.thread, Private: private,
+	in = chat.Incoming{Key: "discord:" + c.app + ":" + m.ID, Platform: chat.Discord, Installation: c.app, ChannelID: at.channel, ChannelName: at.name, ThreadID: at.thread, Private: private, Untagged: untagged,
 		Person:  spaces.Person{Platform: chat.Discord, Installation: c.app, ExternalID: m.Author.ID, Name: name},
 		Message: chat.Message{ID: m.ID, AuthorID: m.Author.ID, AuthorName: name, Kind: chat.Human, Text: b.text(c, m, text, at), At: discord.Time(m.ID), Attached: attached(m)},
 		URL:     link(m.GuildID, m.ChannelID, m.ID)}
@@ -458,8 +486,59 @@ func (b *Bot) message(ctx context.Context, c *connected, m discord.Message) (too
 	if !private {
 		in.To.Title = title(in.Message.Text)
 	}
-	_, err = b.chat.Accept(ctx, in)
-	return err == nil, err
+	return in, true, nil
+}
+
+func (c *connected) thread(m discord.Message) chat.ThreadRef {
+	return chat.ThreadRef{Platform: chat.Discord, Installation: c.app, ThreadID: m.ChannelID}
+}
+
+// repliesCount reports whether a reply to the bot counts as a mention where
+// this one is.
+func (b *Bot) repliesCount(ctx context.Context, c *connected, m discord.Message) (bool, error) {
+	at, ok, err := b.place(ctx, c, m.GuildID, m.ChannelID)
+	if err != nil || !ok {
+		return false, err
+	}
+	bind, ok, err := b.spaces.Resolve(ctx, b.st.Read(), chat.Discord, c.app, at.channel, "")
+	return ok && bind.ReplyTriggers, err
+}
+
+// followUp takes a message of a server without a mention, which is a request
+// only in a thread with one person: see chat.FollowUp. Discord is asked nothing
+// about a message outside the threads SpaceMate knows, and the thread is read in
+// its lane, so that no other event waits: what waits is lost when the server
+// stops.
+func (b *Bot) followUp(ctx context.Context, c *connected, m discord.Message, text string) error {
+	// Without the intent Discord shows only some of what people write, so
+	// nothing changes there.
+	read := c.reads && !m.Empty() && !othersMentioned(c, m)
+	unread, err := b.chat.FollowUp(ctx, c.thread(m), m.Author.ID, read)
+	if err != nil || unread == nil {
+		return err
+	}
+	b.lanes.Unread(m.ChannelID, m.ID, func() {
+		ctx := c.ctx
+		if !unread.Request(ctx, m.ID, func(ctx context.Context, _, since string) (bool, string, error) { return b.others(ctx, c, m, since) }) {
+			return
+		}
+		soon, cancel := context.WithTimeout(ctx, lookupFor)
+		defer cancel()
+		in, ok, err := b.incoming(soon, c, m, text, true)
+		if err == nil && ok {
+			_, err = b.chat.Accept(ctx, in)
+		}
+		if err != nil && ctx.Err() == nil {
+			b.log.Warn("a message without a mention is left alone", "platform", chat.Discord, "error", secret.Cause(err))
+		}
+	})
+	return nil
+}
+
+// othersMentioned reports whether a message mentions a person or a group.
+func othersMentioned(c *connected, m discord.Message) bool {
+	return m.MentionEveryone || len(m.MentionRoles) > 0 ||
+		slices.ContainsFunc(m.Mentions, func(u discord.User) bool { return u.ID != c.bot && u.ID != m.Author.ID })
 }
 
 // address finds out whether the text of a message is for the bot, and takes the

@@ -16,7 +16,7 @@ function DiscordPage() {
   const settings = useSettings<Schemas['SettingsDiscordValues']>('discord')
   const application = useQuery(connectionsQuery).data?.items?.find((c) => c.platform === 'discord')?.installation
   return (
-    <SettingsPage title="Discord" description="SpaceMate answers mentions, its command and its own direct messages. It leaves everything else alone.">
+    <SettingsPage title="Discord" description="SpaceMate answers mentions, threads where only one person talks with it, its command and its own direct messages. It leaves everything else alone.">
       <SettingsSection title="Status">
         <ConnectionState platform="discord" />
       </SettingsSection>
@@ -46,6 +46,7 @@ function DiscordPage() {
             Mention the bot in a channel, or use <Code>/spacemate</Code> there. The channel then appears under Channels.
           </li>
         </ol>
+        <Text className="mt-3 text-secondary">While only one person writes in a thread with SpaceMate, they need no mention there. That needs the Message Content Intent.</Text>
         <Text className="mt-3 text-secondary">In a new channel only members of the space may ask, because strangers can often join a Discord server. An administrator can open a channel to everybody there.</Text>
         <Text className="mt-3">
           <NavLink to="/settings/channels" className="text-accent-fg underline">

@@ -327,12 +327,28 @@ func who(ctx context.Context, in Incoming) context.Context {
 func (s *Service) answer(ctx context.Context, inv invocation, cfg settings.AssistantValues) reply {
 	in := inv.in
 	ctx = who(ctx, in)
-	if in.Command == limited {
-		return said("You or this space asked a lot in the last hour. Please try again later.")
-	}
 	p, person, err := s.find(ctx, inv)
 	if err != nil {
 		return reply{text: "I could not look up this conversation. Please try again.", state: "failed", err: err}
+	}
+	// Who may not use SpaceMate here heard that, and how to link an account,
+	// when they mentioned it: not again for everything they write after.
+	if in.Untagged && !p.ok {
+		return reply{state: "done"}
+	}
+	// It was a request when it was written, but a second person has written in
+	// the thread while it waited.
+	if in.Untagged {
+		shared, _, err := s.readState(ctx, inv.conversation)
+		if err != nil {
+			return reply{text: "I could not look up this conversation. Please try again.", state: "failed", err: err}
+		}
+		if shared {
+			return reply{state: "done"}
+		}
+	}
+	if in.Command == limited {
+		return said("You or this space asked a lot in the last hour. Please try again later.")
 	}
 	if in.Command == lateFiles {
 		if p.ok {
@@ -449,6 +465,11 @@ func since(in Incoming) int64 {
 // storeContext keeps what was read, and forgets what was deleted there.
 func (s *Service) storeContext(ctx context.Context, conversation, platform, pays string, h History) error {
 	return s.st.Tx(ctx, "chat.context", func(tx *sqlitedb.Tx) error {
+		if h.Shared {
+			if _, err := tx.ExecContext(ctx, `UPDATE conversations SET shared = 1 WHERE id = ? AND private = 0`, conversation); err != nil {
+				return err
+			}
+		}
 		ids := []string{}
 		for _, m := range h.Messages {
 			if err := saveMessage(ctx, tx, conversation, "context", m); err != nil {

@@ -40,6 +40,7 @@ settings page also says what is wrong with its own connection.
 | What you see | What to do |
 | ------------ | ---------- |
 | No reaction to a mention | Is it connected under Settings, Slack? Is the bot in the channel? Did you edit an old message? Only new ones count. |
+| A thread needs a mention for every message | Has another person written in it? Does the app have the events `message.channels` and `message.groups`? See [without a mention](slack.md#without-a-mention). |
 | "not connected to a space yet" | Settings, Channels. |
 | It cannot read the thread | The page names the missing permission. Install the app again after adding it. |
 
@@ -56,6 +57,7 @@ settings page also says what is wrong with its own connection.
 | What you see | What to do |
 | ------------ | ---------- |
 | No reaction to a mention | Is it connected under Settings, Discord? May the bot see the channel? Was SpaceMate off for longer than a few minutes? Then ask again. |
+| A thread needs a mention for every message | Has another person written in it? Is the Message Content Intent on, and may the bot read the history? See [without a mention](discord.md#without-a-mention). |
 | "You cannot use SpaceMate in this channel" | At first only members of the space may ask in a Discord channel. [Link your account](identity-linking.md), or open the channel under Settings, Channels. |
 | It says that part of the discussion is missing | Turn on the [Message Content Intent](discord.md#without-the-message-content-intent), and check the permission Read Message History. |
 | "I lack the permission …" | Give it to the bot's role in Discord, for the channel too. |

@@ -10,7 +10,7 @@ export const Route = createFileRoute('/_app/settings/slack')({ component: SlackP
 function SlackPage() {
   const settings = useSettings<Schemas['SettingsSlackValues']>('slack')
   return (
-    <SettingsPage title="Slack" description="SpaceMate answers when it is mentioned, and in its own direct messages. It never answers anything else.">
+    <SettingsPage title="Slack" description="SpaceMate answers when it is mentioned, in a thread where only one person talks with it, and in its own direct messages.">
       <SettingsSection title="Status">
         <ConnectionState platform="slack" />
       </SettingsSection>
@@ -39,6 +39,10 @@ function SlackPage() {
           <li>Install the app to your workspace and copy the bot token.</li>
           <li>Invite the bot to a channel and mention it. The channel then appears under Channels.</li>
         </ol>
+        <Text className="mt-3 text-secondary">
+          While only one person writes in a thread with SpaceMate, they need no mention there. For that, the app needs the events <Code>message.channels</Code> and <Code>message.groups</Code>. Slack does not say which events an app has, so
+          this page cannot show that they are missing. In an app made earlier, add them under Event Subscriptions and save.
+        </Text>
         <Text className="mt-3">
           <NavLink to="/settings/channels" className="text-accent-fg underline">
             Choose the space of each channel
