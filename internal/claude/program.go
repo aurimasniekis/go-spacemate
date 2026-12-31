@@ -16,6 +16,7 @@ import (
 	"github.com/aurimasniekis/go-x/claude/dist"
 
 	"github.com/aurimasniekis/go-spacemate/internal/chat"
+	"github.com/aurimasniekis/go-spacemate/internal/secret"
 )
 
 const (
@@ -158,7 +159,7 @@ func (p *Program) Update(ctx context.Context) error {
 	case p.logged != cause(err):
 		// Once for each kind of failure, not at every retry.
 		p.logged = cause(err)
-		p.log.Warn("Claude Code could not be downloaded; trying again", "reason", p.logged, "error", err)
+		p.log.Warn("Claude Code could not be downloaded; trying again", "reason", p.logged, "error", secret.Cause(err))
 	}
 	return err
 }
@@ -260,9 +261,11 @@ func (p *Program) notReady(ctx context.Context, err error) error {
 		failed := p.failed
 		p.mu.Unlock()
 		if failed == nil {
-			return &chat.NotReady{Say: downloading, Err: fmt.Errorf("there is no Claude Code yet, it is still being downloaded: %w", err)}
+			return &chat.NotReady{Say: downloading, Err: fmt.Errorf("there is no Claude Code yet, it is still being downloaded: %s", secret.Cause(err))}
 		}
 		err = failed
 	}
-	return &chat.NotReady{Say: missing, Err: fmt.Errorf("there is no Claude Code yet, %s: %w", cause(err), err)}
+	// As text: a refused redirect names its target, signature and all, and this
+	// is shown under Try it and stored with the request.
+	return &chat.NotReady{Say: missing, Err: fmt.Errorf("there is no Claude Code yet, %s: %s", cause(err), secret.Cause(err))}
 }

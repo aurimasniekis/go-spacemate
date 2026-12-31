@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -363,6 +364,27 @@ func TestUnusable(t *testing.T) {
 	}
 	_, err = ask(t.Context(), h.program("stable"))
 	notReady(t, err, "could not be downloaded", "cannot be written")
+}
+
+// A release host that sends elsewhere is refused, and the signed address it
+// names is shown nowhere.
+func TestRefusedRedirect(t *testing.T) {
+	away := httptest.NewTLSServer(http.RedirectHandler("https://storage.example.com/claude?X-Goog-Signature=SIGNEDSECRET", http.StatusFound))
+	defer away.Close()
+	var log buffer
+	p := claude.NewProgram(filepath.Join(t.TempDir(), "claude"), "stable", slog.New(slog.NewTextHandler(&log, nil)),
+		dist.WithBaseURL(away.URL), dist.WithPlatform(disttest.Platform), dist.WithHTTPClient(away.Client()))
+	defer p.Close()
+	if err := p.Update(t.Context()); err == nil {
+		t.Fatal("followed to another host")
+	}
+	_, err := ask(t.Context(), p)
+	notReady(t, err, "could not be downloaded", "refusing a redirect to another host")
+	for where, text := range map[string]string{"log": log.String(), "error": err.Error()} {
+		if strings.Contains(text, "SIGNEDSECRET") || strings.Contains(text, "storage.example.com") {
+			t.Errorf("the address is in the %s: %s", where, text)
+		}
+	}
 }
 
 // The program only looks for releases while it is wanted.
