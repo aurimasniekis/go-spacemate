@@ -9,17 +9,24 @@ Boards and approvals work without it.
 docker compose up --build
 ```
 
-`compose.yaml` keeps the data in a volume, listens on this machine only and
-runs with a read-only file system and without privileges.
+`compose.yaml` keeps the data in one volume and Claude Code in another, listens
+on this machine only and runs with a read-only file system and without
+privileges.
 
-The `Dockerfile` makes two images:
+The published images are `docker.io/aurimasniekis/spacemate` and
+`ghcr.io/aurimasniekis/spacemate`. They run as user 65532 and have the public
+certificate authorities, so HTTPS addresses work.
 
-| Target | Contains | Get it |
-| ------ | -------- | ------ |
-| the default | SpaceMate and nothing else | `docker.io/aurimasniekis/spacemate` and `ghcr.io/aurimasniekis/spacemate`, from 0.1.0 on |
-| `claude` | also Claude Code, for the assistant | build it; `compose.yaml` does. Claude Code may not be passed on in an image. |
+The image has no Claude Code in it. When the assistant is turned on, the server
+[downloads it](claude-headless.md#the-download) into `/claude-code`, about 320 MB
+for a version; allow 1.5 GB. Give that directory a named volume, so that it is
+not downloaded again with every new container:
 
-Both have the public certificate authorities, so HTTPS addresses work.
+```sh
+docker run -p 127.0.0.1:8090:8090 --read-only --tmpfs /tmp \
+  -v spacemate-data:/data -v spacemate-claude:/claude-code \
+  docker.io/aurimasniekis/spacemate
+```
 
 ## From source
 
@@ -68,6 +75,19 @@ connections. For Discord the server must reach `discord.com`, `*.discord.gg` and
 Replace the binary or the image and start it. The database is brought up to
 date at the start, after a snapshot into the data directory. Read the
 [changelog](changelog.md) first.
+
+From 0.1.1 on there is no `claude` image to build: the default image downloads
+Claude Code itself. If you built one with `docker compose up --build` or
+`--target claude`:
+
+- use the new `compose.yaml`, or remove `target: claude` from yours;
+- add a volume at `/claude-code`;
+- if Settings, Assistant, **Program** names a path in the old image, empty it;
+- let the server reach `downloads.claude.ai` over HTTPS, or mount your own
+  program and name it under **Program**;
+- if you had set `CLAUDE_CODE_VERSION`, set `SPACEMATE_CLAUDE_VERSION`.
+
+The data volume stays as it is.
 
 A task with files that was approved before SpaceMate could give SpaceMan files,
 and is not delivered yet, goes to SpaceMan **without** its files. If you have

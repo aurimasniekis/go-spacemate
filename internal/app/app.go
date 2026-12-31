@@ -28,6 +28,7 @@ import (
 	"github.com/aurimasniekis/go-x/auth/webapi"
 	"github.com/aurimasniekis/go-x/buildinfo"
 	"github.com/aurimasniekis/go-x/changefeed"
+	"github.com/aurimasniekis/go-x/claude/dist"
 	"github.com/aurimasniekis/go-x/health"
 	"github.com/aurimasniekis/go-x/httpmw"
 	"github.com/aurimasniekis/go-x/httpserver"
@@ -111,6 +112,7 @@ type App struct {
 	mgmt     http.Handler
 	listener net.Listener
 	spaceman watch
+	claude   *claude.Program // nil: no directory to download into
 }
 
 // Options tune New.
@@ -124,6 +126,9 @@ type Options struct {
 	OIDC []oidc.Option
 	// Runtime replaces Claude Code, for tests and the demo.
 	Runtime chat.Runtime
+	// Claude adds options to the download of Claude Code; tests give a
+	// release host of their own here.
+	Claude []dist.Option
 	// SlackURL, TelegramURL and DiscordURL replace the addresses of the
 	// platforms' APIs, for tests.
 	SlackURL, TelegramURL, DiscordURL string
@@ -179,7 +184,10 @@ func (a *App) wire(ctx context.Context, o Options) error {
 	a.Files = files.New(a.Store, a.cfg.Data.Dir)
 	a.Board = board.New(a.Store, a.Spaces, a.Files, a.log, a.URL)
 	if o.Runtime == nil {
-		o.Runtime = claude.Runtime{}
+		if a.cfg.Claude.Dir != "" {
+			a.claude = claude.NewProgram(a.cfg.Claude.Dir, a.cfg.Claude.Version, a.log, o.Claude...)
+		}
+		o.Runtime = claude.Runtime{Program: a.claude}
 	}
 	a.Chat = chat.New(a.Store, a.Spaces, a.Board, a.Files, o.Runtime, a.log, a.URL)
 	a.Slack = slackbot.New(a.Store, a.Chat, a.log, o.SlackURL)
@@ -617,11 +625,21 @@ func (a *App) StartJobs(ctx context.Context) (stop func()) {
 		wg.Go(func() { work(ctx) })
 	}
 	a.Jobs.Start(ctx)
+	if a.claude != nil {
+		wg.Go(func() { a.claude.Run(ctx, a.wantsClaude) })
+	}
 	return func() {
 		cancel()
 		a.Jobs.Wait()
 		wg.Wait()
 	}
+}
+
+// wantsClaude reports whether the downloaded Claude Code would be used: nothing
+// is fetched for an assistant that is off or has a program of its own.
+func (a *App) wantsClaude(ctx context.Context) bool {
+	cfg, err := settings.Assistant.Get(ctx, a.Store.Read())
+	return err == nil && cfg.Enabled && cfg.Binary == ""
 }
 
 // offerSetup logs the token for the setup page while no user exists. Whoever
@@ -685,6 +703,9 @@ func (a *App) retain(ctx context.Context) error {
 
 // Close releases the database. Stop the background work first.
 func (a *App) Close() error {
+	if a.claude != nil {
+		a.claude.Close()
+	}
 	if a.Pulse != nil {
 		a.Pulse.Close()
 	}

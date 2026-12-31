@@ -41,6 +41,14 @@ type Config struct {
 	Bootstrap Bootstrap `yaml:"bootstrap"`
 	Auth      Auth      `yaml:"auth"`
 	Features  Features  `yaml:"features"`
+	Claude    Claude    `yaml:"claude"`
+}
+
+// Claude configures where the assistant's program comes from. It is here and
+// not under Settings: it is about the machine, not about the assistant.
+type Claude struct {
+	Dir     string `yaml:"dir" desc:"Directory to download Claude Code into, for the assistant. A directory of its own, in no backup. Empty: nothing is downloaded and claude is taken from the PATH. The program under Settings, Assistant goes before both."`
+	Version string `yaml:"version" default:"stable" desc:"Claude Code to download into claude.dir: stable, latest or an exact version such as 2.1.351."`
 }
 
 // Features turns the optional modules on and off. A module that is off has no

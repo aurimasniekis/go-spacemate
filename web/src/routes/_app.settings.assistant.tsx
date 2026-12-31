@@ -58,7 +58,7 @@ function Assistant() {
           <SettingsSecretField name="credential" label="API key or token" />
           <SettingsFields>
             <SettingsTextField name="model" label="Model" placeholder="Claude Code's default" mono />
-            <SettingsTextField name="binary" label="Program" placeholder="claude, from PATH" mono />
+            <SettingsTextField name="binary" label="Program" placeholder="Downloaded, or claude from PATH" mono />
           </SettingsFields>
         </FormSection>
         <FormSection title="Instructions" description="Added to the rules that are built in. Each space can add its own.">
