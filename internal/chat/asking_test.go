@@ -1,12 +1,16 @@
 package chat_test
 
 import (
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aurimasniekis/go-spacemate/internal/apptest"
 	"github.com/aurimasniekis/go-spacemate/internal/chat"
+	"github.com/aurimasniekis/go-spacemate/internal/spaceman/spacemantest"
 )
 
 // token issues an API token of an account that may use the assistant, for one
@@ -130,5 +134,30 @@ func TestAskingStatus(t *testing.T) {
 	w.spaceman(map[string]any{"clear_inquiry_token": true})
 	if s := status(); s.Configured || len(s.Spaces) != 0 {
 		t.Errorf("without a token: %+v", s)
+	}
+}
+
+// A SpaceMan that answers nothing is waited for once, not once for each space.
+func TestAskingStatusWithAHangingSpaceMan(t *testing.T) {
+	t.Parallel()
+	w := asking(t)
+	var calls atomic.Int32
+	hanging := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		// The server sees that the caller left only after the body.
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(hanging.Close)
+	w.spaceman(map[string]any{"url": hanging.URL, "inquiry_token": spacemantest.AskToken})
+	var s chat.AskingStatus
+	w.admin.Want(200, "GET", "/api/v1/spaceman/asking", nil, &s)
+	if calls.Load() != 1 || len(s.Spaces) != 2 {
+		t.Fatalf("%d calls: %+v", calls.Load(), s)
+	}
+	for _, x := range s.Spaces {
+		if x.Check != "failed" || x.Note == "" || x.Note != s.Spaces[0].Note {
+			t.Errorf("%+v", x)
+		}
 	}
 }

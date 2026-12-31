@@ -130,6 +130,7 @@ const notAllowedText = "This token can't ask in this space. Check the space ID a
 
 // askingStatus checks the token in every enabled space without asking anything:
 // SpaceMan looks at the permission first, and refuses an empty question after.
+// Without any answer for one space, the others are not tried.
 func (s *Service) askingStatus(ctx context.Context) (out AskingStatus, err error) {
 	out.Spaces = []AskingSpace{}
 	if err := s.st.Read().QueryRowContext(ctx, `SELECT count(*) FROM space_questions WHERE state IN ('asking', 'waiting')`).Scan(&out.Open); err != nil {
@@ -147,7 +148,7 @@ func (s *Service) askingStatus(ctx context.Context) (out AskingStatus, err error
 	if err != nil {
 		return out, err
 	}
-	refused := ""
+	refused, silent := "", ""
 	for _, sp := range all {
 		if !sp.Enabled {
 			continue
@@ -162,6 +163,12 @@ func (s *Service) askingStatus(ctx context.Context) (out AskingStatus, err error
 		if refused != "" {
 			// SpaceMan counts failed sign-ins: once is enough.
 			x.Check, x.Note = "refused", refused
+			out.Spaces = append(out.Spaces, x)
+			continue
+		}
+		if silent != "" {
+			// It is the same SpaceMan for every space: waiting once is enough.
+			x.Check, x.Note = "failed", silent
 			out.Spaces = append(out.Spaces, x)
 			continue
 		}
@@ -187,6 +194,9 @@ func (s *Service) askingStatus(ctx context.Context) (out AskingStatus, err error
 			x.Check, x.Note = "failed", "SpaceMan could not be asked."
 			if e := spaces.Upstream(failed); e != nil {
 				x.Note = e.Error()
+			}
+			if status == 0 {
+				silent = x.Note
 			}
 		}
 		out.Spaces = append(out.Spaces, x)
