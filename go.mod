@@ -16,6 +16,7 @@ require (
 	github.com/aurimasniekis/go-x/auth/webapi v0.3.0
 	github.com/aurimasniekis/go-x/buildinfo v0.1.0
 	github.com/aurimasniekis/go-x/changefeed v0.4.0
+	github.com/aurimasniekis/go-x/claude/dist v0.1.2
 	github.com/aurimasniekis/go-x/claude/headless v0.5.1
 	github.com/aurimasniekis/go-x/cli v0.2.0
 	github.com/aurimasniekis/go-x/config v0.2.0
@@ -60,7 +61,6 @@ require (
 	github.com/antithesishq/antithesis-sdk-go v0.9.0-default-no-op // indirect
 	github.com/aurimasniekis/go-x/auth/otp v0.2.0 // indirect
 	github.com/aurimasniekis/go-x/backoff v0.2.0 // indirect
-	github.com/aurimasniekis/go-x/claude/dist v0.1.2 // indirect
 	github.com/aurimasniekis/go-x/claude/hooks v0.3.0 // indirect
 	github.com/aurimasniekis/go-x/claude/settings v0.4.0 // indirect
 	github.com/aurimasniekis/go-x/clock v0.1.1 // indirect

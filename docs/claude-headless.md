@@ -34,6 +34,8 @@ manifest. It does so once the assistant is turned on, then looks every 15
 minutes for a new version. An update happens beside the requests: they run the
 version that is there until the new one is complete. A request with nothing
 downloaded yet waits within its time limit, and says so if that is not enough.
+A download starts from the beginning after 15 minutes or a failure, so the
+connection needs about 360 KB/s.
 
 The directory:
 

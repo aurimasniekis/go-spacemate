@@ -4,6 +4,8 @@ This project follows [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-31
+
 - SpaceMate downloads Claude Code itself, checks it and keeps it up to date, so
   the published image has a working assistant. `SPACEMATE_CLAUDE_DIR` says where
   and `SPACEMATE_CLAUDE_VERSION` which (`stable`, `latest` or a version). Claude
