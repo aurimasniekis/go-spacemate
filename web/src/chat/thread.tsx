@@ -7,7 +7,7 @@ import { useConfirm } from '@aurimasniekis/ts-x-ui/notifications'
 import { useCan } from '@aurimasniekis/ts-x-ui/permissions'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { Bot, Lock, SendHorizontal, Square, Trash2 } from 'lucide-react'
+import { Bot, Hourglass, Lock, SendHorizontal, Square, Trash2 } from 'lucide-react'
 import { api } from '@/api'
 import { AttachButton, AttachList, ShownFiles, takesFiles, useAttachments, type Attachments } from '@/files'
 import { sources } from '@/tasks/meta'
@@ -20,7 +20,7 @@ import { useSenderMutation } from '@/sender'
 const toolNames: Record<string, string> = {
   list_tasks: 'the board', search_tasks: 'the board', find_similar_tasks: 'similar tasks', get_task: 'a task', get_task_status: 'a task', get_task_discussion: 'a task', get_current_thread: 'the discussion', get_thread_message: 'the discussion',
   get_thread_participants: 'the discussion', get_referenced_task: 'a task', get_space_info: 'the space', get_project_status: 'the project status', get_recent_changes: 'recent changes', search_space_knowledge: 'the documents', read_space_document: 'a document',
-  create_task_proposal: 'the new proposal', update_task_proposal: 'the proposal', add_task_comment: 'the comment', withdraw_task_proposal: 'the proposal',
+  ask_project: 'the question for the project\'s space', create_task_proposal: 'the new proposal', update_task_proposal: 'the proposal', add_task_comment: 'the comment', withdraw_task_proposal: 'the proposal',
 }
 
 /** A conversation with everything that was said, and a box to go on when it is mine. */
@@ -119,6 +119,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
       <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="log" aria-label="Discussion">
         <ol className="mx-auto grid max-w-3xl gap-4 p-4">
           {t.messages?.map((m) => <Message key={m.id} m={m} conversation={t.id} links={!inspecting} external={t.platform !== 'web'} request={t.requests?.find((r) => r.message_id === m.id)} />)}
+          {t.question && <Waiting question={t.question} />}
           {(t.working || draft.text) && (
             <li className="flex gap-3">
               <BotMark />
@@ -161,6 +162,24 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
   )
 }
 
+/** The question to the project's space that has no answer yet. No model is at work: the answer comes as a message of its own. */
+function Waiting({ question: q }: { question: NonNullable<Thread['question']> }) {
+  const title = q.state === 'approval' ? 'Waiting for a member of the space to allow a question' : q.state === 'asking' ? "Asking the project's space" : "Waiting for the project's space"
+  return (
+    <li className="grid gap-1 rounded-md border border-dashed border-default px-3 py-2" aria-label={title}>
+      <Text size="meta" tone="secondary" className="flex items-center gap-2" role="status">
+        <Hourglass className="size-3.5 shrink-0" aria-hidden="true" /> {title}
+      </Text>
+      <p className="whitespace-pre-wrap break-words">{q.question}</p>
+      {q.held && (
+        <Text size="meta" tone="secondary">
+          Somebody checks the answer first. That can take up to three days.
+        </Text>
+      )}
+    </li>
+  )
+}
+
 const BotMark = () => (
   <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-fg">
     <Bot className="size-3.5" />
@@ -186,6 +205,7 @@ function Message({ m, conversation, links, external, request }: { m: NonNullable
             <RelativeTime value={m.at} />
           </Text>
           {external && m.role === 'trigger' && <Badge tone="accent">Asked SpaceMate</Badge>}
+          {m.from === 'project_space' && <Badge tone="accent">From the project's space</Badge>}
           {context && <Badge>Read along</Badge>}
         </div>
         <Markdown source={m.text} className={context ? 'text-secondary' : undefined} />

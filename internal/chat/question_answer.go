@@ -257,7 +257,8 @@ func (s *Service) look(ctx context.Context, client *spaceman.Client, q spaceQues
 	case "expired":
 		return s.settle(ctx, q, ending{outcome: got.State, text: "Nobody in the project's space got to the question within an hour. You can ask again."})
 	case "cancelled":
-		return s.settle(ctx, q, ending{outcome: got.State, text: "The question was cancelled there."})
+		// The same end as when it is stopped here, so that it has one name.
+		return s.settle(ctx, q, ending{outcome: wasCanceled, reason: "canceled in SpaceMan", text: "The question was canceled there."})
 	}
 	// A state this version does not know may still go on.
 	s.log.Warn("SpaceMan has an unknown state for a question", "question", q.id, "state", clean(got.State, 100))

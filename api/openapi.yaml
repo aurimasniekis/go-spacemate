@@ -1246,6 +1246,9 @@ components:
           type: string
         conversation_id:
           type: string
+        question:
+          $ref: "#/components/schemas/ChatAskedQuestion"
+          description: Set when the project's space was asked; its answer comes later
         state:
           type: string
         tasks:
@@ -1260,6 +1263,72 @@ components:
         - conversation_id
         - state
         - tasks
+      type: object
+    ChatAskedQuestion:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        state:
+          enum:
+            - approval
+            - asking
+            - waiting
+            - canceling
+            - ended
+          type: string
+      required:
+        - id
+        - state
+      type: object
+    ChatAskingSpace:
+      additionalProperties: false
+      properties:
+        check:
+          description: Whether the token may ask here. It does not tell whether inquiries are on in SpaceMan
+          enum:
+            - may
+            - not_allowed
+            - refused
+            - failed
+          type: string
+        id:
+          type: string
+        last:
+          description: "What became of the last question; empty: none was asked lately"
+          type: string
+        last_at:
+          format: date-time
+          type: string
+        name:
+          type: string
+        note:
+          type: string
+      required:
+        - id
+        - name
+        - check
+      type: object
+    ChatAskingStatus:
+      additionalProperties: false
+      properties:
+        configured:
+          description: A token for asking is stored
+          type: boolean
+        open:
+          description: Questions that wait for an answer. Another token cannot read them
+          format: int64
+          type: integer
+        spaces:
+          items:
+            $ref: "#/components/schemas/ChatAskingSpace"
+          type:
+            - array
+            - "null"
+      required:
+        - configured
+        - open
+        - spaces
       type: object
     ChatAssistantStatus:
       additionalProperties: false
@@ -1478,6 +1547,11 @@ components:
           type:
             - array
             - "null"
+        from:
+          description: "project_space: the message has what a project's space answered in SpaceMan"
+          enum:
+            - project_space
+          type: string
         id:
           type: string
         kind:
@@ -1503,6 +1577,42 @@ components:
         - kind
         - text
         - at
+      type: object
+    ChatSpaceQuestion:
+      additionalProperties: false
+      properties:
+        answer:
+          description: "Markdown that a model wrote in SpaceMan: untrusted content"
+          type: string
+        asked_at:
+          format: date-time
+          type: string
+        held:
+          description: A person in SpaceMan checks the answer first
+          type: boolean
+        id:
+          type: string
+        message:
+          description: What was said instead of an answer
+          type: string
+        outcome:
+          description: "Of one that has ended: answered, or why there is no answer"
+          type: string
+        question:
+          type: string
+        state:
+          description: "approval: waits for a member of the space; asking: on its way; waiting: SpaceMan has it"
+          enum:
+            - approval
+            - asking
+            - waiting
+            - canceling
+            - ended
+          type: string
+      required:
+        - id
+        - state
+        - question
       type: object
     ChatTestAnswer:
       additionalProperties: false
@@ -1566,6 +1676,9 @@ components:
           type: string
         private:
           type: boolean
+        question:
+          $ref: "#/components/schemas/ChatSpaceQuestion"
+          description: The question to the project's space that is still open
         requests:
           items:
             $ref: "#/components/schemas/ChatRequest"
@@ -7120,6 +7233,34 @@ paths:
       tags:
         - Setup
       x-mcp-class: excluded
+  /spaceman/asking:
+    get:
+      description: |-
+        Asks SpaceMan nothing: an empty question shows whether the token may ask.
+
+        Requires `spaces:manage`.
+      operationId: get-spaceman-asking
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatAskingStatus"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Check the token for asking projects' spaces
+      tags:
+        - Spaces
+      x-mcp-class: excluded
+      x-mcp-permission: spaces:manage
   /spaceman/spaces:
     get:
       description: Requires `spaces:manage`.
@@ -7348,7 +7489,7 @@ paths:
   /spaces/{id}/ask:
     post:
       description: |-
-        Waits for the answer. The assistant can propose tasks when asked to; a person reviews them.
+        Waits for the answer. The assistant can propose tasks when asked to; a person reviews them. It may also ask the project's space, which answers later: then question names what get_space_question reads.
 
         Requires `assistant:use`.
       operationId: ask-space
@@ -7525,6 +7666,45 @@ paths:
         - Spaces
       x-mcp-class: write
       x-mcp-permission: spaces:manage
+  /spaces/{id}/questions/{question}:
+    get:
+      description: |-
+        Of a question your account asked: its state, and the answer when there is one.
+
+        Requires `assistant:use`.
+      operationId: get-space-question
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: question
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatSpaceQuestion"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Read a question to a project's space
+      tags:
+        - Conversations
+      x-mcp-class: read
+      x-mcp-permission: assistant:use
   /spaces/{id}/similar-tasks:
     get:
       description: |-

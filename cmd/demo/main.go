@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"time"
 	_ "time/tzdata" // zone names work without the system's zoneinfo, as in the server
 
 	"github.com/aurimasniekis/go-x/buildinfo"
@@ -94,6 +95,8 @@ func serve(ctx context.Context, l net.Listener, log *slog.Logger, claude bool, r
 		return err
 	}
 	defer func() { err = errors.Join(err, a.Close()) }()
+	// So that the demo is filled in without a wait for the first answer.
+	a.Chat.FirstLook = 2 * time.Second
 
 	hooks, err := receiver(ctx)
 	if err != nil {

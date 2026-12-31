@@ -41,6 +41,7 @@ func (a *App) wireMetrics(info buildinfo.Info) error {
 		stuck:      desc("task_deliveries_undecided", "Deliveries that wait for a reviewer."),
 		deliveries: desc("webhook_deliveries", "Stored webhook deliveries by status.", "status"),
 		outbox:     desc("pulse_outbox_pending", "Events waiting to be published to Pulse."),
+		questions:  desc("space_questions", "Questions to projects' spaces that are kept, by state.", "state"),
 	})
 }
 
@@ -49,11 +50,12 @@ type collector struct {
 	a                  *App
 	deliveries, outbox *prometheus.Desc
 	tasks, stuck       *prometheus.Desc
+	questions          *prometheus.Desc
 }
 
 // Describe implements prometheus.Collector.
 func (c *collector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{c.deliveries, c.outbox, c.tasks, c.stuck} {
+	for _, d := range []*prometheus.Desc{c.deliveries, c.outbox, c.tasks, c.stuck, c.questions} {
 		ch <- d
 	}
 }
@@ -74,7 +76,7 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 			return g, err
 		})
 		if err != nil {
-			c.a.log.Warn("metrics: count deliveries", "error", err)
+			c.a.log.Warn("metrics: count rows", "error", err)
 		}
 		for _, g := range groups {
 			ch <- prometheus.MustNewConstMetric(what, prometheus.GaugeValue, g.n, g.name)
@@ -84,6 +86,7 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 		count(c.deliveries, `SELECT status, count(*) FROM webhook_deliveries GROUP BY status`)
 	}
 	count(c.tasks, `SELECT state, count(*) FROM deliveries GROUP BY state`)
+	count(c.questions, `SELECT state, count(*) FROM space_questions GROUP BY state`)
 	var stuck float64
 	if err := c.a.Store.Read().QueryRowContext(ctx, `SELECT count(*) FROM deliveries WHERE needs_admin = 1`).Scan(&stuck); err != nil {
 		c.a.log.Warn("metrics: count undecided deliveries", "error", err)

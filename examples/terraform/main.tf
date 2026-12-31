@@ -11,12 +11,20 @@ variable "spaceman_inbox_token" {
   sensitive = true
 }
 
+# Optional: lets the assistant ask a project's space. See the page
+# "SpaceMan integration" for the grant it needs.
+# variable "spaceman_inquiry_token" {
+#   type      = string
+#   sensitive = true
+# }
+
 resource "tl_spacemate_settings" "spaceman" {
   section = "spaceman"
   values  = jsonencode({ url = "https://spaceman.example.com" })
   secrets_wo = {
     read_token  = var.spaceman_read_token
     inbox_token = var.spaceman_inbox_token
+    # inquiry_token = var.spaceman_inquiry_token
   }
   secrets_version = 1
 }

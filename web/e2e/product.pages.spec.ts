@@ -39,6 +39,35 @@ for (const part of [0, 1, 2])
     }
   })
 
+test("a question to the project's space, waiting and answered", async ({ page }, info) => {
+  await signIn(page, demo('tomas'))
+  for (const [name, title, shows] of [
+    ['space-answer', /how long offline changes are kept/, "From the project's space"],
+    ['space-waiting', /whether we can schedule an export/, "Waiting for the project's space"],
+  ] as const) {
+    await page.goto('/conversations')
+    await page.getByRole('link', { name: title }).click()
+    await expect(page.getByRole('log').getByText(shows, { exact: true }).first()).toBeVisible()
+    await goodPage(page)
+    await picture(page, `product-${info.project.name}-${name}`)
+  }
+})
+
+test("the settings say whether the token may ask a project's space", async ({ page }, info) => {
+  await signIn(page, demo('admin'))
+  await page.goto('/settings/spaceman')
+  await expect(page.getByText('The token may ask')).toHaveCount(2)
+  await expect(page.getByText(/Last question: asked, no answer yet/)).toBeVisible()
+  await goodPage(page)
+  await picture(page, `product-${info.project.name}-space-asking`)
+  await page.getByText('Token for asking', { exact: true }).scrollIntoViewIfNeeded()
+  await expect(page.getByText('1 question waits for an answer')).toBeVisible()
+  await picture(page, `product-${info.project.name}-space-token`)
+  await page.goto('/settings/assistant')
+  await page.getByLabel('Members can allow the questions of others').scrollIntoViewIfNeeded()
+  await picture(page, `product-${info.project.name}-space-limits`)
+})
+
 test('a board uses the whole screen', async ({ page, isMobile }, info) => {
   test.skip(isMobile, 'a phone shows one column at a time')
   await page.setViewportSize({ width: 1920, height: 1000 })

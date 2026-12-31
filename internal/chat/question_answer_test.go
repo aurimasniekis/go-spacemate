@@ -148,7 +148,7 @@ func TestHowQuestionsEnd(t *testing.T) {
 		{func(id string) { w.up.Hold(id, "No."); w.up.Deny(id) }, "declined", "The project's space decided not to answer this."},
 		{func(id string) { w.up.Fail(id, "run_failed") }, "failed", "The project's space could not answer. You can ask again later."},
 		{func(id string) { w.up.Expire(id) }, "expired", "Nobody in the project's space got to the question within an hour. You can ask again."},
-		{func(id string) { w.up.Withdraw(id) }, "cancelled", "The question was cancelled there."},
+		{func(id string) { w.up.Withdraw(id) }, "canceled", "The question was canceled there."},
 		{func(id string) { w.up.Answer(id, " ") }, "failed", "The project's space could not answer. You can ask again later."},
 		{func(string) { w.exec(`UPDATE space_questions SET inquiry_id = 'inq_gone' WHERE state = 'waiting'`) }, "lost", "The answer of the project's space got lost. Please ask again."},
 		{func(string) {

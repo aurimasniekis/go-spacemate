@@ -555,7 +555,7 @@ func (s *Service) send(ctx context.Context, client *spaceman.Client, q *spaceQue
 			// canceled there.
 			err := tx.QueryRowContext(keep, `UPDATE space_questions SET state = CASE WHEN state IN ('asking', 'waiting') THEN 'waiting' ELSE 'canceling' END, ended_at = NULL, outcome = '',
 				inquiry_id = ?, effective_level = ?, context = '', attempts = 0, last_error = '', next_attempt_at = ? WHERE id = ? RETURNING state`,
-				got.ID, cmp.Or(got.EffectiveLevel, q.level), now.Add(firstLook).UnixMilli(), q.id).Scan(&q.state)
+				got.ID, cmp.Or(got.EffectiveLevel, q.level), now.Add(s.FirstLook).UnixMilli(), q.id).Scan(&q.state)
 			if err != nil {
 				return err
 			}
@@ -587,11 +587,13 @@ func (s *Service) send(ctx context.Context, client *spaceman.Client, q *spaceQue
 	})
 }
 
+const offText = "The project's space takes no questions."
+
 // whyNot says to people why a question was not asked.
 func (s *Service) whyNot(err error, now time.Time, zone *time.Location) string {
 	switch status := spaceman.Status(err); {
 	case isOff(err):
-		return "The project's space takes no questions."
+		return offText
 	case status == 429 && retryAfter(err) > 0:
 		return tooMany(now.Add(retryAfter(err)), now, zone)
 	case status == 429:
