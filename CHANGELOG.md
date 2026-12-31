@@ -4,17 +4,26 @@ This project follows [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-31
+
 - The assistant can ask a project's space in SpaceMan what the board and the
   documents do not answer, and posts the answer later in the same conversation.
   In an open channel a member of the space can allow the question of somebody
-  else with a reaction. On the web a waiting question can be canceled, and the conversation says so. Asking
-  needs a third token; without one nothing changes. Not tried with a real
-  SpaceMan yet
+  else with a reaction. On the web a waiting question can be canceled, and the
+  conversation says so. Not tried with a real SpaceMan yet
+- Asking is off until you set it up, and without that nothing changes: it needs
+  a third SpaceMan token, the one for asking, under Settings, SpaceMan, with a
+  grant for each space, and inquiries turned on for the space in SpaceMan
+- Allowing with a reaction needs more on two platforms; without it only members
+  ask. Slack: add the permission `reactions:read` and the event `reaction_added`
+  to an app that is installed already, and install it again. Telegram: make the
+  bot an administrator of the group. Discord needs nothing
 - Terraform contract 1.1.0: whoever pins its digest must change the pin. The next
   plan shows a difference for managed `assistant` settings, which one apply
   settles
-- Upgrading changes the database. A large one takes a few seconds and needs free
-  space for the write-ahead log: about 270 MB for a database of 390 MB
+- Upgrading from 0.1.1 changes the database. A large one takes a few seconds and
+  needs free space for the write-ahead log, about 270 MB for a database of
+  390 MB, besides the snapshot that is made before
 
 ## 0.1.1 - 2026-12-31
 
