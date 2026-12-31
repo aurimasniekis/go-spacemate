@@ -31,6 +31,15 @@ Telegram gives bots no history. In a group the assistant knows what was said to
 it, what it answered, and the message somebody replied to. So to turn a message
 into a task, reply to it and mention the bot.
 
+## Allowing a question
+
+Somebody who is no member of a space can have a question for the
+[project's space](inquiry-role.md#when-a-member-has-to-allow-it) shown in a
+group. A member allows it with a reaction. Telegram tells a bot about reactions
+only when it is an administrator of the group, so make it one. Settings,
+Telegram names the groups where it is not. There only members ask. Telegram does
+not allow ✅ as a reaction: 👍 counts instead, and the message says so.
+
 ## Files and pictures
 
 Photos, documents, voice messages, audio and video are taken with a request, and

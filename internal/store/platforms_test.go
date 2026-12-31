@@ -101,11 +101,11 @@ func content(t *testing.T, db *sql.DB, columns map[string][]string) map[string][
 }
 
 // schema is every table, index and trigger but the rebuilt tables themselves,
-// and webhooks, which a later migration adds columns to.
+// and those that a later migration adds columns to.
 func schema(t *testing.T, db *sql.DB) []string {
 	t.Helper()
 	return slices.DeleteFunc(texts(t.Context(), t, db, `SELECT type, name, tbl_name, coalesce(sql, '') FROM sqlite_master ORDER BY type, name`), func(s string) bool {
-		return slices.ContainsFunc(append(slices.Clone(rebuilt), "webhooks"), func(n string) bool { return strings.HasPrefix(s, "type=table|name="+n+"|") })
+		return slices.ContainsFunc(append(slices.Clone(rebuilt), "webhooks", "invocations", "notifications"), func(n string) bool { return strings.HasPrefix(s, "type=table|name="+n+"|") })
 	})
 }
 
@@ -199,7 +199,9 @@ func TestMigrationToPlatforms(t *testing.T) {
 			// As if the server had stopped before the version was recorded, and
 			// so before any later migration.
 			if _, err := s.Write().ExecContext(t.Context(), `DELETE FROM app_migrations WHERE version >= 5;
-				ALTER TABLE webhooks DROP COLUMN created_by_id; ALTER TABLE webhooks DROP COLUMN created_by_name`); err != nil {
+				ALTER TABLE webhooks DROP COLUMN created_by_id; ALTER TABLE webhooks DROP COLUMN created_by_name;
+				DROP TRIGGER conversations_forget_questions; DROP TABLE space_questions; DROP INDEX outgoing_messages_external; ALTER TABLE invocations DROP COLUMN about_space;
+				DROP INDEX notifications_conversation; ALTER TABLE notifications DROP COLUMN conversation_id`); err != nil {
 				t.Fatal(err)
 			}
 		} else {
@@ -240,6 +242,10 @@ func afterwards(t *testing.T, s *store.Store) {
 	}
 	if open := words(t.Context(), t, s.Read(), `SELECT count(*) FROM chat_bindings WHERE members_only = 0`); open[0] != "2" {
 		t.Errorf("%s of the two old channels are as open as before", open[0])
+	}
+	// Nobody knows which space an old request was about.
+	if about := words(t.Context(), t, s.Read(), `SELECT about_space FROM invocations`); !slices.Equal(about, []string{"-"}) {
+		t.Errorf("the old requests are about %q", about)
 	}
 	// Deleting still reaches what belongs to a conversation.
 	if err := exec(`DELETE FROM external_identities WHERE id = 'idn2'`); err != nil {

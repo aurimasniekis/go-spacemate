@@ -91,6 +91,13 @@ func answer(t *apptest.Turn) string {
 		return false
 	}
 	switch {
+	case has("ask the space"):
+		question := "How long are changes kept that were made offline?"
+		if has("schedule") {
+			question = "Can an export be scheduled to run every week?"
+		}
+		t.Call("ask_project", map[string]any{"question": question})
+		return "The documents I may read do not say."
 	case has("csv") && has("propose", "task", "write"):
 		key := t.Propose("Export items as CSV", "People want to open their items in a spreadsheet. Today Orbit only exports JSON.\n\n**Wanted**\n\n- A choice between JSON and CSV when exporting\n- One row for each item, labels in a column of their own\n\n**Open question**\n\nWhich separator do people with a comma as decimal sign expect?")
 		if strings.HasPrefix(key, "error") {

@@ -44,18 +44,39 @@ type session struct {
 	// shown has the numbers of the pictures in the prompt.
 	shown map[string]int
 
+	// ask says whether this request may ask the project's space, and reacts
+	// whether a member could allow it with a reaction.
+	ask    permission
+	reacts bool
+
 	mu      sync.Mutex
 	calls   int
 	made    []board.Task // proposed during this request
 	earlier []board.Task // proposed when it was tried before
 	added   []board.Task // proposals that got more files
 	read    []string     // documents
+	// question is what the project's space was asked, also before a restart.
+	question *spaceQuestion
+}
+
+// mayAsk finds out whether the request may ask the project's space, once it is
+// known whether the discussion is complete.
+func (x *session) mayAsk(ctx context.Context) (err error) {
+	if r, ok := x.s.platforms[x.inv.in.Platform].(Reactor); ok {
+		x.reacts = r.Reacts(ctx, x.inv.in.To)
+	}
+	x.ask, err = x.s.mayAsk(ctx, x.s.st.Read(), x.scope, x.inv.in, x.incomplete, x.reacts)
+	return err
 }
 
 func (s *Service) session(ctx context.Context, inv invocation, p place, h History) (*session, error) {
 	sess := &session{s: s, inv: inv, place: p, scope: p.scope.ForAssistant(), h: h, incomplete: h.Missing}
 	if inv.attempts < 2 {
 		return sess, nil
+	}
+	var err error
+	if sess.question, err = ofInvocation(ctx, s.st.Read(), inv.id); err != nil {
+		return nil, err
 	}
 	rows, err := s.st.Read().QueryContext(ctx, `SELECT id FROM tasks WHERE origin_key LIKE ? || ':%' ORDER BY seq`, inv.id)
 	ids, err := store.Collect(rows, err, func(r *sql.Rows) (id string, err error) { err = r.Scan(&id); return id, err })
@@ -70,7 +91,7 @@ func (s *Service) session(ctx context.Context, inv invocation, p place, h Histor
 	return sess, nil
 }
 
-// madeText names what this request proposed.
+// madeText names what this request proposed and asked.
 func (x *session) madeText(ctx context.Context) string {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -78,11 +99,15 @@ func (x *session) madeText(ctx context.Context) string {
 	for _, t := range append(slices.Clone(x.earlier), x.made...) {
 		out = append(out, fmt.Sprintf("I proposed [%s](%s): %s\n\n%s", t.Key, x.s.board.Link(t), t.Title, x.s.filesLine(ctx, t.ID)))
 	}
+	if line := askedLine(x.question, x.inv.in); line != "" && !x.s.gaveUp(ctx, x.question.id) {
+		out = append(out, line)
+	}
 	return strings.Join(out, "\n")
 }
 
 // footer adds what the answer must have whatever the model wrote: links to
-// proposals it made with their files, and the documents it really read.
+// proposals it made with their files, the documents it really read, and the
+// question to the project's space.
 func (x *session) footer(ctx context.Context, answer string) string {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -106,6 +131,9 @@ func (x *session) footer(ctx context.Context, answer string) string {
 	if len(x.read) > 0 {
 		b.WriteString("\n\nSources: " + strings.Join(x.read, ", "))
 	}
+	if line := askedLine(x.question, x.inv.in); line != "" && !x.s.gaveUp(ctx, x.question.id) {
+		b.WriteString("\n\n" + line)
+	}
 	return b.String()
 }
 
@@ -117,6 +145,9 @@ func (x *session) server() *mcp.Server {
 	x.spaceTools(srv)
 	if x.place.access.Propose && x.incomplete == "" {
 		x.proposalTools(srv)
+	}
+	if x.ask.why == "" {
+		x.askTool(srv)
 	}
 	return srv
 }

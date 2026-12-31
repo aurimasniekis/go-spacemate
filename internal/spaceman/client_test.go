@@ -1,6 +1,7 @@
 package spaceman_test
 
 import (
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -16,20 +17,78 @@ import (
 //
 //	SPACEMATE_TEST_SPACEMAN_URL, _READ_TOKEN, _INBOX_TOKEN, _SPACE
 //
+// With SPACEMATE_TEST_SPACEMAN_ASK_TOKEN it also asks the space one question and
+// cancels it.
+//
 // It files two inbox items and two files there, so point it at a SpaceMan made for tests.
 func TestContract(t *testing.T) {
 	t.Run("stand-in", func(t *testing.T) {
 		const space = "spc_01m9d27ymwed59kcc8p0yftccw"
 		f := spacemantest.New(spacemantest.Space{ID: space, Slug: "orbit", Name: "Orbit", State: "active"})
-		contract(t, f.Serve(t), spacemantest.ReadToken, spacemantest.InboxToken, space)
+		url := f.Serve(t)
+		contract(t, url, spacemantest.ReadToken, spacemantest.InboxToken, space)
+		asking(t, url, spacemantest.AskToken, spacemantest.ReadToken, spacemantest.InboxToken, space)
 	})
 	t.Run("real", func(t *testing.T) {
 		url := os.Getenv("SPACEMATE_TEST_SPACEMAN_URL")
 		if url == "" {
 			t.Skip("SPACEMATE_TEST_SPACEMAN_URL is not set")
 		}
-		contract(t, url, os.Getenv("SPACEMATE_TEST_SPACEMAN_READ_TOKEN"), os.Getenv("SPACEMATE_TEST_SPACEMAN_INBOX_TOKEN"), os.Getenv("SPACEMATE_TEST_SPACEMAN_SPACE"))
+		read, inbox, space := os.Getenv("SPACEMATE_TEST_SPACEMAN_READ_TOKEN"), os.Getenv("SPACEMATE_TEST_SPACEMAN_INBOX_TOKEN"), os.Getenv("SPACEMATE_TEST_SPACEMAN_SPACE")
+		contract(t, url, read, inbox, space)
+		if ask := os.Getenv("SPACEMATE_TEST_SPACEMAN_ASK_TOKEN"); ask != "" {
+			asking(t, url, ask, read, inbox, space)
+		}
 	})
+}
+
+// asking is the contract of the three calls about inquiries.
+func asking(t *testing.T, url, askToken, readToken, inboxToken, space string) {
+	ctx := t.Context()
+	ask := spaceman.New(url, askToken)
+	// The check without a question: who may ask is told what is missing in it,
+	// everybody else is refused before that.
+	for token, want := range map[string]int{askToken: 422, readToken: 403, inboxToken: 404, "spaceman_at_wrong": 401} {
+		if _, err := spaceman.New(url, token).Ask(ctx, space, "check", spaceman.NewInquiry{}); spaceman.Status(err) != want {
+			t.Errorf("the check answered %v, want %d", err, want)
+		}
+	}
+	key := "spacemate:contract:" + time.Now().UTC().Format("20060102T150405.000000000")
+	in := spaceman.NewInquiry{Question: "What is this project for?", Context: "SpaceMate's contract test.", CorrelationID: key, Level: "project_summary"}
+	first, err := ask.Ask(ctx, space, key, in)
+	var refused *spaceman.Error
+	if errors.As(err, &refused) && refused.Code == "inquiries_disabled" && refused.Status == 409 {
+		t.Skip("the space takes no inquiries")
+	}
+	if err != nil || first.SpaceID != space || first.CorrelationID != key || first.AskedLevel != "project_summary" || first.EffectiveLevel != "project_summary" ||
+		first.State == "" || first.CreatedAt.IsZero() || first.ExpiresAt.IsZero() {
+		t.Fatalf("asked %+v, %v", first, err)
+	}
+	if again, err := ask.Ask(ctx, space, key, in); err != nil || again.ID != first.ID {
+		t.Errorf("a repeated key made %q after %q, %v", again.ID, first.ID, err)
+	}
+	other := in
+	other.Question = "Something else?"
+	if _, err := ask.Ask(ctx, space, key, other); spaceman.Status(err) != 409 {
+		t.Errorf("the key of another question: %v", err)
+	}
+	if got, err := ask.Inquiry(ctx, space, first.ID); err != nil || got.ID != first.ID {
+		t.Errorf("read: %+v, %v", got, err)
+	}
+	done, err := ask.CancelInquiry(ctx, space, first.ID)
+	if err != nil || done.ID != first.ID || done.FinishedAt.IsZero() {
+		t.Errorf("cancelled: %+v, %v", done, err)
+	}
+	if again, err := ask.CancelInquiry(ctx, space, first.ID); err != nil || again.State != done.State {
+		t.Errorf("cancelled twice: %+v, %v", again, err)
+	}
+	const unknown = "inq_00000000000000000000000000"
+	if _, err := ask.Inquiry(ctx, space, unknown); spaceman.Status(err) != 404 {
+		t.Errorf("an unknown inquiry: %v", err)
+	}
+	if _, err := ask.CancelInquiry(ctx, space, unknown); spaceman.Status(err) != 404 {
+		t.Errorf("cancelling an unknown inquiry: %v", err)
+	}
 }
 
 func contract(t *testing.T, url, readToken, inboxToken, space string) {

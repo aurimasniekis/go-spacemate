@@ -320,10 +320,12 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 // Purpose of a connection to SpaceMan, each with its own token.
 type Purpose string
 
-// The two tokens. What answers questions never holds the one that files work.
+// The three tokens. What answers questions never holds the one that files work,
+// and only what asks a project's space holds the one that asks.
 const (
 	ForReading Purpose = "read_token"
 	ForInbox   Purpose = "inbox_token"
+	ForAsking  Purpose = "inquiry_token"
 )
 
 // ErrNotConnected says that the connection to SpaceMan is not configured.

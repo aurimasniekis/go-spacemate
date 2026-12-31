@@ -6,7 +6,7 @@ import { Bell } from 'lucide-react'
 import { api } from '@/api'
 import { notificationsQuery, taskPath } from './queries'
 
-/** The bell: what happened to my tasks, and what waits for me. */
+/** The bell: what happened to my tasks, what waits for me, and answers that came later. */
 export function Notifications() {
   const q = useQuery(notificationsQuery)
   const read = useAppMutation({ mutationFn: () => api.post('/notifications/read'), invalidate: [['notifications']] })
@@ -35,7 +35,7 @@ export function Notifications() {
           <ul className="max-h-96 overflow-y-auto">
             {list.slice(0, 30).map((n) => (
               <li key={n.id} className="border-b border-subtle last:border-0">
-                <NavLink to={taskPath(n)} className="block px-3 py-2 text-primary hover:bg-surface-hover">
+                <NavLink to={n.conversation_id ? `/conversations/${encodeURIComponent(n.conversation_id)}` : taskPath(n)} className="block px-3 py-2 text-primary hover:bg-surface-hover">
                   <span className={n.read ? 'text-secondary' : 'font-medium'}>{n.text}</span>
                   <Text size="meta" tone="muted" as="div">
                     <RelativeTime value={n.created_at} />

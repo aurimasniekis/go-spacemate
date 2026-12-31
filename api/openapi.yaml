@@ -1246,6 +1246,9 @@ components:
           type: string
         conversation_id:
           type: string
+        question:
+          $ref: "#/components/schemas/ChatAskedQuestion"
+          description: Set when the project's space was asked; its answer comes later
         state:
           type: string
         tasks:
@@ -1260,6 +1263,72 @@ components:
         - conversation_id
         - state
         - tasks
+      type: object
+    ChatAskedQuestion:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        state:
+          enum:
+            - approval
+            - asking
+            - waiting
+            - canceling
+            - ended
+          type: string
+      required:
+        - id
+        - state
+      type: object
+    ChatAskingSpace:
+      additionalProperties: false
+      properties:
+        check:
+          description: Whether the token may ask here. It does not tell whether inquiries are on in SpaceMan
+          enum:
+            - may
+            - not_allowed
+            - refused
+            - failed
+          type: string
+        id:
+          type: string
+        last:
+          description: "What became of the last question; empty: none was asked lately"
+          type: string
+        last_at:
+          format: date-time
+          type: string
+        name:
+          type: string
+        note:
+          type: string
+      required:
+        - id
+        - name
+        - check
+      type: object
+    ChatAskingStatus:
+      additionalProperties: false
+      properties:
+        configured:
+          description: A token for asking is stored
+          type: boolean
+        open:
+          description: Questions that wait for an answer. Another token cannot read them
+          format: int64
+          type: integer
+        spaces:
+          items:
+            $ref: "#/components/schemas/ChatAskingSpace"
+          type:
+            - array
+            - "null"
+      required:
+        - configured
+        - open
+        - spaces
       type: object
     ChatAssistantStatus:
       additionalProperties: false
@@ -1382,6 +1451,9 @@ components:
     ChatNotification:
       additionalProperties: false
       properties:
+        conversation_id:
+          description: Empty when it is about a task
+          type: string
         created_at:
           format: date-time
           type: string
@@ -1394,6 +1466,7 @@ components:
         space_slug:
           type: string
         task_key:
+          description: Empty when it is about a conversation
           type: string
         text:
           type: string
@@ -1402,6 +1475,7 @@ components:
         - kind
         - text
         - task_key
+        - conversation_id
         - space_slug
         - read
         - created_at
@@ -1473,6 +1547,11 @@ components:
           type:
             - array
             - "null"
+        from:
+          description: "project_space: the message has what a project's space answered in SpaceMan"
+          enum:
+            - project_space
+          type: string
         id:
           type: string
         kind:
@@ -1498,6 +1577,42 @@ components:
         - kind
         - text
         - at
+      type: object
+    ChatSpaceQuestion:
+      additionalProperties: false
+      properties:
+        answer:
+          description: "Markdown that a model wrote in SpaceMan: untrusted content"
+          type: string
+        asked_at:
+          format: date-time
+          type: string
+        held:
+          description: A person in SpaceMan checks the answer first
+          type: boolean
+        id:
+          type: string
+        message:
+          description: What was said instead of an answer
+          type: string
+        outcome:
+          description: "Of one that has ended: answered, or why there is no answer"
+          type: string
+        question:
+          type: string
+        state:
+          description: "approval: waits for a member of the space; asking: on its way; waiting: SpaceMan has it"
+          enum:
+            - approval
+            - asking
+            - waiting
+            - canceling
+            - ended
+          type: string
+      required:
+        - id
+        - state
+        - question
       type: object
     ChatTestAnswer:
       additionalProperties: false
@@ -1561,6 +1676,9 @@ components:
           type: string
         private:
           type: boolean
+        question:
+          $ref: "#/components/schemas/ChatSpaceQuestion"
+          description: The question to the project's space that is still open
         requests:
           items:
             $ref: "#/components/schemas/ChatRequest"
@@ -3019,6 +3137,39 @@ components:
           maximum: 10000
           minimum: 0
           type: integer
+        question_approval:
+          description: "Let a member of the space allow the question of somebody else in an open channel, with a reaction. Off, or where reactions are not heard: only members ask. Left out: on"
+          type:
+            - boolean
+            - "null"
+        question_channel_limit:
+          description: "Questions from one channel in an hour; 0: no limit. Left out: 5"
+          format: int64
+          maximum: 1000
+          minimum: 0
+          type:
+            - integer
+            - "null"
+        question_emoji:
+          description: "The reaction that allows a question, as the emoji itself; empty: ✅. Telegram does not allow every emoji, ✅ is one it does not: 👍 counts there then. Slack uses ✅ for an emoji whose name is not known. The message that asks for the reaction names the one that counts"
+          maxLength: 64
+          type: string
+        question_person_limit:
+          description: "Questions of one person to projects' spaces in an hour; 0: no limit. Left out: 3"
+          format: int64
+          maximum: 1000
+          minimum: 0
+          type:
+            - integer
+            - "null"
+        question_total_limit:
+          description: "All questions in an hour, to all spaces together, as SpaceMan counts them for the token; 0: no limit. Left out: 10"
+          format: int64
+          maximum: 1000
+          minimum: 0
+          type:
+            - integer
+            - "null"
         space_hourly_limit:
           description: "Requests for one space in an hour; 0: no limit"
           format: int64
@@ -3271,10 +3422,16 @@ components:
         clear_inbox_token:
           type: boolean
           writeOnly: true
+        clear_inquiry_token:
+          type: boolean
+          writeOnly: true
         clear_read_token:
           type: boolean
           writeOnly: true
         has_inbox_token:
+          readOnly: true
+          type: boolean
+        has_inquiry_token:
           readOnly: true
           type: boolean
         has_read_token:
@@ -3282,6 +3439,11 @@ components:
           type: boolean
         inbox_token:
           description: "API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one"
+          maxLength: 500
+          type: string
+          writeOnly: true
+        inquiry_token:
+          description: "API token for questions to a project's space: an operator grant narrowed to inquiry:ask and inquiry:read_own. Without one the assistant cannot ask. Leave out to keep the stored one"
           maxLength: 500
           type: string
           writeOnly: true
@@ -5538,7 +5700,10 @@ paths:
       x-mcp-permission: assistant:use
   /conversations/{id}/cancel:
     post:
-      description: Requires `assistant:use`.
+      description: |-
+        Also cancels the questions to the project's space, unless only those are to go.
+
+        Requires `assistant:use`.
       operationId: cancel-answer
       parameters:
         - in: path
@@ -5546,6 +5711,13 @@ paths:
           required: true
           schema:
             type: string
+        - description: Cancel only the question to the project's space. An answer being made goes on.
+          explode: false
+          in: query
+          name: question
+          schema:
+            description: Cancel only the question to the project's space. An answer being made goes on.
+            type: boolean
       responses:
         "204":
           description: No Content
@@ -6806,7 +6978,7 @@ paths:
   /settings/spaceman:
     get:
       description: |-
-        Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+        Secrets (read_token, inbox_token, inquiry_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
 
         Requires `settings:read`.
       operationId: get-settings-spaceman
@@ -6837,7 +7009,7 @@ paths:
       x-mcp-permission: settings:read
     put:
       description: |-
-        Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+        Secrets (read_token, inbox_token, inquiry_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
 
         Requires `settings:manage`.
       operationId: update-settings-spaceman
@@ -7071,6 +7243,34 @@ paths:
       tags:
         - Setup
       x-mcp-class: excluded
+  /spaceman/asking:
+    get:
+      description: |-
+        Asks SpaceMan nothing: an empty question shows whether the token may ask.
+
+        Requires `spaces:manage`.
+      operationId: get-spaceman-asking
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatAskingStatus"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Check the token for asking projects' spaces
+      tags:
+        - Spaces
+      x-mcp-class: excluded
+      x-mcp-permission: spaces:manage
   /spaceman/spaces:
     get:
       description: Requires `spaces:manage`.
@@ -7299,7 +7499,7 @@ paths:
   /spaces/{id}/ask:
     post:
       description: |-
-        Waits for the answer. The assistant can propose tasks when asked to; a person reviews them.
+        Waits for the answer. The assistant can propose tasks when asked to; a person reviews them. It may also ask the project's space, which answers later: then question names what get_space_question reads.
 
         Requires `assistant:use`.
       operationId: ask-space
@@ -7476,6 +7676,45 @@ paths:
         - Spaces
       x-mcp-class: write
       x-mcp-permission: spaces:manage
+  /spaces/{id}/questions/{question}:
+    get:
+      description: |-
+        Of a question your account asked: its state, and the answer when there is one.
+
+        Requires `assistant:use`.
+      operationId: get-space-question
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: question
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatSpaceQuestion"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemError"
+          description: Error
+      security:
+        - session: []
+        - token: []
+      summary: Read a question to a project's space
+      tags:
+        - Conversations
+      x-mcp-class: read
+      x-mcp-permission: assistant:use
   /spaces/{id}/similar-tasks:
     get:
       description: |-

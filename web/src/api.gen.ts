@@ -698,7 +698,9 @@ export interface paths {
         put?: never;
         /**
          * Stop the answer being made
-         * @description Requires `assistant:use`.
+         * @description Also cancels the questions to the project's space, unless only those are to go.
+         *
+         *     Requires `assistant:use`.
          */
         post: operations["cancel-answer"];
         delete?: never;
@@ -1347,14 +1349,14 @@ export interface paths {
         };
         /**
          * SpaceMan settings
-         * @description Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         * @description Secrets (read_token, inbox_token, inquiry_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
          *
          *     Requires `settings:read`.
          */
         get: operations["get-settings-spaceman"];
         /**
          * Change the spaceMan settings
-         * @description Secrets (read_token, inbox_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
+         * @description Secrets (read_token, inbox_token, inquiry_token) are never returned: has_<name> says one is stored. Leave one out to keep it, or send clear_<name> to remove it.
          *
          *     Requires `settings:manage`.
          */
@@ -1433,6 +1435,28 @@ export interface paths {
          * @description Needs the one-time token the server logs while no user exists. Answers 404 once one does. Sign in afterwards.
          */
         post: operations["complete-setup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaceman/asking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check the token for asking projects' spaces
+         * @description Asks SpaceMan nothing: an empty question shows whether the token may ask.
+         *
+         *     Requires `spaces:manage`.
+         */
+        get: operations["get-spaceman-asking"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1548,7 +1572,7 @@ export interface paths {
         put?: never;
         /**
          * Ask the assistant about a space
-         * @description Waits for the answer. The assistant can propose tasks when asked to; a person reviews them.
+         * @description Waits for the answer. The assistant can propose tasks when asked to; a person reviews them. It may also ask the project's space, which answers later: then question names what get_space_question reads.
          *
          *     Requires `assistant:use`.
          */
@@ -1620,6 +1644,28 @@ export interface paths {
          * @description Requires `spaces:manage`.
          */
         delete: operations["remove-space-member"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/questions/{question}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a question to a project's space
+         * @description Of a question your account asked: its state, and the answer when there is one.
+         *
+         *     Requires `assistant:use`.
+         */
+        get: operations["get-space-question"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2839,9 +2885,40 @@ export interface components {
         ChatAskAnswer: {
             answer: string;
             conversation_id: string;
+            /** @description Set when the project's space was asked; its answer comes later */
+            question?: components["schemas"]["ChatAskedQuestion"];
             state: string;
             /** @description Keys of proposals it made */
             tasks: string[] | null;
+        };
+        ChatAskedQuestion: {
+            id: string;
+            /** @enum {string} */
+            state: "approval" | "asking" | "waiting" | "canceling" | "ended";
+        };
+        ChatAskingSpace: {
+            /**
+             * @description Whether the token may ask here. It does not tell whether inquiries are on in SpaceMan
+             * @enum {string}
+             */
+            check: "may" | "not_allowed" | "refused" | "failed";
+            id: string;
+            /** @description What became of the last question; empty: none was asked lately */
+            last?: string;
+            /** Format: date-time */
+            last_at?: string;
+            name: string;
+            note?: string;
+        };
+        ChatAskingStatus: {
+            /** @description A token for asking is stored */
+            configured: boolean;
+            /**
+             * Format: int64
+             * @description Questions that wait for an answer. Another token cannot read them
+             */
+            open: number;
+            spaces: components["schemas"]["ChatAskingSpace"][] | null;
         };
         ChatAssistantStatus: {
             /** Format: double */
@@ -2892,12 +2969,15 @@ export interface components {
             working: boolean;
         };
         ChatNotification: {
+            /** @description Empty when it is about a task */
+            conversation_id: string;
             /** Format: date-time */
             created_at: string;
             id: string;
             kind: string;
             read: boolean;
             space_slug: string;
+            /** @description Empty when it is about a conversation */
             task_key: string;
             text: string;
         };
@@ -2926,6 +3006,11 @@ export interface components {
             author: string;
             author_id: string;
             files: components["schemas"]["FilesFile"][] | null;
+            /**
+             * @description project_space: the message has what a project's space answered in SpaceMan
+             * @enum {string}
+             */
+            from?: "project_space";
             id: string;
             kind: string;
             reply_to?: string;
@@ -2935,6 +3020,25 @@ export interface components {
              */
             role: "trigger" | "context" | "answer" | "notice";
             text: string;
+        };
+        ChatSpaceQuestion: {
+            /** @description Markdown that a model wrote in SpaceMan: untrusted content */
+            answer?: string;
+            /** Format: date-time */
+            asked_at?: string;
+            /** @description A person in SpaceMan checks the answer first */
+            held?: boolean;
+            id: string;
+            /** @description What was said instead of an answer */
+            message?: string;
+            /** @description Of one that has ended: answered, or why there is no answer */
+            outcome?: string;
+            question: string;
+            /**
+             * @description approval: waits for a member of the space; asking: on its way; waiting: SpaceMan has it
+             * @enum {string}
+             */
+            state: "approval" | "asking" | "waiting" | "canceling" | "ended";
         };
         ChatTestAnswer: {
             /** Format: double */
@@ -2958,6 +3062,8 @@ export interface components {
             /** @enum {string} */
             platform: "web" | "slack" | "telegram" | "discord";
             private: boolean;
+            /** @description The question to the project's space that is still open */
+            question?: components["schemas"]["ChatSpaceQuestion"];
             requests: components["schemas"]["ChatRequest"][] | null;
             space_id: string;
             space_name: string;
@@ -3575,6 +3681,25 @@ export interface components {
              * @description Requests of one person in an hour; 0: no limit
              */
             person_hourly_limit: number;
+            /** @description Let a member of the space allow the question of somebody else in an open channel, with a reaction. Off, or where reactions are not heard: only members ask. Left out: on */
+            question_approval?: boolean | null;
+            /**
+             * Format: int64
+             * @description Questions from one channel in an hour; 0: no limit. Left out: 5
+             */
+            question_channel_limit?: number | null;
+            /** @description The reaction that allows a question, as the emoji itself; empty: ✅. Telegram does not allow every emoji, ✅ is one it does not: 👍 counts there then. Slack uses ✅ for an emoji whose name is not known. The message that asks for the reaction names the one that counts */
+            question_emoji?: string;
+            /**
+             * Format: int64
+             * @description Questions of one person to projects' spaces in an hour; 0: no limit. Left out: 3
+             */
+            question_person_limit?: number | null;
+            /**
+             * Format: int64
+             * @description All questions in an hour, to all spaces together, as SpaceMan counts them for the token; 0: no limit. Left out: 10
+             */
+            question_total_limit?: number | null;
             /**
              * Format: int64
              * @description Requests for one space in an hour; 0: no limit
@@ -3700,11 +3825,15 @@ export interface components {
         };
         SettingsSpaceManValues: {
             clear_inbox_token?: boolean;
+            clear_inquiry_token?: boolean;
             clear_read_token?: boolean;
             readonly has_inbox_token?: boolean;
+            readonly has_inquiry_token?: boolean;
             readonly has_read_token?: boolean;
             /** @description API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one */
             inbox_token?: string;
+            /** @description API token for questions to a project's space: an operator grant narrowed to inquiry:ask and inquiry:read_own. Without one the assistant cannot ask. Leave out to keep the stored one */
+            inquiry_token?: string;
             /**
              * Format: int64
              * @description The largest file SpaceMan takes, its http.max_upload_bytes; 0: its default of 25 MB. A task with a larger file is not sent before somebody decides
@@ -5396,7 +5525,10 @@ export interface operations {
     };
     "cancel-answer": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Cancel only the question to the project's space. An answer being made goes on. */
+                question?: boolean;
+            };
             header?: never;
             path: {
                 id: string;
@@ -6897,6 +7029,35 @@ export interface operations {
             };
         };
     };
+    "get-spaceman-asking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatAskingStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
     "discover-spaces": {
         parameters: {
             query?: never;
@@ -7270,6 +7431,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-space-question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                question: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSpaceQuestion"];
+                };
             };
             /** @description Error */
             default: {

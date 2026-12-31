@@ -77,6 +77,15 @@ function Assistant() {
           </SettingsFields>
           <SettingsSwitchField name="summarize_long_talks" label="Summarize long discussions" hint="Off: the oldest part is left out, and the assistant is told so." />
         </FormSection>
+        <FormSection title="Questions to a project's space" description="What the assistant asks a space in SpaceMan. It needs the token for asking under Settings, SpaceMan.">
+          <SettingsFields>
+            <SettingsNumberField name="question_person_limit" label="Questions of a person in an hour" integer empty={0} placeholder="No limit" />
+            <SettingsNumberField name="question_channel_limit" label="Questions from a channel in an hour" integer empty={0} placeholder="No limit" />
+            <SettingsNumberField name="question_total_limit" label="All questions in an hour" integer empty={0} placeholder="No limit" hint="SpaceMan counts them for the token, over all its spaces." />
+            <SettingsTextField name="question_emoji" label="Reaction that allows a question" placeholder="✅" hint="The emoji itself. Where a platform does not have it, the request names the one that counts: 👍 in Telegram for ✅." />
+          </SettingsFields>
+          <SettingsSwitchField name="question_approval" label="Members can allow the questions of others" hint="In an open channel a member of the space allows it with the reaction. Off: only members ask." />
+        </FormSection>
       </SectionForm>
     </SettingsPage>
   )

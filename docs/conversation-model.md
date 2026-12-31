@@ -20,6 +20,13 @@ After a restart it goes on with what was not answered. The same message is
 answered once, however often the platform sends it. The same request makes one
 proposal, even if it has to be tried twice.
 
+## An answer that comes later
+
+The assistant can ask the [project's space](inquiry-role.md#asking-the-project-s-space).
+The request is answered at once and says so. The space's answer is added to the
+conversation when it arrives, also after a restart. On the web the conversation
+shows meanwhile what it waits for.
+
 ## What the assistant reads
 
 The discussion, with the names of who wrote what, and the request apart from it.

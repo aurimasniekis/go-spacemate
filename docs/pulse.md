@@ -19,6 +19,9 @@ nothing is lost when the receiver is down.
 | `task.progress`, `task.completed` | what SpaceMan says changed |
 | `task.released` | a reviewer told the requester what came of it; without the text |
 | `inquiry.answered`, `inquiry.failed` | the assistant; with what it cost, without what was said |
+| `space_question.proposed`, `.allowed`, `.not_approved`, `.refused` | a question to a project's space that a member has to allow |
+| `space_question.asked`, `.answered`, `.declined`, `.failed`, `.expired`, `.canceled` | a question and how it ended; without the words |
+| `space_question.not_asked`, `.unclear`, `.lost`, `.withheld` | it did not arrive, may not have, its answer is gone, or may not be told |
 | `space.created`, `space.updated`, `space.deleted` | connections of spaces |
 | `user.created`, `user.updated`, `user.deleted` | accounts |
 | `spaceman.degraded`, `spaceman.recovered` | the connection to SpaceMan |

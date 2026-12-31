@@ -14,8 +14,8 @@ while the server runs, or [Terraform](terralink.md) does.
 | ---- | ---- |
 | Spaces | which SpaceMan spaces people see, and what is allowed there |
 | Channels | which chat belongs to which space |
-| SpaceMan | its address and two tokens |
-| Assistant | Claude, limits and extra instructions |
+| SpaceMan | its address, two tokens, and one for asking a project's space |
+| Assistant | Claude, limits, extra instructions and [questions to a project's space](inquiry-role.md#limits) |
 | Files | how large files may be, how many, and how much in all |
 | Slack, Telegram, Discord | the bots |
 | Webhooks, MCP, Pulse | connections to other systems |

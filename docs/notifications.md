@@ -13,6 +13,11 @@ the bell.
 | A reviewer [released a result](task-lifecycle.md#what-came-of-it) | ✓ | | ✓, with the text |
 | The delivery or the posting of a result needs a decision | | ✓ | |
 
+The answer of a [project's space](inquiry-role.md#asking-the-project-s-space)
+goes to the conversation it was asked in, also in a channel that is silent: it
+is an answer, not news. For a question on the web there is also an entry under
+the bell.
+
 Nobody is told about what they did themselves. For each space you choose
 which of the usual ones are sent, and each channel can be silent.
 

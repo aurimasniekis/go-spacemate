@@ -664,6 +664,10 @@ func (a *App) housekeeping(ctx context.Context) error {
 	return errors.Join(err, lerr)
 }
 
+// questionDays is how long a question to a project's space is kept that has no
+// answer in a conversation.
+const questionDays = 30
+
 // retain removes what the retention settings say is due, also of modules that
 // are off now.
 func (a *App) retain(ctx context.Context) error {
@@ -683,7 +687,11 @@ func (a *App) retain(ctx context.Context) error {
 	// goes earlier than what was said to SpaceMate.
 	remove(keep.ThreadContextDays, `DELETE FROM conversation_messages WHERE kind = 'context' AND stored_at < ?`)
 	remove(keep.ThreadContextDays, `DELETE FROM conversation_summaries WHERE created_at < ?`)
-	remove(keep.ConversationDays, `DELETE FROM conversations WHERE updated_at < ? AND NOT EXISTS (SELECT 1 FROM invocations i WHERE i.conversation_id = conversations.id AND i.state IN ('queued', 'running'))`)
+	remove(keep.ConversationDays, `DELETE FROM conversations WHERE updated_at < ? AND NOT EXISTS (SELECT 1 FROM invocations i WHERE i.conversation_id = conversations.id AND i.state IN ('queued', 'running'))
+		AND NOT EXISTS (SELECT 1 FROM space_questions q WHERE q.conversation_id = conversations.id AND q.state <> 'ended')`)
+	// A question goes with the message that has its answer, but not before nobody
+	// asks any more what became of it.
+	remove(questionDays, `DELETE FROM space_questions WHERE state = 'ended' AND ended_at < ? AND message_seq IS NULL`)
 	remove(keep.ConversationDays, `DELETE FROM outgoing_messages WHERE state NOT IN ('pending', 'sending') AND created_at < ?`)
 	// After the messages, whose files nobody may refer to now.
 	errs = append(errs, a.Files.Retain(ctx, keep.TaskFileDays))

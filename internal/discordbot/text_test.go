@@ -32,6 +32,7 @@ func TestSplit(t *testing.T) {
 		"code":              {"```go\naaaaaaaaaa\n  bbbbbbbbbb\ncccccccccc\ndddddddddd\n```\nend", 8, []string{"```go\naaaaaaaaaa\n  bbbbbbbbbb\n```", "```go\ncccccccccc\ndddddddddd\n```\nend"}},
 		"code that ends":    {"```\naaaaaaaaaaaaaaa\nbbbbbbbbbbbbbbb\n```\nend of the text", 8, []string{"```\naaaaaaaaaaaaaaa\nbbbbbbbbbbbbbbb\n```", "end of the text"}},
 		"code that begins":  {"some words come first\n```\naaaaaaaaaaaaaaaaaaaa\n```", 8, []string{"some words come first", "```\naaaaaaaaaaaaaaaaaaaa\n```"}},
+		"a quoted line":     {"> " + long, 8, []string{"> " + strings.Repeat("x", 34), "> " + strings.Repeat("x", 11)}},
 		"two units a sign":  {strings.Repeat("😀", 25), 8, []string{strings.Repeat("😀", 18), strings.Repeat("😀", 7)}},
 		"too long, and cut": {strings.Repeat("a ", 60), 2, nil},
 	} {

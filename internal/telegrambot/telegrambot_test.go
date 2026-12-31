@@ -34,10 +34,16 @@ func space(slug, prefix, up string) map[string]any {
 		"inquiry_access": "board_only", "notifications": map[string]bool{"created": true, "question": true, "approved": true, "rejected": true, "delivered": false, "completed": true}}
 }
 
-func setup(t *testing.T, channel map[string]any) *world {
+// setup starts a world. A front stands before the Bot API, for what the
+// stand-in does not know.
+func setup(t *testing.T, channel map[string]any, front ...func(*bottest.Server) string) *world {
 	t.Helper()
 	w := &world{t: t, tg: bottest.New(t, bottest.WithLimits(bottest.Limits{Disabled: true}), bottest.WithBot(bot.User{ID: 4242, IsBot: true, FirstName: "SpaceMate", Username: "spacemate_bot"})), brain: &apptest.Brain{}, n: 100}
-	w.Server = apptest.NewWith(t, func(o *app.Options) { o.Runtime, o.TelegramURL = w.brain, w.tg.URL() })
+	url := w.tg.URL()
+	for _, f := range front {
+		url = f(w.tg)
+	}
+	w.Server = apptest.NewWith(t, func(o *app.Options) { o.Runtime, o.TelegramURL = w.brain, url })
 	w.admin = w.Admin()
 	w.admin.Want(201, "POST", "/api/v1/spaces", space("orbit", "ORB", "spc_01m9d27ymwed59kcc8p0yftccw"), &w.orbit)
 	c := map[string]any{"platform": "telegram", "installation": "4242", "channel_id": strconv.Itoa(group), "name": "Orbit people", "space_id": w.orbit.ID, "enabled": true,

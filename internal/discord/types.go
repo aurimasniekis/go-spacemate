@@ -8,10 +8,11 @@ import (
 
 // Intents say which events the gateway sends.
 const (
-	Guilds         = 1 << 0
-	GuildMessages  = 1 << 9
-	DirectMessages = 1 << 12
-	MessageContent = 1 << 15
+	Guilds                = 1 << 0
+	GuildMessages         = 1 << 9
+	GuildMessageReactions = 1 << 10
+	DirectMessages        = 1 << 12
+	MessageContent        = 1 << 15
 )
 
 // Flags of an application: it may use the intent MessageContent.
@@ -41,6 +42,20 @@ const (
 	NoPreviews = 1 << 2
 	Ephemeral  = 1 << 6
 )
+
+// Reaction is what MESSAGE_REACTION_ADD says.
+type Reaction struct {
+	UserID    string `json:"user_id"`
+	MessageID string `json:"message_id"`
+	GuildID   string `json:"guild_id"`
+	Member    struct {
+		User User `json:"user"`
+	} `json:"member"` // on a server
+	Emoji struct {
+		ID   string `json:"id"` // of a server's own emoji
+		Name string `json:"name"`
+	} `json:"emoji"`
+}
 
 // Application is what a bot belongs to.
 type Application struct {

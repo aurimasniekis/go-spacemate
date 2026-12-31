@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -172,6 +173,10 @@ func (s *Service) DeliverNext(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	out, err := s.attempt(ctx, *d)
+	var network net.Error
+	if errors.As(out.err, &network) {
+		s.spaces.LogFailed(ctx, "the delivery of a task", out.err)
+	}
 	if err != nil || out.state == "" {
 		return true, err
 	}
@@ -340,7 +345,13 @@ func reason(err error) string {
 		return ""
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
 		return "SpaceMan did not answer in time."
-	case spaceman.NotSent(err):
+	}
+	// An error of the connection names addresses: it is for the log only.
+	var network net.Error
+	if errors.As(err, &network) {
+		if why := spaceman.Why(err); why != "" {
+			return "SpaceMan could not be reached: " + why + "."
+		}
 		return "SpaceMan could not be reached."
 	}
 	msg := err.Error()

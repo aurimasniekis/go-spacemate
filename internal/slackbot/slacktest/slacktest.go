@@ -60,6 +60,7 @@ type content struct {
 // Post is what the bot sent.
 type Post struct {
 	Method, Channel, User, Text, Thread, Broadcast string
+	TS                                             string // of the message in Slack
 }
 
 type email struct {
@@ -78,6 +79,7 @@ type Server struct {
 	channels map[string][]Msg
 	names    map[string]string
 	foreign  map[string]bool
+	robots   map[string]bool
 	emails   map[string]email
 	posts    []Post
 	calls    map[string]int
@@ -103,9 +105,9 @@ func New(tb testing.TB) *Server {
 
 // Start starts it for whoever closes it, such as the demo.
 func Start() *Server {
-	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, emails: map[string]email{}, calls: map[string]int{}, PageSize: 200,
+	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, robots: map[string]bool{}, emails: map[string]email{}, calls: map[string]int{}, PageSize: 200,
 		fail: map[string]string{}, limit: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{},
-		Scopes: "app_mentions:read,chat:write,users:read,channels:history,files:read"}
+		Scopes: "app_mentions:read,chat:write,users:read,channels:history,files:read,reactions:read"}
 	s.srv = httptest.NewServer(s)
 	return s
 }
@@ -285,6 +287,19 @@ func (s *Server) Message(channel, kind string, m Msg) bool {
 	return s.Event(map[string]any{"type": "message", "user": m.User, "text": m.Text, "ts": m.TS, "thread_ts": m.Thread, "channel": channel, "channel_type": kind, "event_ts": m.TS, "bot_id": m.BotID, "subtype": m.Sub, "files": m.Files})
 }
 
+// React sends the event of a reaction to a message. name is Slack's name of
+// the emoji.
+func (s *Server) React(channel, ts, user, name string) bool {
+	return s.Event(map[string]any{"type": "reaction_added", "user": user, "reaction": name, "item": map[string]any{"type": "message", "channel": channel, "ts": ts}, "event_ts": ts})
+}
+
+// Robot adds a user that is a bot.
+func (s *Server) Robot(id, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.names[id], s.robots[id] = name, true
+}
+
 // Slash sends the slash command.
 func (s *Server) Slash(channel, user, text string) bool {
 	s.mu.Lock()
@@ -412,7 +427,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.foreign[id] {
 			team = "T9999"
 		}
-		answer(map[string]any{"ok": true, "user": map[string]any{"id": id, "team_id": team, "name": name, "real_name": name, "profile": map[string]any{"display_name": name, "email": s.emails[id].address}, "is_email_confirmed": s.emails[id].confirmed, "is_stranger": s.foreign[id]}})
+		answer(map[string]any{"ok": true, "user": map[string]any{"id": id, "team_id": team, "name": name, "real_name": name, "profile": map[string]any{"display_name": name, "email": s.emails[id].address}, "is_email_confirmed": s.emails[id].confirmed, "is_stranger": s.foreign[id], "is_bot": s.robots[id]}})
 	case "conversations.info":
 		answer(map[string]any{"ok": true, "channel": map[string]any{"id": f.Get("channel"), "name": "orbit-dev"}})
 	case "conversations.replies", "conversations.history":
@@ -431,9 +446,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		answer(map[string]any{"ok": true, "messages": list[from:to], "has_more": next != "", "response_metadata": map[string]any{"next_cursor": next}})
 	case "chat.postMessage", "chat.postEphemeral":
-		s.posts = append(s.posts, Post{method, f.Get("channel"), f.Get("user"), f.Get("text"), f.Get("thread_ts"), f.Get("reply_broadcast")})
 		s.n++
 		ts := fmt.Sprintf("%d.%06d", time.Now().Unix(), s.n)
+		s.posts = append(s.posts, Post{method, f.Get("channel"), f.Get("user"), f.Get("text"), f.Get("thread_ts"), f.Get("reply_broadcast"), ts})
 		if method == "chat.postMessage" {
 			s.channels[f.Get("channel")] = append(s.channels[f.Get("channel")], Msg{User: Bot, BotID: "BBOT", Text: f.Get("text"), TS: ts, Thread: f.Get("thread_ts")})
 		}

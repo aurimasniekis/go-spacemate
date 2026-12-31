@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -32,15 +34,57 @@ const (
 type Client struct {
 	base, token string
 	http        *http.Client
+	// asking uses every connection once; see Ask.
+	asking *http.Client
 }
 
 // New returns a client of the SpaceMan at base, its origin.
 func New(base, token string) *Client {
-	return &Client{base: strings.TrimRight(base, "/") + "/api/v1", token: token, http: &http.Client{
-		Timeout: timeout,
-		// A redirect would send the token somewhere nobody configured.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	through := func(t *http.Transport) *http.Client {
+		return &http.Client{
+			Timeout:   timeout,
+			Transport: t,
+			// A redirect would send the token somewhere nobody configured.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+	}
+	return &Client{base: strings.TrimRight(base, "/") + "/api/v1", token: token, http: through(transport()), asking: through(freshTransport())}
+}
+
+// transport is shared by all clients, so that connections are used again.
+var transport = sync.OnceValue(newTransport) //nolint:gochecknoglobals // one pool of connections
+
+// freshTransport opens a connection for every request. Go sends a request with an
+// Idempotency-Key again by itself when a connection it used before breaks, and
+// when that second try cannot connect it reports only this: a request that
+// arrived would look like one that never left.
+//
+//nolint:gochecknoglobals // it holds no connections
+var freshTransport = sync.OnceValue(func() *http.Transport {
+	t := newTransport()
+	t.DisableKeepAlives = true
+	return t
+})
+
+// newTransport is the default transport, and it types the refusal of a proxy,
+// which Go only reports as text.
+func newTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.OnProxyConnectResponse = func(_ context.Context, _ *url.URL, _ *http.Request, res *http.Response) error {
+		if res.StatusCode != http.StatusOK {
+			return &proxyError{status: res.StatusCode}
+		}
+		return nil
+	}
+	return t
+}
+
+// proxyError says that a proxy did not open the way to SpaceMan. It names no
+// address.
+type proxyError struct{ status int }
+
+func (e *proxyError) Error() string {
+	return fmt.Sprintf("the proxy refused the connection with status %d", e.status)
 }
 
 // Fingerprint names the token without revealing it. SpaceMan keeps
@@ -79,14 +123,22 @@ func Status(err error) int {
 	return 0
 }
 
-// NotSent reports whether the request certainly did not reach SpaceMan.
+// NotSent reports whether the request certainly did not reach SpaceMan: there
+// was no connection to it, or none that could be trusted.
 func NotSent(err error) bool {
 	var op *net.OpError
 	var dns *net.DNSError
-	return errors.As(err, &dns) || errors.As(err, &op) && op.Op == "dial"
+	var cert *tls.CertificateVerificationError
+	var proxy *proxyError
+	return errors.As(err, &dns) || errors.As(err, &cert) || errors.As(err, &proxy) ||
+		errors.As(err, &op) && (op.Op == "dial" || op.Op == "proxyconnect")
 }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, header http.Header, in, out any) error {
+	return c.through(ctx, c.http, method, path, query, header, in, out)
+}
+
+func (c *Client) through(ctx context.Context, client *http.Client, method, path string, query url.Values, header http.Header, in, out any) error {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -109,7 +161,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	return c.send(c.http, req, out)
+	return c.send(client, req, out)
 }
 
 // send makes a request with the token and reads the answer into out.

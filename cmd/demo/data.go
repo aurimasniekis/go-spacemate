@@ -68,7 +68,7 @@ func fill(ctx context.Context, w *world, url, origin, hooks string) error {
 	// Before the other data, so that its events are delivered.
 	admin.post("/webhooks", object{"name": "Automation", "url": hooks + "/works", "enabled": true, "event_types": []string{}}, nil)
 	admin.post("/webhooks", object{"name": "Old chat bridge", "url": hooks + "/broken", "enabled": true, "event_types": []string{"user.*"}, "max_attempts": 3}, nil)
-	admin.put("/settings/spaceman", object{"url": w.manURL, "read_token": spacemantest.ReadToken, "inbox_token": spacemantest.InboxToken})
+	admin.put("/settings/spaceman", object{"url": w.manURL, "read_token": spacemantest.ReadToken, "inbox_token": spacemantest.InboxToken, "inquiry_token": spacemantest.AskToken})
 	admin.patch("/settings/assistant", object{"enabled": true, "auth": "host_login"})
 	admin.put("/settings/slack", object{"enabled": true, "app_token": slacktest.AppToken, "bot_token": slacktest.BotToken})
 
@@ -184,8 +184,29 @@ func (p *person) propose(ctx context.Context, w *world, reviewer *person, space 
 	return cmp.Or(p.err, reviewer.err)
 }
 
-// talk has a conversation on the web and one in a Slack channel.
+// talk has conversations on the web and one in a Slack channel.
 func talk(ctx context.Context, w *world, admin, tomas *person, orb string) error {
+	// Two questions to the project's space: one with its answer, and one that
+	// still waits. Before the other conversation, which stays the newest.
+	var answered, waiting struct{ ID string }
+	tomas.post("/conversations", object{"space_id": orb, "text": "Ask the space how long offline changes are kept."}, &answered)
+	if err := cmp.Or(tomas.err, eventually(ctx, "the question to the space", func() bool { return len(w.spaceman.Inquiries()) == 1 })); err != nil {
+		return err
+	}
+	w.spaceman.Answer(w.spaceman.Inquiries()[0].ID, "Changes made offline are **kept on the phone** until they are sent. They are not removed by age.",
+		spacemantest.Evidence{Kind: "file", Reference: "docs/sync.md:12-18", Revision: "4f2c9a1"})
+	if err := eventually(ctx, "the answer of the space", func() bool {
+		var c struct{ Messages []struct{ From string } }
+		tomas.get("/conversations/"+answered.ID, &c)
+		return tomas.err != nil || len(c.Messages) > 0 && c.Messages[len(c.Messages)-1].From != ""
+	}); err != nil {
+		return cmp.Or(tomas.err, err)
+	}
+	tomas.post("/conversations", object{"space_id": orb, "text": "Ask the space whether we can schedule an export."}, &waiting)
+	if err := cmp.Or(tomas.err, tomas.answered(ctx, waiting.ID)); err != nil {
+		return err
+	}
+
 	var chat struct{ ID string }
 	tomas.post("/conversations", object{"space_id": orb, "text": "Can I export my items as CSV?",
 		"file_ids": tomas.attach(attachment{"my list.png", listPicture(6)}, attachment{"wanted.csv", []byte("title;labels;due\nWater the plants;home;2026-03-01\nBook the train;travel, work;2026-03-04\n")})}, &chat)

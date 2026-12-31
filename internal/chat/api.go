@@ -53,6 +53,7 @@ type Shown struct {
 	Message
 	Role  string       `json:"role" enum:"trigger,context,answer,notice" doc:"trigger: addressed to SpaceMate; context: only read along"`
 	Files []files.File `json:"files"`
+	From  string       `json:"from,omitempty" enum:"project_space" doc:"project_space: the message has what a project's space answered in SpaceMan"`
 }
 
 // Request is what became of a message to SpaceMate.
@@ -75,6 +76,8 @@ type Thread struct {
 	Messages []Shown   `json:"messages"`
 	Requests []Request `json:"requests"`
 	Tasks    []string  `json:"tasks" doc:"Keys of the tasks proposed in it"`
+
+	Question *SpaceQuestion `json:"question,omitempty" doc:"The question to the project's space that is still open"`
 }
 
 const conversationColumns = `c.id, c.platform, coalesce(c.space_id, ''), coalesce(s.slug, ''), coalesce(s.name, ''), c.title,
@@ -263,7 +266,17 @@ func (s *Service) thread(ctx context.Context, c Conversation, admin bool) (t Thr
 	if err != nil {
 		return t, err
 	}
+	answers, err := answersOfSpaces(ctx, q, c.ID)
+	if err != nil {
+		return t, err
+	}
+	if t.Question, err = openQuestion(ctx, q, c.ID); err != nil {
+		return t, err
+	}
 	for i, m := range t.Messages {
+		if answers[m.ID] {
+			t.Messages[i].From = ProjectSpace
+		}
 		if t.Messages[i].Files = attached[m.ID]; t.Messages[i].Files == nil {
 			t.Messages[i].Files = []files.File{}
 		}
@@ -335,6 +348,14 @@ type AskAnswer struct {
 	ConversationID string   `json:"conversation_id"`
 	State          string   `json:"state"`
 	Tasks          []string `json:"tasks" doc:"Keys of proposals it made"`
+
+	Question *AskedQuestion `json:"question,omitempty" doc:"Set when the project's space was asked; its answer comes later"`
+}
+
+// AskedQuestion names a question that was asked while answering.
+type AskedQuestion struct {
+	ID    string `json:"id"`
+	State string `json:"state" enum:"approval,asking,waiting,canceling,ended"`
 }
 
 // ask posts a question and waits for the answer.
@@ -346,8 +367,9 @@ func (s *Service) ask(ctx context.Context, a spaces.Actor, space, question strin
 	sub := s.live.Subscribe(64, id)
 	defer sub.Close()
 	out.ConversationID = id
+	var invocation string
 	for {
-		err := s.st.Read().QueryRowContext(ctx, `SELECT state, answer FROM invocations WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1`, id).Scan(&out.State, &out.Answer)
+		err := s.st.Read().QueryRowContext(ctx, `SELECT id, state, answer FROM invocations WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1`, id).Scan(&invocation, &out.State, &out.Answer)
 		if err != nil {
 			return out, err
 		}
@@ -364,6 +386,11 @@ func (s *Service) ask(ctx context.Context, a spaces.Actor, space, question strin
 				done = true
 			}
 		}
+	}
+	if q, err := ofInvocation(ctx, s.st.Read(), invocation); err != nil {
+		return out, err
+	} else if q != nil {
+		out.Question = &AskedQuestion{ID: q.id, State: q.state}
 	}
 	rows, err := s.st.Read().QueryContext(ctx, `SELECT task_key FROM tasks WHERE conversation_id = ? ORDER BY seq`, id)
 	out.Tasks, err = store.Collect(rows, err, func(r *sql.Rows) (k string, err error) { err = r.Scan(&k); return k, err })
@@ -468,12 +495,26 @@ func (s *Service) Module() modules.Module {
 		Events: []publish.EventType{
 			{Name: "inquiry.answered", Description: "The assistant answered somebody. The event does not say what."},
 			{Name: "inquiry.failed", Description: "The assistant could not answer."},
+			{Name: "space_question.proposed", Description: "A question to a project's space waits for a member to allow it."},
+			{Name: "space_question.allowed", Description: "A member allowed a question to a project's space."},
+			{Name: "space_question.asked", Description: "A question is being sent to a project's space. The event does not say what."},
+			{Name: "space_question.answered", Description: "A project's space answered a question."},
+			{Name: "space_question.declined", Description: "A project's space declined to answer."},
+			{Name: "space_question.failed", Description: "A project's space could not answer."},
+			{Name: "space_question.expired", Description: "Nobody in the project's space got to the question in time."},
+			{Name: "space_question.canceled", Description: "A question was canceled, here or in SpaceMan."},
+			{Name: "space_question.not_asked", Description: "A question did not reach SpaceMan."},
+			{Name: "space_question.unclear", Description: "It is not certain that SpaceMan got a question."},
+			{Name: "space_question.lost", Description: "The answer to a question cannot be had any more."},
+			{Name: "space_question.withheld", Description: "A question ended and whoever asked may not be told."},
+			{Name: "space_question.not_approved", Description: "No member allowed a question in time."},
+			{Name: "space_question.refused", Description: "A member allowed a question that could not be asked any more."},
 		},
 		Routes: []modules.Route{
 			{Pattern: "GET /conversations/{id}/stream", Rule: httpapi.Can(identity.AssistantUse), Handler: http.HandlerFunc(s.stream)},
 			{Pattern: "GET /conversations/{id}/files/{file}", Rule: httpapi.Can(identity.AssistantUse), Handler: http.HandlerFunc(s.download)},
 		},
-		Workers: []func(context.Context){s.Run, s.SendAll},
+		Workers: []func(context.Context){s.Run, s.SendAll, s.AskProjects},
 		Storage: []storage.Category{
 			storage.Table{Name: "conversation_messages", Time: "stored_at", Bytes: "length(content) + length(author_name) + 100"}.
 				Category(s.st, "conversations", "Conversation messages", "What was said to SpaceMate, read along and answered. Tasks keep what they need."),
@@ -545,13 +586,20 @@ func (s *Service) operations(ops *httpapi.Operations) {
 			}
 			return show(ctx, c.ID)
 		})
-	httpapi.Add(ops, huma.Operation{OperationID: "cancel-answer", Method: http.MethodPost, Path: "/conversations/{id}/cancel", Summary: "Stop the answer being made", Tags: tags, Extensions: byHand()}, use,
-		func(ctx context.Context, in *httpapi.ByID) (*struct{}, error) {
+	httpapi.Add(ops, huma.Operation{OperationID: "cancel-answer", Method: http.MethodPost, Path: "/conversations/{id}/cancel", Summary: "Stop the answer being made", Description: "Also cancels the questions to the project's space, unless only those are to go.", Tags: tags, Extensions: byHand()}, use,
+		func(ctx context.Context, in *struct {
+			httpapi.ByID
+			Question bool `query:"question" doc:"Cancel only the question to the project's space. An answer being made goes on."`
+		}) (*struct{}, error) {
 			_, c, err := s.opened(ctx, in.ID)
 			if err == nil && !c.Mine {
 				err = apperr.New(apperr.CodeForbidden, "this is not your conversation")
 			}
-			if err == nil {
+			switch {
+			case err != nil:
+			case in.Question:
+				err = s.cancelQuestions(ctx, c.ID)
+			default:
 				_, err = s.cancel(ctx, c.ID, "")
 			}
 			return nil, err
@@ -598,7 +646,7 @@ func (s *Service) operations(ops *httpapi.Operations) {
 			return httpapi.BodyOf(s.thread(ctx, c, true))
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "ask-space", Method: http.MethodPost, Path: "/spaces/{id}/ask", Summary: "Ask the assistant about a space",
-		Description: "Waits for the answer. The assistant can propose tasks when asked to; a person reviews them.", Tags: tags}, use,
+		Description: "Waits for the answer. The assistant can propose tasks when asked to; a person reviews them. It may also ask the project's space, which answers later: then question names what get_space_question reads.", Tags: tags}, use,
 		func(ctx context.Context, in *struct {
 			httpapi.ByID
 			Body struct {
@@ -613,6 +661,19 @@ func (s *Service) operations(ops *httpapi.Operations) {
 				return nil, err
 			}
 			return httpapi.BodyOf(s.ask(ctx, a, sp.ID, in.Body.Question))
+		})
+	httpapi.Add(ops, huma.Operation{OperationID: "get-space-question", Method: http.MethodGet, Path: "/spaces/{id}/questions/{question}", Summary: "Read a question to a project's space",
+		Description: "Of a question your account asked: its state, and the answer when there is one.", Tags: tags}, use,
+		func(ctx context.Context, in *struct {
+			httpapi.ByID
+			Question string `path:"question"`
+		}) (*httpapi.Body[SpaceQuestion], error) {
+			return httpapi.BodyOf(s.question(ctx, in.ID, in.Question))
+		})
+	httpapi.Add(ops, huma.Operation{OperationID: "get-spaceman-asking", Method: http.MethodGet, Path: "/spaceman/asking", Summary: "Check the token for asking projects' spaces",
+		Description: "Asks SpaceMan nothing: an empty question shows whether the token may ask.", Tags: []string{"Spaces"}, Extensions: byHand()}, httpapi.Can(identity.SpacesManage),
+		func(ctx context.Context, _ *struct{}) (*httpapi.Body[AskingStatus], error) {
+			return httpapi.BodyOf(s.askingStatus(ctx))
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "get-assistant-status", Method: http.MethodGet, Path: "/assistant", Summary: "How the assistant is doing", Tags: tags, Extensions: byHand()}, httpapi.Can(identity.SettingsRead),
 		func(ctx context.Context, _ *struct{}) (*httpapi.Body[AssistantStatus], error) {

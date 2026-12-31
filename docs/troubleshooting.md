@@ -24,6 +24,17 @@ settings page also says what is wrong with its own connection.
 | It says it has no access to that | Raise the level of the space and of the channel, and choose [documents](inquiry-role.md). |
 | It does not know a document | Look at the pattern: `docs/*.md` does not match `docs/api/x.md`. |
 
+## Asking a project's space
+
+| What you see | What to do |
+| ------------ | ---------- |
+| The assistant never asks | Is a token for asking stored under Settings, SpaceMan? Is the level **Board and project summary** or higher, for the space and the channel? Is whoever asks a member? |
+| "This token can't ask in this space" | Check the space ID and the token's [grants](spaceman-integration.md#the-token-for-asking). |
+| "inquiries are off in SpaceMan" | Turn them on for the space in SpaceMan. SpaceMate tries again after ten minutes. |
+| The token is refused | Make a new one. SpaceMate asks nothing until then. |
+| "The answer of the project's space got lost" | The token was replaced while the question was open, or SpaceMan no longer knows it. Ask again. |
+| A reaction does nothing | Is the reaction the one the message names? Is whoever reacts a member with a [linked account](identity-linking.md)? Slack needs `reactions:read` and the event `reaction_added`; in Telegram the bot must be an administrator of the group. |
+
 ## Slack
 
 | What you see | What to do |
@@ -72,3 +83,4 @@ ID that is also in the log.
 | `spacemate_task_deliveries_undecided` | a person must decide: alert on this |
 | `spacemate_assistant_answer_seconds` | by platform and outcome |
 | `spacemate_assistant_cost_usd_total` | by platform |
+| `spacemate_space_questions` | questions to projects' spaces that are kept, by state |
