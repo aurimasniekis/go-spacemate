@@ -132,6 +132,8 @@ the Message Content Intent and Read Message History.
   then left alone for a minute), if 10 messages of the thread already wait, if it
   waited 30 seconds, or if the server stops first. A message that waits to be
   answered gets no answer once a second person has written.
+- A mention does not wait for them: it is taken at once, so its answer can come
+  before the one to an earlier message without a mention.
 - Rights and limits are the same as with a mention. Who may not use SpaceMate in
   the channel is told so for a mention, and not for what they write after it:
   that is not read, stored or counted against a limit.

@@ -437,18 +437,7 @@ func (b *Bot) message(ctx context.Context, c *connected, m discord.Message) (too
 	if err != nil || !ok {
 		return false, err
 	}
-	// While messages of its thread wait to be read it waits behind them, so
-	// that the order stays.
-	if !private && b.lanes.Behind(m.ChannelID, func() {
-		// Also when the server stops.
-		keep, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer stop()
-		if _, err := b.chat.Accept(keep, in); err != nil {
-			b.log.Error("store a Discord message", "error", err)
-		}
-	}) {
-		return false, nil
-	}
+	// Stored at once, also while messages of its thread wait to be read.
 	_, err = b.chat.Accept(ctx, in)
 	return err == nil, err
 }

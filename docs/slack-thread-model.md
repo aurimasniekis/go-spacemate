@@ -23,6 +23,9 @@ settings SpaceMate says less, not more.
    messages of the thread already wait, if it waited 30 seconds, or if the server
    stops first. The server log says so for all but the last. A message that waits
    to be answered gets no answer either once a second person has written.
+
+   A mention does not wait for them: it is taken at once, so its answer can come
+   before the one to an earlier message without a mention.
 3. **The answer goes into the thread.** A mention at the top of a channel starts
    one.
 4. **It starts with a mention of whoever asked**, and mentions nobody else.

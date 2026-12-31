@@ -39,13 +39,39 @@ func TestThreadSlowDiscord(t *testing.T) {
 	}
 }
 
-// The messages of a thread are answered in the order they came, one answer
-// each, also when a mention comes while one before it waits to be read, and
+// A mention is stored at once, also while a message of its thread waits to be
+// read: waiting only in memory, it would be lost in a crash.
+func TestThreadMentionNeverWaits(t *testing.T) {
+	t.Parallel()
+	w, thread := started(t)
+	w.Chat.ReadFor = time.Minute // so that the reading hangs, however long this takes
+	w.discord.Slow("GET /messages", time.Minute)
+	w.discord.Tell(thread, by(sarah, "hm"))
+	w.discord.Tell(thread, by(sarah, at+"and this?"))
+	apptest.Eventually(t, "the mention", func() bool { return w.count("invocations WHERE instr(request, 'and this?') > 0") == 1 })
+}
+
+// A mention behind a waiting message that cannot be stored for a while comes
+// again, and is not lost.
+func TestThreadMentionStoreFails(t *testing.T) {
+	t.Parallel()
+	w, thread := started(t)
+	w.discord.Slow("GET /messages", 300*time.Millisecond)
+	w.exec(`CREATE TRIGGER full BEFORE INSERT ON invocations BEGIN SELECT RAISE(FAIL, 'the disk is full'); END`)
+	w.discord.Tell(thread, by(sarah, "hm"))
+	w.discord.Tell(thread, by(sarah, at+"and this?"))
+	time.Sleep(time.Second) // longer than the reading takes
+	w.exec(`DROP TRIGGER full`)
+	apptest.Eventually(t, "the mention", func() bool { return w.count("invocations WHERE instr(request, 'and this?') > 0") == 1 })
+}
+
+// The messages of a thread without a mention are answered in the order they
+// came, and a mention does not wait for them. One answer each, also when
 // Discord sends them again.
 func TestThreadWaitingOrder(t *testing.T) {
 	t.Parallel()
 	w, thread := started(t)
-	w.discord.Slow("GET /messages", 500*time.Millisecond)
+	w.discord.Slow("GET /messages", time.Second) // longer than taking the mention
 	first := w.discord.Tell(thread, by(sarah, "the first"))
 	w.discord.Tell(thread, by(sarah, at+"the second"))
 	w.discord.Tell(thread, by(sarah, "the third"))
@@ -63,7 +89,7 @@ func TestThreadWaitingOrder(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(asked, []string{"the first", "the second", "the third"}) {
+	if !slices.Equal(asked, []string{"the second", "the first", "the third"}) {
 		t.Errorf("asked %q", asked)
 	}
 }
@@ -137,7 +163,7 @@ func TestThreadWaitingAtStop(t *testing.T) {
 	if took := time.Since(began); took > 3*time.Second {
 		t.Errorf("stopping took %v", took)
 	}
-	// The mention that waited behind them is stored.
+	// The mention did not wait for them.
 	if n := w.count("invocations"); n != 2 {
 		t.Errorf("%d requests", n)
 	}

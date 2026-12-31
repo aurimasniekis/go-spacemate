@@ -13,8 +13,10 @@ const (
 	inAll    = 100
 )
 
-// Lanes do the work of each thread in the order it came, outside the event
-// handler of a platform, so that reading one thread holds up nothing else.
+// Lanes read each thread for its messages without a mention, in the order they
+// came, outside the event handler of a platform, so that reading one thread
+// holds up nothing else. A mention never waits here: what waits is only in
+// memory.
 type Lanes struct {
 	log *slog.Logger
 
@@ -27,7 +29,7 @@ type Lanes struct {
 type lane struct{ jobs []laneJob }
 
 type laneJob struct {
-	message string // without a mention; empty: not counted
+	message string
 	do      func()
 }
 
@@ -46,11 +48,7 @@ func (l *Lanes) Unread(thread, message string, do func()) {
 		if slices.ContainsFunc(w.jobs, func(j laneJob) bool { return j.message == message }) {
 			return
 		}
-		for _, j := range w.jobs {
-			if j.message != "" {
-				n++
-			}
-		}
+		n = len(w.jobs)
 	}
 	if n >= inThread || l.count >= inAll {
 		l.log.Warn("a message without a mention is left alone, because too many wait for their threads to be read")
@@ -65,18 +63,6 @@ func (l *Lanes) Unread(thread, message string, do func()) {
 	w.jobs = append(w.jobs, laneJob{message, do})
 }
 
-// Behind adds work after what waits for a thread, and reports false when
-// nothing does: then the caller does it at once.
-func (l *Lanes) Behind(thread string, do func()) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	w := l.lanes[thread]
-	if w != nil {
-		w.jobs = append(w.jobs, laneJob{do: do})
-	}
-	return w != nil
-}
-
 // run does the jobs of a lane. The one at work stays first, so that it counts
 // and is known.
 func (l *Lanes) run(thread string, w *lane) {
@@ -88,9 +74,7 @@ func (l *Lanes) run(thread string, w *lane) {
 		j.do()
 		l.mu.Lock()
 		w.jobs = w.jobs[1:]
-		if j.message != "" {
-			l.count--
-		}
+		l.count--
 	}
 	delete(l.lanes, thread)
 }

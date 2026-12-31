@@ -209,12 +209,11 @@ func (b *Bot) event(ctx context.Context, c *connected, sock *socketmode.Client, 
 		}
 	}
 	var err error
-	later := false // acknowledged when what waits before it is done
 	switch d := e.Data.(type) {
 	case slackevents.EventsAPIEvent:
 		switch in := d.InnerEvent.Data.(type) {
 		case *slackevents.AppMentionEvent:
-			later, err = b.mention(ctx, c, in, ack)
+			err = b.mention(ctx, c, in)
 		case *slackevents.MessageEvent:
 			if in.ChannelType == "im" {
 				err = b.direct(ctx, c, in)
@@ -236,46 +235,27 @@ func (b *Bot) event(ctx context.Context, c *connected, sock *socketmode.Client, 
 		b.log.Error("store a Slack event", "error", err)
 		return
 	}
-	if !later {
-		ack()
-	}
+	ack()
 }
 
-// mention takes a request of a shared channel. While messages of its thread wait
-// to be read it waits behind them, so that the order stays; then later is true
-// and it is acknowledged once it is stored.
-func (b *Bot) mention(ctx context.Context, c *connected, e *slackevents.AppMentionEvent, ack func()) (later bool, err error) {
+// mention takes a request of a shared channel. It is stored before it is
+// acknowledged, also while messages of its thread wait to be read.
+func (b *Bot) mention(ctx context.Context, c *connected, e *slackevents.AppMentionEvent) error {
 	// An edit that adds a mention, bots and the bot itself are no requests;
 	// neither is a message without the mention, whatever Slack calls it.
 	if e.Edited != nil || e.BotID != "" || e.User == "" || e.User == c.user || !strings.Contains(e.Text, "<@"+c.user+">") || strings.HasPrefix(e.Channel, "D") {
-		return false, nil
+		return nil
 	}
 	thread := e.ThreadTimeStamp
 	if thread != "" && thread != e.TimeStamp {
 		// Another person in a thread counts at once, also while theirs waits.
 		if _, err := b.chat.FollowUp(ctx, c.thread(e.Channel, thread), e.User, false); err != nil {
-			return false, err
+			return err
 		}
 	}
 	in := b.incoming(ctx, c, e.Channel, e.TimeStamp, thread, e.User, e.UserTeam, e.Text, attached(e.Files), false, false)
-	accept := func(ctx context.Context) error {
-		_, err := b.chat.Accept(ctx, in)
-		return err
-	}
-	if b.lanes.Behind(e.Channel+":"+thread, func() {
-		// Also when the server stops: it is stored then, and Slack sends it
-		// again if it does not hear so.
-		keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if err := accept(keep); err != nil {
-			b.log.Error("store a Slack event", "error", err)
-		} else if ctx.Err() == nil {
-			ack()
-		}
-	}) {
-		return true, nil
-	}
-	return false, accept(ctx)
+	_, err := b.chat.Accept(ctx, in)
+	return err
 }
 
 func (c *connected) thread(channel, thread string) chat.ThreadRef {

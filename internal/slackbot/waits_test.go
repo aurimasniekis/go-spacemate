@@ -52,13 +52,29 @@ func (w *world) invocations() (n int) {
 	return n
 }
 
-// The messages of a thread are answered in the order they came, one answer
-// each, also when a mention comes while one before it waits to be read, and
+// A mention is stored and acknowledged at once, also while a message of its
+// thread waits to be read.
+func TestThreadMentionNeverWaits(t *testing.T) {
+	t.Parallel()
+	w := started(t)
+	w.Chat.ReadFor = time.Minute // so that the reading hangs, however long this takes
+	w.slack.Slow("conversations.replies", time.Minute)
+	w.say(w.msg(2, sarah, "hm", 1))
+	if !w.slack.Mention(dev, w.msg(3, sarah, "<@UBOT> and this?", 1)) {
+		t.Fatal("not acknowledged")
+	}
+	if n := w.invocations(); n != 2 {
+		t.Errorf("%d requests", n)
+	}
+}
+
+// The messages of a thread without a mention are answered in the order they
+// came, and a mention does not wait for them. One answer each, also when
 // Slack sends them again.
 func TestThreadWaitingOrder(t *testing.T) {
 	t.Parallel()
 	w := started(t)
-	w.slack.Slow("conversations.replies", 500*time.Millisecond)
+	w.slack.Slow("conversations.replies", time.Second) // longer than taking the mention
 	first := w.msg(2, sarah, "the first", 1)
 	w.say(first)
 	w.say(first)
@@ -81,7 +97,7 @@ func TestThreadWaitingOrder(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(asked, []string{"the first", "the second", "the third"}) {
+	if !slices.Equal(asked, []string{"the second", "the first", "the third"}) {
 		t.Errorf("asked %q", asked)
 	}
 }
