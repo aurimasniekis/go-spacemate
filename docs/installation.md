@@ -16,7 +16,7 @@ The `Dockerfile` makes two images:
 
 | Target | Contains | Get it |
 | ------ | -------- | ------ |
-| the default | SpaceMate and nothing else | `docker.io/aurimasniekis/spacemate` and `ghcr.io/aurimasniekis/spacemate`, after the first release |
+| the default | SpaceMate and nothing else | `docker.io/aurimasniekis/spacemate` and `ghcr.io/aurimasniekis/spacemate`, from 0.1.0 on |
 | `claude` | also Claude Code, for the assistant | build it; `compose.yaml` does. Claude Code may not be passed on in an image. |
 
 Both have the public certificate authorities, so HTTPS addresses work.
