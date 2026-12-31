@@ -98,6 +98,8 @@ type Incoming struct {
 	// Until is the last message of the discussion that counts, when that is
 	// not Message, as for a shortcut on an older message.
 	Until string `json:"until,omitempty"`
+	// Untagged says that nothing addressed it to SpaceMate: see FollowUp.
+	Untagged bool `json:"untagged,omitempty"`
 	// Alone is a request without a discussion, such as a slash command.
 	Alone bool `json:"alone,omitempty"`
 	// Files are uploads of Actor that go with Message, as the web sends them.
@@ -143,6 +145,8 @@ type History struct {
 	Messages []Message
 	// Missing says why the history is not complete; empty: it is.
 	Missing string
+	// Shared says that more than one person has written in the thread.
+	Shared bool
 }
 
 // Platform is what an adapter offers to the service.

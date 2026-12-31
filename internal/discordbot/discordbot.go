@@ -5,9 +5,10 @@
 // What is not a request is dropped here: it is neither stored nor logged.
 //
 // The rules of a shared channel are as in Slack: only a new message that
-// mentions the bot is a request, unless the channel says that a reply to the
-// bot counts, the answer goes into a thread, and it starts with a mention of
-// whoever asked.
+// mentions the bot is a request, and the next ones of its person in a thread
+// that only they write in (see chat.FollowUp), unless the channel says that a
+// reply to the bot counts. The answer goes into a thread, and it starts with a
+// mention of whoever asked.
 package discordbot
 
 import (
@@ -408,8 +409,18 @@ func (b *Bot) message(ctx context.Context, c *connected, m discord.Message) (too
 	}
 	// A reply notifies the bot without a mention in its text.
 	replied := m.Referenced != nil && m.Referenced.Author.ID == c.bot && !m.Empty()
-	if !private && !mentioned && !replied {
-		return false, nil
+	untagged := false
+	if !private && !mentioned {
+		if replied {
+			if replied, err = b.repliesCount(soon, c, m); err != nil {
+				return false, err
+			}
+		}
+		if !replied {
+			if untagged, err = b.followUp(soon, c, m); err != nil || !untagged {
+				return false, err
+			}
+		}
 	}
 	at := place{channel: m.ChannelID}
 	if !private {
@@ -420,15 +431,9 @@ func (b *Bot) message(ctx context.Context, c *connected, m discord.Message) (too
 			b.log.Info("a Discord message for the bot is in a channel Discord does not show it", "channel", m.ChannelID)
 			return false, nil
 		}
-		if !mentioned {
-			bind, ok, err := b.spaces.Resolve(ctx, b.st.Read(), chat.Discord, c.app, at.channel, "")
-			if err != nil || !ok || !bind.ReplyTriggers {
-				return false, err
-			}
-		}
 	}
 	name := m.Author.Name()
-	in := chat.Incoming{Key: "discord:" + c.app + ":" + m.ID, Platform: chat.Discord, Installation: c.app, ChannelID: at.channel, ChannelName: at.name, ThreadID: at.thread, Private: private,
+	in := chat.Incoming{Key: "discord:" + c.app + ":" + m.ID, Platform: chat.Discord, Installation: c.app, ChannelID: at.channel, ChannelName: at.name, ThreadID: at.thread, Private: private, Untagged: untagged,
 		Person:  spaces.Person{Platform: chat.Discord, Installation: c.app, ExternalID: m.Author.ID, Name: name},
 		Message: chat.Message{ID: m.ID, AuthorID: m.Author.ID, AuthorName: name, Kind: chat.Human, Text: b.text(c, m, text, at), At: discord.Time(m.ID), Attached: attached(m)},
 		URL:     link(m.GuildID, m.ChannelID, m.ID)}
@@ -460,6 +465,36 @@ func (b *Bot) message(ctx context.Context, c *connected, m discord.Message) (too
 	}
 	_, err = b.chat.Accept(ctx, in)
 	return err == nil, err
+}
+
+// repliesCount reports whether a reply to the bot counts as a mention where
+// this one is.
+func (b *Bot) repliesCount(ctx context.Context, c *connected, m discord.Message) (bool, error) {
+	at, ok, err := b.place(ctx, c, m.GuildID, m.ChannelID)
+	if err != nil || !ok {
+		return false, err
+	}
+	bind, ok, err := b.spaces.Resolve(ctx, b.st.Read(), chat.Discord, c.app, at.channel, "")
+	return ok && bind.ReplyTriggers, err
+}
+
+// followUp reports whether a message of a server without a mention is a
+// request: see chat.FollowUp. Discord is asked nothing about a message outside
+// the threads SpaceMate knows.
+func (b *Bot) followUp(ctx context.Context, c *connected, m discord.Message) (bool, error) {
+	var others func(context.Context, string) (bool, error)
+	// Without the intent Discord shows only some of what people write, so
+	// nothing changes there.
+	if c.reads && !m.Empty() && !othersMentioned(c, m) {
+		others = func(ctx context.Context, _ string) (bool, error) { return b.others(ctx, c, m) }
+	}
+	return b.chat.FollowUp(ctx, chat.ThreadRef{Platform: chat.Discord, Installation: c.app, ThreadID: m.ChannelID}, m.Author.ID, others)
+}
+
+// othersMentioned reports whether a message mentions a person or a group.
+func othersMentioned(c *connected, m discord.Message) bool {
+	return m.MentionEveryone || len(m.MentionRoles) > 0 ||
+		slices.ContainsFunc(m.Mentions, func(u discord.User) bool { return u.ID != c.bot && u.ID != m.Author.ID })
 }
 
 // address finds out whether the text of a message is for the bot, and takes the

@@ -37,6 +37,12 @@ const (
 	privateThread      = 12
 )
 
+// Kinds of channels that have posts, which are threads with a first message.
+const (
+	forum = 15
+	media = 16
+)
+
 // Flags of a message.
 const (
 	NoPreviews = 1 << 2
@@ -91,16 +97,18 @@ type Attachment struct {
 
 // Message is a message as the gateway and the API describe it.
 type Message struct {
-	ID           string       `json:"id"`
-	ChannelID    string       `json:"channel_id"`
-	GuildID      string       `json:"guild_id"` // only from the gateway; empty: a direct message
-	Author       User         `json:"author"`
-	WebhookID    string       `json:"webhook_id"`
-	Type         int          `json:"type"`
-	Content      string       `json:"content"`
-	Mentions     []User       `json:"mentions"`
-	MentionRoles []string     `json:"mention_roles"`
-	Attachments  []Attachment `json:"attachments"`
+	ID           string   `json:"id"`
+	ChannelID    string   `json:"channel_id"`
+	GuildID      string   `json:"guild_id"` // only from the gateway; empty: a direct message
+	Author       User     `json:"author"`
+	WebhookID    string   `json:"webhook_id"`
+	Type         int      `json:"type"`
+	Content      string   `json:"content"`
+	Mentions     []User   `json:"mentions"`
+	MentionRoles []string `json:"mention_roles"`
+	// MentionEveryone is set for @everyone and @here.
+	MentionEveryone bool         `json:"mention_everyone"`
+	Attachments     []Attachment `json:"attachments"`
 	// Referenced is the message this one replies to, or the one a thread was
 	// started from.
 	Referenced *Message `json:"referenced_message"`
@@ -130,6 +138,9 @@ type Channel struct {
 func (c Channel) Thread() bool {
 	return c.Type == announcementThread || c.Type == publicThread || c.Type == privateThread
 }
+
+// Forum reports whether what is written in it are posts.
+func (c Channel) Forum() bool { return c.Type == forum || c.Type == media }
 
 // Role is a role on a server.
 type Role struct {

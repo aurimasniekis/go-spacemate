@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -222,6 +223,13 @@ func (s *Server) Edit(channel, ts, text string) {
 			s.channels[channel][i].Text = text
 		}
 	}
+}
+
+// Delete removes a message.
+func (s *Server) Delete(channel, ts string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.channels[channel] = slices.DeleteFunc(s.channels[channel], func(m Msg) bool { return m.TS == ts })
 }
 
 // Fail makes a method fail; an empty reason ends that.

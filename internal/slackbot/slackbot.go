@@ -2,8 +2,9 @@
 // Mode: the server opens the connection, so it needs no public address.
 //
 // The rules of a shared channel are here, in code, and no setting turns them
-// off: only a new message that mentions the bot is a request, the answer goes
-// into its thread, and it starts with a mention of whoever asked.
+// off: only a new message that mentions the bot is a request, and the next ones
+// of its person in a thread that only they write in (see chat.FollowUp). The
+// answer goes into the thread, and it starts with a mention of whoever asked.
 package slackbot
 
 import (
@@ -41,7 +42,8 @@ const (
 	recent   = 40 // messages of a direct message
 	rolling  = 12 * time.Hour
 	nameAge  = time.Hour
-	longest  = 30_000 // Slack cuts at 40,000
+	readFor  = 2 * time.Second // to read a thread before an event is acknowledged
+	longest  = 30_000          // Slack cuts at 40,000
 )
 
 // Scopes are what the bot needs. Without the last two it only cannot show that
@@ -204,7 +206,11 @@ func (b *Bot) event(ctx context.Context, c *connected, sock *socketmode.Client, 
 		case *slackevents.AppMentionEvent:
 			err = b.mention(ctx, c, in)
 		case *slackevents.MessageEvent:
-			err = b.direct(ctx, c, in)
+			if in.ChannelType == "im" {
+				err = b.direct(ctx, c, in)
+			} else {
+				err = b.followUp(ctx, c, in)
+			}
 		case *slackevents.ReactionAddedEvent:
 			err = b.reaction(ctx, c, in)
 		}
@@ -232,11 +238,77 @@ func (b *Bot) mention(ctx context.Context, c *connected, e *slackevents.AppMenti
 	if e.Edited != nil || e.BotID != "" || e.User == "" || e.User == c.user || !strings.Contains(e.Text, "<@"+c.user+">") || strings.HasPrefix(e.Channel, "D") {
 		return nil
 	}
-	return b.request(ctx, c, e.Channel, e.TimeStamp, e.ThreadTimeStamp, e.User, e.UserTeam, e.Text, attached(e.Files), false)
+	return b.request(ctx, c, e.Channel, e.TimeStamp, e.ThreadTimeStamp, e.User, e.UserTeam, e.Text, attached(e.Files), false, false)
 }
 
-// direct takes a direct message. Every other kind of message is left alone,
-// even if Slack is set up to send it.
+// written reports whether a message is one that a person wrote, and not one of
+// a bot or of Slack.
+func written(subtype, bot, user string) bool {
+	return slices.Contains([]string{"", "file_share", "thread_broadcast", "me_message"}, subtype) && bot == "" && user != "" && user != "USLACKBOT"
+}
+
+// othersMentioned reports whether a text mentions a person or a group.
+func othersMentioned(text string) bool {
+	return slices.ContainsFunc([]string{"<@", "<!subteam^", "<!here", "<!channel", "<!everyone"}, func(mark string) bool { return strings.Contains(text, mark) })
+}
+
+// followUp takes a message of a channel without a mention of the bot. Only in a
+// thread with one person it is a request: see chat.FollowUp. A mention comes as
+// an event of its own.
+func (b *Bot) followUp(ctx context.Context, c *connected, e *slackevents.MessageEvent) error {
+	thread := e.ThreadTimeStamp
+	if e.ChannelType != "channel" && e.ChannelType != "group" || thread == "" || thread == e.TimeStamp ||
+		!written(e.SubType, e.BotID, e.User) || e.User == c.user || strings.Contains(e.Text, "<@"+c.user+">") {
+		return nil
+	}
+	var with []files.Announced
+	if e.Message != nil {
+		if e.Message.Edited != nil {
+			return nil
+		}
+		with = attached(e.Message.Files)
+	}
+	var others func(context.Context, string) (bool, error)
+	if e.SubType != "me_message" && !othersMentioned(e.Text) && (strings.TrimSpace(e.Text) != "" || len(with) > 0) {
+		others = func(ctx context.Context, channel string) (bool, error) { return c.others(ctx, channel, thread, e.User) }
+	}
+	ok, err := b.chat.FollowUp(ctx, chat.ThreadRef{Platform: chat.Slack, Installation: c.team, ChannelID: e.Channel, ThreadID: thread}, e.User, others)
+	if err != nil || !ok {
+		return err
+	}
+	return b.request(ctx, c, e.Channel, e.TimeStamp, thread, e.User, e.UserTeam, e.Text, with, false, true)
+}
+
+// others reads a thread and reports whether a person but author wrote in it.
+// Slack waits three seconds for an event, so this does not wait when Slack asks
+// to.
+func (c *connected) others(ctx context.Context, channel, thread, author string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, readFor)
+	defer cancel()
+	cursor := ""
+	for range maxPages {
+		list, more, next, err := c.api.GetConversationRepliesContext(ctx, &slack.GetConversationRepliesParameters{ChannelID: channel, Timestamp: thread, Cursor: cursor, Limit: pageSize})
+		if err != nil {
+			return false, err
+		}
+		if len(list) == 0 && cursor == "" {
+			return false, errors.New("there is no such thread")
+		}
+		for _, m := range list {
+			// Of a deleted first message nobody knows who wrote it.
+			if m.SubType == "tombstone" || written(m.SubType, m.BotID, m.User) && m.User != c.user && m.User != author {
+				return true, nil
+			}
+		}
+		if !more || next == "" {
+			return false, nil
+		}
+		cursor = next
+	}
+	return false, errors.New("the thread is too long to read")
+}
+
+// direct takes a direct message.
 func (b *Bot) direct(ctx context.Context, c *connected, e *slackevents.MessageEvent) error {
 	if e.ChannelType != "im" || e.SubType != "" && e.SubType != "file_share" || e.BotID != "" || e.User == "" || e.User == c.user || e.User == "USLACKBOT" {
 		return nil
@@ -248,12 +320,12 @@ func (b *Bot) direct(ctx context.Context, c *connected, e *slackevents.MessageEv
 		}
 		with = attached(e.Message.Files)
 	}
-	return b.request(ctx, c, e.Channel, e.TimeStamp, e.ThreadTimeStamp, e.User, e.UserTeam, e.Text, with, true)
+	return b.request(ctx, c, e.Channel, e.TimeStamp, e.ThreadTimeStamp, e.User, e.UserTeam, e.Text, with, true, false)
 }
 
-func (b *Bot) request(ctx context.Context, c *connected, channel, ts, thread, user, team, text string, with []files.Announced, private bool) error {
+func (b *Bot) request(ctx context.Context, c *connected, channel, ts, thread, user, team, text string, with []files.Announced, private, untagged bool) error {
 	p := b.person(ctx, c, user, team)
-	in := chat.Incoming{Key: "slack:" + c.team + ":" + channel + ":" + ts, Platform: chat.Slack, Installation: c.team, ChannelID: channel, ThreadID: thread, Private: private,
+	in := chat.Incoming{Key: "slack:" + c.team + ":" + channel + ":" + ts, Platform: chat.Slack, Installation: c.team, ChannelID: channel, ThreadID: thread, Private: private, Untagged: untagged,
 		Person:  spaces.Person{Platform: chat.Slack, Installation: c.team, ExternalID: user, Name: p.name, Foreign: p.foreign, Email: p.email},
 		Message: chat.Message{ID: ts, AuthorID: user, AuthorName: p.name, Kind: chat.Human, Text: b.read(ctx, c, strings.TrimSpace(strings.ReplaceAll(text, "<@"+c.user+">", ""))), At: when(ts), Attached: with},
 		To:      chat.Destination{Installation: c.team, ChannelID: channel, ThreadID: thread, MentionID: user, MentionName: p.name, Private: private}}
@@ -266,7 +338,7 @@ func (b *Bot) request(ctx context.Context, c *connected, channel, ts, thread, us
 		}
 	}
 	// Slack's documentation does not say that a mention names its files.
-	in.Unsure = !private && len(with) == 0
+	in.Unsure = !private && !untagged && len(with) == 0
 	if in.Message.Text == "" && len(with) > 0 {
 		in.Command = "" // the files are the request
 	} else if in.Message.Text == "" {
@@ -429,8 +501,13 @@ func (b *Bot) History(ctx context.Context, in chat.Incoming) (h chat.History, er
 	if until == "" {
 		until = in.Message.ID
 	}
+	writer := ""
 	add := func(list []slack.Message) {
 		for _, m := range list {
+			if m.Timestamp <= until && (m.SubType == "tombstone" || written(m.SubType, m.BotID, m.User) && m.User != c.user) {
+				h.Shared = h.Shared || m.SubType == "tombstone" || writer != "" && writer != m.User
+				writer = m.User
+			}
 			// Slack pads neither part of a timestamp differently, so text
 			// compares as time does. What came later does not count.
 			skip := m.SubType != "" && !slices.Contains([]string{"bot_message", "file_share", "thread_broadcast", "me_message"}, m.SubType)

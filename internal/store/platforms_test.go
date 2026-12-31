@@ -114,9 +114,9 @@ func shape(t *testing.T, db *sql.DB) (out []string) {
 	t.Helper()
 	for _, n := range rebuilt {
 		for _, q := range []string{
-			`SELECT ? AS tbl, name, type, "notnull", dflt_value, pk FROM pragma_table_info(?1) WHERE name <> 'members_only'`,
+			`SELECT ? AS tbl, name, type, "notnull", dflt_value, pk FROM pragma_table_info(?1) WHERE name NOT IN ('members_only', 'shared')`,
 			`SELECT ? AS tbl, "from", "table", "to", on_delete FROM pragma_foreign_key_list(?1)`,
-			`SELECT ? AS tbl, l."unique", l.origin, i.seqno, i.name FROM pragma_index_list(?1) l JOIN pragma_index_info(l.name) i`,
+			`SELECT ? AS tbl, l."unique", l.origin, i.seqno, i.name FROM pragma_index_list(?1) l JOIN pragma_index_info(l.name) i WHERE l.name <> 'conversations_thread'`,
 		} {
 			out = append(out, texts(t.Context(), t, db, q, n)...)
 		}
@@ -201,7 +201,8 @@ func TestMigrationToPlatforms(t *testing.T) {
 			if _, err := s.Write().ExecContext(t.Context(), `DELETE FROM app_migrations WHERE version >= 5;
 				ALTER TABLE webhooks DROP COLUMN created_by_id; ALTER TABLE webhooks DROP COLUMN created_by_name;
 				DROP TRIGGER conversations_forget_questions; DROP TABLE space_questions; DROP INDEX outgoing_messages_external; ALTER TABLE invocations DROP COLUMN about_space;
-				DROP INDEX notifications_conversation; ALTER TABLE notifications DROP COLUMN conversation_id`); err != nil {
+				DROP INDEX notifications_conversation; ALTER TABLE notifications DROP COLUMN conversation_id;
+				DROP INDEX conversations_thread; ALTER TABLE conversations DROP COLUMN shared`); err != nil {
 				t.Fatal(err)
 			}
 		} else {

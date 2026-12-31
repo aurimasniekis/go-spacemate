@@ -4,6 +4,16 @@ This project follows [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+- In a Slack or Discord thread that SpaceMate takes part in, the only person
+  writing there needs no mention after the first. As soon as another person has
+  written in the thread, everybody needs one again
+- Slack: an app that is installed already needs the events `message.channels`
+  and `message.groups`: add them under **Event Subscriptions** and save. Slack
+  then sends SpaceMate every message of the channels the bot is in; what is not
+  for it is dropped, not stored. Without the events nothing changes. Discord
+  needs the Message Content Intent, which it was set up with before
+- Upgrading changes the database
+
 ## 0.2.0 - 2026-12-31
 
 - The assistant can ask a project's space in SpaceMan what the board and the

@@ -27,10 +27,10 @@ needs no public address. One bot can be on several servers.
 
 ## Discord sends every message
 
-This differs from Slack. Discord sends the bot every message of every channel it
-can see, not only mentions. SpaceMate looks whether a message is for it. What is
-not, it drops at once: it does not store it, log it or show it to the assistant.
-So let the bot see only the channels it is for.
+Discord sends the bot every message of every channel it can see, not only
+mentions. SpaceMate looks whether a message is for it. What is not, it drops at
+once: it does not store it, log it or show it to the assistant. So let the bot
+see only the channels it is for.
 
 When somebody mentions the bot in a thread, SpaceMate reads that thread and
 stores it with the conversation, as in Slack.
@@ -60,7 +60,7 @@ there is nothing to turn on.
 | ---------- | --- |
 | View Channels | seeing the channels it is for |
 | Send Messages | saying why it cannot answer in a thread |
-| Read Message History | reading the thread of a mention |
+| Read Message History | reading the thread of a mention, and [going on without one](#without-a-mention) |
 | Create Public Threads | starting a thread for an answer |
 | Send Messages in Threads | answering |
 
@@ -70,7 +70,7 @@ and cannot mention everybody.
 ### Without the Message Content Intent
 
 The bot then still hears mentions, direct messages and commands, and answers
-them. But in a thread it does not see what others wrote. The assistant is told
+them. Every message of a thread needs a mention. But in a thread it does not see what others wrote. The assistant is told
 so, and proposes no task from a discussion it cannot read. Settings, Discord says
 that the switch is off. After turning the switch on or off in Discord, turn the
 connection off and on under Settings, Discord. If somebody turns the switch off
@@ -83,6 +83,7 @@ stays stopped until you do that.
 | --- | --- |
 | `@SpaceMate why is the sync slow?` | asks; the answer is in a thread |
 | `@SpaceMate make a task of this` | proposes what the thread agreed on |
+| the next message in that thread | needs no mention while you are the only person in it |
 | **Create a task**, in the menu of a message under **Apps** | proposes from that message; only you see the answer |
 | `/spacemate status ORB-42` | only you see the answer |
 | a direct message | works without a mention |
@@ -91,8 +92,8 @@ stays stopped until you do that.
   thread or a post of a forum, the answer is there.
 - The bot's role has the same name as the bot. A mention of either counts, if it
   is written in the text.
-- A reply to the bot without a mention counts only if you turn that on for the
-  channel.
+- A reply to the bot without a mention counts everywhere only if you turn that
+  on for the channel. Otherwise it is a message like any other.
 - An edited message is no new request.
 - An answer starts with a mention of whoever asked and notifies nobody else.
 - A long answer comes in up to 8 messages. If sending fails half way, SpaceMate
@@ -107,6 +108,26 @@ stays stopped until you do that.
   says which permission is missing.
 - For a direct message you must share a server with the bot and allow direct
   messages from members of the server.
+
+## Without a mention
+
+In a thread that SpaceMate takes part in, and that only one person has written
+in, the next messages of that person are requests without a mention. This needs
+the Message Content Intent and Read Message History.
+
+- The message the thread was started from counts: in a thread under somebody
+  else's message there are two people.
+- As soon as another person has written, everybody needs a mention, for good,
+  also if what they wrote is deleted later.
+- SpaceMate looks in the thread itself, so this holds for what was written while
+  it was not running. If it cannot read the thread, a mention is needed. It cannot
+  know of a message that was written and deleted before it could see it.
+- A message that mentions another person or a role, `@everyone` or `@here`, and
+  not SpaceMate, is never a request. Neither is an edit, a message of a bot or a
+  system message. A reply that pings another person mentions them.
+- Rights and limits are the same as with a mention. Who may not use SpaceMate in
+  the channel is told so for a mention, and not for what they write after it.
+- SpaceMate asks Discord about a message only in a thread it takes part in.
 
 ## Files and pictures
 
