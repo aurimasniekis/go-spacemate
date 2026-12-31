@@ -698,7 +698,8 @@ func (s *Server) inChannel(a answer, r *http.Request, p []string) {
 		a.ok(s.seen(m, false))
 	case r.Method == "GET" && p[2] == "messages":
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		if limit < 1 || limit > 100 {
+		// An empty ID is no ID.
+		if limit < 1 || limit > 100 || r.URL.Query().Has("before") && r.URL.Query().Get("before") == "" {
 			a.refuse(http.StatusBadRequest, 50035, 0)
 			return
 		}

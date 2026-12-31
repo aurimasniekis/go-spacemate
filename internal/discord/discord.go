@@ -217,10 +217,13 @@ func (c *Client) Guild(ctx context.Context, id string) (g Guild, err error) {
 // PageSize is the most messages Messages returns.
 const PageSize = 100
 
-// Messages returns the messages of a channel or thread before the ID, the newest
-// first.
+// Messages returns the messages of a channel or thread before the ID, or the
+// last ones when it is empty, the newest first.
 func (c *Client) Messages(ctx context.Context, channel, before string, limit int) (list []Message, err error) {
-	q := url.Values{"limit": {strconv.Itoa(limit)}, "before": {before}}
+	q := url.Values{"limit": {strconv.Itoa(limit)}}
+	if before != "" { // Discord takes no empty ID
+		q.Set("before", before)
+	}
 	return list, c.do(ctx, http.MethodGet, "/channels/"+url.PathEscape(channel)+"/messages?"+q.Encode(), true, nil, &list)
 }
 
