@@ -25,6 +25,13 @@ claude mcp add --transport http spacemate https://spacemate.example.com/mcp \
 | `update_task_proposal`, `withdraw_task_proposal` | the owner's own proposals |
 | `add_task_comment` | |
 | `ask_space` | one question to the assistant, for up to a minute |
+| `get_space_question` | a question the assistant asked the [project's space](inquiry-role.md#asking-the-project-s-space) |
+
+When the assistant asks the project's space, the answer of `ask_space` has
+`question` with an `id` and a `state`. The space answers later:
+`get_space_question` gives the state, and the answer once there is one. It only
+does so for the account that asked, when the token reaches the space and its
+level is not below that of the question.
 
 There is no tool to approve, reject or send a task, or to read conversations.
 

@@ -3,22 +3,50 @@
 SpaceMate uses SpaceMan's public API and nothing else: not its database, its
 files or its terminals.
 
-## Two tokens
+## Three tokens
 
-Make two API tokens in SpaceMan and enter both under Settings, SpaceMan.
+Make two API tokens in SpaceMan and enter both under Settings, SpaceMan. A third
+one is optional.
 
 | Token | Role | Narrowed to | Used for |
 | ----- | ---- | ----------- | -------- |
 | Reading | viewer | `space:read`, `memory:read` | listing spaces, and the documents you select |
 | Inbox | operator | `inbox:write`, `inbox:read_own`, `queue:read_own`, `attachment:write` | approved tasks with their files, and what became of them |
+| Asking, optional | operator | `inquiry:ask`, `inquiry:read_own` | [asking a project's space](inquiry-role.md#asking-the-project-s-space) |
 
-They must be different. What answers questions only gets the first one, so it
-could not file work even if everything else failed. The page checks both, but not
-whether the inbox token has `attachment:write`: only a file can show that.
+They must be different. What answers questions reads with the first one, and can
+only ask with the third, so it could not file work even if everything else
+failed. The page checks them, but not whether the inbox token has
+`attachment:write`: only a file can show that.
 
 If SpaceMan lets you add a permission to the token you have, do that. A new token
 cannot see the items the old one made, so the progress of their tasks becomes
 unknown. When you must replace it, do it while few tasks are open.
+
+## The token for asking
+
+It needs a grant for each space that may be asked:
+
+```sh
+spaceman token create spacemate-asker --expires-in-days 90 \
+  --grant 'operator:<space-id>+inquiry:ask+inquiry:read_own' \
+  --grant 'operator:<another-space-id>+inquiry:ask+inquiry:read_own'
+```
+
+`operator:*+inquiry:ask+inquiry:read_own` grants every space, also new ones.
+Each space still has to have inquiries turned on in SpaceMan. SpaceMan's hourly
+limit counts per token, over all its spaces.
+
+The grants of a token cannot be changed: a new space needs a new token. A new
+token cannot read the answers to questions the old one asked, so let open
+questions finish first. The settings page says how many there are.
+
+The page checks the token for each space without asking anything. It tells
+whether the token may ask; a missing permission and an unknown space look the
+same, and with a `*` grant a mistyped space ID passes. Whether inquiries are on
+is known only from a real question, so the page shows what became of the last
+one. When SpaceMan refuses the token, SpaceMate stops asking until it is
+replaced.
 
 ## How a task gets there
 
@@ -107,4 +135,5 @@ stay in SpaceMan.
 ## When SpaceMan is down
 
 Boards, reviews and approvals go on. Approved tasks wait. The assistant answers
-from the board and says that it cannot read the documents.
+from the board and says that it cannot read the documents. Questions that wait
+for an answer are looked up again later.

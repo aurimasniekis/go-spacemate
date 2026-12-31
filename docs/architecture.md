@@ -10,6 +10,7 @@ browser ── HTTPS ──▶ one Go process ──▶ one SQLite file (WAL)
 
 deliveries    ──▶ SpaceMan, with the inbox token
 knowledge     ──▶ SpaceMan, with the reading token
+questions     ──▶ SpaceMan, with the token for asking
 conversations ──▶ Claude Code, one process for each request
 Slack, Telegram, Discord ◀── connections that SpaceMate opens
 ```
@@ -57,6 +58,9 @@ transaction, what is allowed.
   before it is stored, so one that could not be stored would be lost. It started
   here and can move to go-x.
 - **The assistant's limits are its tools**, not its instructions.
+- **An answer of a project's space is not read by a model on arrival.** It is
+  stored and sent as a quote. A question is stored before it is sent, and its ID
+  makes sending it again safe.
 
 - **A module is a value.** `modules.Module` holds the permissions, operations,
   events, settings, jobs and storage of one part. What is off is not in the

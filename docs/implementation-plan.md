@@ -24,7 +24,8 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 
 | Need | Today | What would be better |
 | ---- | ----- | -------------------- |
-| Questions about code and progress | documents that agents wrote | a read-only role that answers a question from outside, for one space, with sources, without starting work |
+| Questions about progress | the board | the same kind of answer about progress as about the files |
+| Whether a space takes questions | known from the first real question | a way to ask before |
 | News about an inbox item | asking every minute | an event when its status changes |
 | Finding an item again | reading the list of its own items | a filter by correlation |
 
@@ -35,11 +36,12 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 | Boards, permissions, delivery, restarts | tests against the whole server |
 | Delivery, an outage, progress until done | a real SpaceMan, on the same machine |
 | Files for SpaceMan, results of agents | a server that pretends to be SpaceMan |
+| Asking a project's space, and allowing a question with a reaction | servers that pretend to be SpaceMan and the chats |
 | The interface | a browser, on a desktop and a phone, with accessibility checks |
 | The assistant | tests with a pretended Claude, and a few questions to the real one |
 | Slack, Telegram and Discord | servers that pretend to be them |
 
-Uploading files to a real SpaceMan has not been tried yet. Slack, Telegram and Discord have not been tried with real workspaces, bots and
+Uploading files to a real SpaceMan and asking a real one has not been tried yet. Slack, Telegram and Discord have not been tried with real workspaces, bots and
 servers yet.
 
 For Discord, this is taken from its documentation or assumed, and must be looked at

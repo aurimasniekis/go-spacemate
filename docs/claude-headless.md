@@ -47,9 +47,10 @@ container, which is read-only and without privileges.
 | tasks, their status and discussion, similar tasks | reword or withdraw a proposal of this person |
 | counts and recent changes of the space | comment on a task for this person |
 | documents you selected, if the [level](inquiry-role.md) allows | |
+| | ask the [project's space](inquiry-role.md#asking-the-project-s-space) a question, once for a request |
 
-There is no tool to approve, to reject, to send to SpaceMan or to change a
-permission. The inbox token is never near the process.
+There is no tool to approve, to reject, to file work in SpaceMan or to change a
+permission. No token of SpaceMan is ever near the process.
 
 ## Limits
 

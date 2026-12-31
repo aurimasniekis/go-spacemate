@@ -8,6 +8,14 @@ First version.
 
 - Boards for SpaceMan spaces with review, approval and delivery to the inbox
 - An assistant with Claude Code, on the web, in Slack, Telegram and Discord
+- The assistant can ask a project's space in SpaceMan what the board and the
+  documents do not answer, and posts the answer later in the same conversation.
+  In an open channel a member of the space can allow the question of somebody
+  else with a reaction. It needs a third token; without one nothing changes. Not
+  tried with a real SpaceMan yet
+- Terraform contract 1.1.0: whoever pins its digest must change the pin. The next
+  plan shows a difference for managed `assistant` settings, which one apply
+  settles
 - Accounts have an e-mail address, and Slack can link people by it
 - Boards use the whole width of the window
 - Activity and the Review queue use the whole width, and switching between

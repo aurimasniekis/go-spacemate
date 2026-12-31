@@ -24,13 +24,90 @@ read below the answer.
 
 What looks like a credential is removed from documents, from what its tools return and from its answers.
 
-## Why it does not ask SpaceMan's agents
+## Asking the project's space
 
-SpaceMan has no way yet to ask a question from outside without starting work.
-Putting a question into the inbox would be a request for work, so SpaceMate
-never does that. If a question needs somebody who looks at the code, the
-assistant says that it does not know, and can propose an investigation, which
-somebody reviews like every other task.
+A space in SpaceMan can read the project's files. When the board and the
+documents do not have the answer, or when somebody wants it, the assistant asks
+the space. It needs a [token for asking](spaceman-integration.md#three-tokens);
+without one it cannot. SpaceMate has not yet been tried with a real SpaceMan for
+this.
 
-A read-only role for questions belongs in SpaceMan. What it would need is in
-[What is left](implementation-plan.md).
+Asking starts no task and changes nothing in the project. SpaceMate makes the
+call itself: the assistant never sees the token and cannot choose the space, the
+level or where the answer goes. It gets one question for each request.
+
+### Who can ask
+
+- A member of the space, and an account that manages spaces, asks at once.
+- Somebody else in an open Slack or Discord channel or Telegram group can have
+  the question shown. A member allows it, see [below](#when-a-member-has-to-allow-it).
+- Nobody can, where the level is below **Board and project summary**, where
+  part of the discussion could not be read, or while the conversation has an open
+  question.
+
+### What goes to SpaceMan
+
+The question, at the level of the space, the channel and the client, whichever
+is lowest. With a question of a member also a short background that the
+assistant writes, and, for a question that follows up, the question before with
+its answer. Credentials are removed. Files and pictures are not sent.
+
+The assistant words the question, so something of the discussion that the
+question does not need can reach the people who run the space. The question is
+shown word for word under the answer. In a direct message, what was said about
+another space is left out.
+
+### When a member has to allow it
+
+The bot shows the question and says that a member of the space can allow it with
+a reaction: ✅, or the emoji of Settings, Assistant. **Only the shown text goes
+out**: no background and no earlier question or answer. A question that cannot
+be shown in full is not offered.
+
+The one who reacts must have a linked, active account that is a member of the
+space. Other reactions do nothing. One reaction sends exactly that question,
+once. Everything is checked again then, and the level stays that of the asker and
+the channel. It waits 24 hours. One person has at most one question waiting, a
+channel at most five. A reaction allows a question only: a task is still approved
+by a reviewer on the web.
+
+### The answer
+
+It comes later, usually within minutes, in the same conversation, thread or
+topic, and mentions who asked. After a slash command it comes as a direct
+message. On the web there is also an entry under the bell.
+
+It is posted as it is, as a quote under **From the project's space**, with up to
+five files it names. No model runs when it arrives, so nothing in it can make the
+assistant do something. It is text that a model wrote: it can be wrong.
+
+Before it is posted, SpaceMate looks again. Whoever may not see it any more does
+not get it, and a channel that was moved, turned off or left gets nothing. A
+space can hold an answer back until a person in SpaceMan checked it, which can
+take three days; that is said once.
+
+| What happens | What is said |
+| ------------ | ------------ |
+| The space declines, fails or does not get to it within an hour | why, in words |
+| SpaceMan is not reachable | the question is sent again for ten minutes, then it says that it is not certain it arrived |
+| SpaceMan takes no questions for the space, or refuses | that it was not asked |
+| Stop on the web, or `cancel` in a direct message | nothing; the question is canceled |
+
+### Limits
+
+| Under Settings, Assistant | Default |
+| ------------------------- | ------- |
+| Questions of a person in an hour | 3 |
+| Questions from a channel in an hour | 5 |
+| All questions in an hour | 10 |
+
+0 means no limit here; SpaceMan has limits of its own. A token for asking counts
+its questions of an hour over all its spaces. The board and the documents still
+answer when a limit is reached.
+
+### What is kept
+
+The audit log records who asked and who allowed it, never what was asked or
+answered. Deleting a conversation erases the text of its questions. A
+conversation with an open question is not removed by the
+[retention](configuration.md#how-long-things-are-kept).

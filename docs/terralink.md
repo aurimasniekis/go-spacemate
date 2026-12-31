@@ -22,6 +22,11 @@ A complete example is in
   `secrets_version` to send them again.
 - What somebody changes in the interface appears as a difference in the next
   plan.
+- An update of SpaceMate that adds settings makes the next plan show a
+  difference for that section, once. Applying it changes nothing else. So it is
+  with contract 1.1.0 for `assistant`, which got the limits of
+  [questions](inquiry-role.md#limits). Whoever pins the contract's digest
+  changes it together with the server.
 - Destroying a space only removes the connection. SpaceMan is not touched. A
   space with tasks cannot be destroyed, so no history is lost: set
   `enabled = false`.

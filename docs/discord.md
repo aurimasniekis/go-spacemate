@@ -46,6 +46,14 @@ with [whoever is in the channel](channel-bindings.md#who-may-use-it).
 The limits for each person and each space under Settings, Assistant hold in any
 case.
 
+## Allowing a question
+
+Somebody who is no member of a space can have a question for the
+[project's space](inquiry-role.md#when-a-member-has-to-allow-it) shown in a
+channel that is open to everybody. A member allows it with a reaction. SpaceMate
+asks Discord for the reactions of servers, which is not a privileged intent, so
+there is nothing to turn on.
+
 ## Permissions
 
 | Permission | For |
