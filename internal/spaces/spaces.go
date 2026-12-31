@@ -21,6 +21,7 @@ import (
 	"github.com/aurimasniekis/go-x/sqlitedb"
 	"github.com/aurimasniekis/go-x/ulid"
 
+	"github.com/aurimasniekis/go-spacemate/internal/secret"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaceman"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
@@ -361,9 +362,20 @@ func Upstream(err error) error {
 		return apperr.New(apperr.CodeNotFound, "SpaceMan does not know it, or the token may not see it")
 	case status != 0:
 		return apperr.New(apperr.CodeUnavailable, "%s", err.Error())
-	default:
-		return apperr.New(apperr.CodeUnavailable, "SpaceMan could not be reached")
 	}
+	if why := spaceman.Why(err); why != "" {
+		return apperr.New(apperr.CodeUnavailable, "SpaceMan could not be reached: %s", why)
+	}
+	return apperr.New(apperr.CodeUnavailable, "SpaceMan could not be reached")
+}
+
+// LogFailed writes down why a call to SpaceMan failed, which what people are
+// told leaves out.
+func (s *Service) LogFailed(ctx context.Context, what string, err error) {
+	if err == nil || ctx.Err() != nil || errors.Is(err, ErrNotConnected) {
+		return
+	}
+	s.log.WarnContext(ctx, "SpaceMan: "+what+" failed", "error", secret.Cause(err))
 }
 
 // SourcesFor returns the sources an audience may be told from.

@@ -31,6 +31,7 @@ import (
 	"github.com/aurimasniekis/go-spacemate/internal/chat"
 	"github.com/aurimasniekis/go-spacemate/internal/discord"
 	"github.com/aurimasniekis/go-spacemate/internal/files"
+	"github.com/aurimasniekis/go-spacemate/internal/secret"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
@@ -213,6 +214,7 @@ func (b *Bot) connect(ctx context.Context) error {
 		Down: func(err error) {
 			broken := st
 			broken.State, broken.Error = chat.Failing, err.Error()
+			b.log.Warn("the connection to Discord failed", "error", secret.Cause(err))
 			b.Set(ctx, broken)
 		},
 	}

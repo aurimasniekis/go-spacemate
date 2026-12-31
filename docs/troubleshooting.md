@@ -7,6 +7,7 @@ settings page also says what is wrong with its own connection.
 
 | What you see | What to do |
 | ------------ | ---------- |
+| "SpaceMan could not be reached" | The message says why when it can: the name, the certificate, a refused connection or no answer in time. The server log has the cause. |
 | A token is refused | Make a new one with the [role and permissions](spaceman-integration.md) shown on the page. Tokens expire. |
 | A space is missing in the list | The reading token has no access to it. |
 | A task says "Trying again" | Look at its last error. It goes on by itself when SpaceMan answers. |

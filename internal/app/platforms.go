@@ -99,6 +99,7 @@ func (a *App) checkSpaceMan(ctx context.Context) error {
 	reason := ""
 	if err == nil {
 		if _, err = c.Spaces(ctx); err != nil {
+			a.Spaces.LogFailed(ctx, "the health check", err)
 			reason = spaces.Upstream(err).Error()
 		}
 	} else if !errors.Is(err, spaces.ErrNotConnected) {

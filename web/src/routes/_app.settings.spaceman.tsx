@@ -28,8 +28,8 @@ function SpaceMan() {
           ]}
         />
         {s?.configured && (s.read_error || s.inbox_error) && (
-          <Notice tone="danger" icon title="SpaceMan refused something">
-            {[s.read_error, s.inbox_error].filter(Boolean).join('. ')}
+          <Notice tone="danger" icon title="SpaceMan does not work">
+            {[...new Set([s.read_error, s.inbox_error].filter(Boolean))].join('. ')}. Check the address and the tokens below; the server log says more.
           </Notice>
         )}
       </SettingsSection>

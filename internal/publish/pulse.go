@@ -14,6 +14,7 @@ import (
 	"github.com/aurimasniekis/go-x/outbox"
 
 	"github.com/aurimasniekis/go-spacemate/internal/config"
+	"github.com/aurimasniekis/go-spacemate/internal/secret"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
 )
@@ -106,6 +107,7 @@ func (p *Pulse) ensure(ctx context.Context) (*pulse.Client, error) {
 	c, err := pulse.Connect(cfg.URL, opts...)
 	if err != nil {
 		p.setState(PulseError, err.Error())
+		p.log.WarnContext(ctx, "connect to Pulse", "error", secret.Cause(err))
 		p.conf = "" // try again next time
 		return nil, err
 	}
