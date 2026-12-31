@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -1014,5 +1015,56 @@ func TestChannelMovedToAnotherSpace(t *testing.T) {
 	list := w.up.Inquiries()
 	if len(list) != 2 || list[1].SpaceID != foremanUp || strings.Contains(list[1].Context, "falcons") {
 		t.Errorf("asked %+v", list)
+	}
+}
+
+// The events of a question reach a webhook, and the metric counts it.
+func TestQuestionEventsAndMetric(t *testing.T) {
+	t.Parallel()
+	got := make(chan string, 20)
+	target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got <- string(b)
+	}))
+	t.Cleanup(target.Close)
+	w := asking(t)
+	w.admin.Put(200, "/api/v1/settings/webhooks", map[string]any{"allow_http": true, "allowed_networks": []string{"127.0.0.0/8"}}, nil)
+	w.admin.Want(201, "POST", "/api/v1/webhooks", map[string]any{"name": "Questions", "url": target.URL, "enabled": true, "event_types": []string{"space_question.*"}}, nil)
+	w.Work()
+	w.ask(w.sarah)
+	apptest.Eventually(t, "the question", func() bool { return w.row("state") == "waiting" })
+	metric := func(state string) {
+		t.Helper()
+		res := w.admin.Do(t.Context(), "GET", "/metrics", nil, nil)
+		b, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if want := `spacemate_space_questions{state="` + state + `"} 1`; !strings.Contains(string(b), want) {
+			t.Errorf("no %s", want)
+		}
+	}
+	metric("waiting")
+	w.up.Answer(w.up.Inquiries()[0].ID, "A week.")
+	w.follow()
+	metric("ended")
+
+	// The events say which question and which space, and nothing of what was said.
+	seen := map[string]bool{}
+	for !seen["space_question.asked"] || !seen["space_question.answered"] {
+		select {
+		case body := <-got:
+			for _, kind := range []string{"space_question.asked", "space_question.answered"} {
+				if strings.Contains(body, kind) {
+					seen[kind] = true
+					if !strings.Contains(body, w.row("id")) || !strings.Contains(body, w.orbit.ID) {
+						t.Errorf("%s: %s", kind, body)
+					}
+				}
+			}
+			if strings.Contains(body, question) || strings.Contains(body, "A week.") {
+				t.Errorf("an event says what was said: %s", body)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("delivered %v", seen)
+		}
 	}
 }
