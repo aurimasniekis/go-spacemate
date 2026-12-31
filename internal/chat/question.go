@@ -691,6 +691,13 @@ func askedLine(q *spaceQuestion, in Incoming) string {
 	return fmt.Sprintf("I asked the project's space: “%s”. The answer comes %s, usually within minutes.", unlinked(oneLine(q.question, maxQuestion)), where)
 }
 
+// gaveUp reports whether a question was canceled, as it can be while the answer
+// that asked it is still being made.
+func (s *Service) gaveUp(ctx context.Context, id string) (yes bool) {
+	err := s.st.Read().QueryRowContext(ctx, `SELECT state = 'canceling' OR outcome = 'canceled' FROM space_questions WHERE id = ?`, id).Scan(&yes)
+	return err == nil && yes
+}
+
 // questionKey is how the keys of messages about questions start. Whether they
 // may be posted is looked up again directly before.
 const questionKey = "question:"

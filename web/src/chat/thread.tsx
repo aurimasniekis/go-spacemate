@@ -83,6 +83,8 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
     end.current?.scrollIntoView({ block: 'nearest' })
   }, [count])
   const cancel = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/cancel', { path: { id: t.id } }), invalidate: [['conversations']] })
+  // Only the question: an answer that is being made has Stop.
+  const giveUp = useAppMutation({ mutationFn: () => api.post('/conversations/{id}/cancel', { path: { id: t.id }, query: { question: true } }), invalidate: [['conversations']] })
   const remove = useSenderMutation({ mutationFn: () => api.delete('/conversations/{id}', { path: { id: t.id } }), success: 'The conversation was deleted.', invalidate: [['conversations']], onSuccess: () => client.removeQueries({ queryKey: conversationQuery(t.id).queryKey }) })
   // Only from the page of the deleted one: this is not called once it has been left.
   const deleteIt = () => remove.mutate(undefined, { onSuccess: () => void navigate({ to: '/conversations', replace: true }) })
@@ -119,7 +121,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
       <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} role="log" aria-label="Discussion">
         <ol className="mx-auto grid max-w-3xl gap-4 p-4">
           {t.messages?.map((m) => <Message key={m.id} m={m} conversation={t.id} links={!inspecting} external={t.platform !== 'web'} request={t.requests?.find((r) => r.message_id === m.id)} />)}
-          {t.question && <Waiting question={t.question} />}
+          {t.question && <Waiting question={t.question} canceling={giveUp.isPending} onCancel={t.mine && t.platform === 'web' && !inspecting ? () => giveUp.mutate() : undefined} />}
           {(t.working || draft.text) && (
             <li className="flex gap-3">
               <BotMark />
@@ -163,7 +165,7 @@ function Shown({ thread: t, back, inspecting, problem }: { thread: Thread; back?
 }
 
 /** The question to the project's space that has no answer yet. No model is at work: the answer comes as a message of its own. */
-function Waiting({ question: q }: { question: NonNullable<Thread['question']> }) {
+function Waiting({ question: q, canceling, onCancel }: { question: NonNullable<Thread['question']>; canceling: boolean; onCancel?: () => void }) {
   const title = q.state === 'approval' ? 'Waiting for a member of the space to allow a question' : q.state === 'asking' ? "Asking the project's space" : "Waiting for the project's space"
   return (
     <li className="grid gap-1 rounded-md border border-dashed border-default px-3 py-2" aria-label={title}>
@@ -175,6 +177,11 @@ function Waiting({ question: q }: { question: NonNullable<Thread['question']> })
         <Text size="meta" tone="secondary">
           Somebody checks the answer first. That can take up to three days.
         </Text>
+      )}
+      {onCancel && (
+        <Button size="sm" className="justify-self-start" loading={canceling} onClick={onCancel}>
+          Cancel the question
+        </Button>
       )}
     </li>
   )

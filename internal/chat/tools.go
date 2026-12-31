@@ -99,7 +99,7 @@ func (x *session) madeText(ctx context.Context) string {
 	for _, t := range append(slices.Clone(x.earlier), x.made...) {
 		out = append(out, fmt.Sprintf("I proposed [%s](%s): %s\n\n%s", t.Key, x.s.board.Link(t), t.Title, x.s.filesLine(ctx, t.ID)))
 	}
-	if line := askedLine(x.question, x.inv.in); line != "" {
+	if line := askedLine(x.question, x.inv.in); line != "" && !x.s.gaveUp(ctx, x.question.id) {
 		out = append(out, line)
 	}
 	return strings.Join(out, "\n")
@@ -131,7 +131,7 @@ func (x *session) footer(ctx context.Context, answer string) string {
 	if len(x.read) > 0 {
 		b.WriteString("\n\nSources: " + strings.Join(x.read, ", "))
 	}
-	if line := askedLine(x.question, x.inv.in); line != "" {
+	if line := askedLine(x.question, x.inv.in); line != "" && !x.s.gaveUp(ctx, x.question.id) {
 		b.WriteString("\n\n" + line)
 	}
 	return b.String()

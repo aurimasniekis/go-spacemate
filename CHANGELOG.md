@@ -7,8 +7,9 @@ This project follows [Semantic Versioning](https://semver.org).
 - The assistant can ask a project's space in SpaceMan what the board and the
   documents do not answer, and posts the answer later in the same conversation.
   In an open channel a member of the space can allow the question of somebody
-  else with a reaction. It needs a third token; without one nothing changes. Not
-  tried with a real SpaceMan yet
+  else with a reaction. On the web a waiting question can be canceled. Asking
+  needs a third token; without one nothing changes. Not tried with a real
+  SpaceMan yet
 - Terraform contract 1.1.0: whoever pins its digest must change the pin. The next
   plan shows a difference for managed `assistant` settings, which one apply
   settles

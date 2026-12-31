@@ -5700,7 +5700,10 @@ paths:
       x-mcp-permission: assistant:use
   /conversations/{id}/cancel:
     post:
-      description: Requires `assistant:use`.
+      description: |-
+        Also cancels the questions to the project's space, unless only those are to go.
+
+        Requires `assistant:use`.
       operationId: cancel-answer
       parameters:
         - in: path
@@ -5708,6 +5711,13 @@ paths:
           required: true
           schema:
             type: string
+        - description: Cancel only the question to the project's space. An answer being made goes on.
+          explode: false
+          in: query
+          name: question
+          schema:
+            description: Cancel only the question to the project's space. An answer being made goes on.
+            type: boolean
       responses:
         "204":
           description: No Content

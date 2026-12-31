@@ -586,13 +586,20 @@ func (s *Service) operations(ops *httpapi.Operations) {
 			}
 			return show(ctx, c.ID)
 		})
-	httpapi.Add(ops, huma.Operation{OperationID: "cancel-answer", Method: http.MethodPost, Path: "/conversations/{id}/cancel", Summary: "Stop the answer being made", Tags: tags, Extensions: byHand()}, use,
-		func(ctx context.Context, in *httpapi.ByID) (*struct{}, error) {
+	httpapi.Add(ops, huma.Operation{OperationID: "cancel-answer", Method: http.MethodPost, Path: "/conversations/{id}/cancel", Summary: "Stop the answer being made", Description: "Also cancels the questions to the project's space, unless only those are to go.", Tags: tags, Extensions: byHand()}, use,
+		func(ctx context.Context, in *struct {
+			httpapi.ByID
+			Question bool `query:"question" doc:"Cancel only the question to the project's space. An answer being made goes on."`
+		}) (*struct{}, error) {
 			_, c, err := s.opened(ctx, in.ID)
 			if err == nil && !c.Mine {
 				err = apperr.New(apperr.CodeForbidden, "this is not your conversation")
 			}
-			if err == nil {
+			switch {
+			case err != nil:
+			case in.Question:
+				err = s.cancelQuestions(ctx, c.ID)
+			default:
 				_, err = s.cancel(ctx, c.ID, "")
 			}
 			return nil, err

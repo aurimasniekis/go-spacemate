@@ -363,6 +363,30 @@ func TestCanceledQuestion(t *testing.T) {
 	}
 }
 
+// Canceling only the question leaves the answer that is being made, which does
+// not promise an answer of the space any more.
+func TestCanceledQuestionAlone(t *testing.T) {
+	t.Parallel()
+	w := asking(t)
+	asked, canceled := make(chan struct{}), make(chan struct{})
+	w.brain.Think(func(turn *apptest.Turn) string {
+		turn.Call("ask_project", map[string]any{"question": question})
+		close(asked)
+		<-canceled
+		return "The documents do not say it."
+	})
+	w.Work()
+	th := w.start(w.sarah, "how long?")
+	<-asked
+	w.sarah.Want(204, "POST", "/api/v1/conversations/"+th.ID+"/cancel?question=true", nil, nil)
+	close(canceled)
+	th = w.answered(w.sarah, th.ID, 1)
+	if text := last(th); text != "The documents do not say it." || th.Question != nil {
+		t.Errorf("%q, %+v", text, th.Question)
+	}
+	apptest.Eventually(t, "the end there", func() bool { return w.row("outcome") == "canceled" && w.up.Inquiries()[0].State == "cancelled" })
+}
+
 // The pace of looking, by the clock.
 func TestPaceOfLooking(t *testing.T) {
 	t.Parallel()

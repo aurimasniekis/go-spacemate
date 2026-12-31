@@ -553,11 +553,7 @@ func (s *Service) cancel(ctx context.Context, conversation, except string) (int,
 			return err
 		}
 		// Also what a project's space was asked, whose answer nobody wants now.
-		if _, err := tx.ExecContext(ctx, `UPDATE space_questions SET state = 'canceling', next_attempt_at = 0 WHERE conversation_id = ? AND state IN ('approval', 'asking', 'waiting')`, conversation); err != nil {
-			return err
-		}
-		tx.AfterCommit(func() { kick(s.wakeQuestions) })
-		return s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: conversation})
+		return s.stopQuestions(ctx, tx, conversation)
 	})
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -567,6 +563,19 @@ func (s *Service) cancel(ctx context.Context, conversation, except string) (int,
 		}
 	}
 	return len(ids), err
+}
+
+// cancelQuestions cancels only what a conversation asked a project's space.
+func (s *Service) cancelQuestions(ctx context.Context, conversation string) error {
+	return s.st.Tx(ctx, "question.cancel", func(tx *sqlitedb.Tx) error { return s.stopQuestions(ctx, tx, conversation) })
+}
+
+func (s *Service) stopQuestions(ctx context.Context, tx *sqlitedb.Tx, conversation string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE space_questions SET state = 'canceling', next_attempt_at = 0 WHERE conversation_id = ? AND state IN ('approval', 'asking', 'waiting')`, conversation); err != nil {
+		return err
+	}
+	tx.AfterCommit(func() { kick(s.wakeQuestions) })
+	return s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: conversation})
 }
 
 type outgoing struct {

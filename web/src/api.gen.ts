@@ -698,7 +698,9 @@ export interface paths {
         put?: never;
         /**
          * Stop the answer being made
-         * @description Requires `assistant:use`.
+         * @description Also cancels the questions to the project's space, unless only those are to go.
+         *
+         *     Requires `assistant:use`.
          */
         post: operations["cancel-answer"];
         delete?: never;
@@ -5523,7 +5525,10 @@ export interface operations {
     };
     "cancel-answer": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Cancel only the question to the project's space. An answer being made goes on. */
+                question?: boolean;
+            };
             header?: never;
             path: {
                 id: string;
