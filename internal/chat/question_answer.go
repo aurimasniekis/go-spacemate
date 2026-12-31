@@ -140,7 +140,9 @@ func (s *Service) nextQuestion(ctx context.Context) (called, found bool, err err
 	switch {
 	case q.state == needsApproval:
 		return false, true, s.endQuietly(ctx, q, notApproved)
-	case q.state == isCanceling && (q.inquiry == "" || age > lostAfter):
+	// One stopped while it was being sent may have arrived: it is asked for
+	// once more with the same key, to get the ID to cancel.
+	case q.state == isCanceling && (age > lostAfter || q.inquiry == "" && (never || q.asked.IsZero() || q.question == "" || age > askAgainFor)):
 		return false, true, s.endQuietly(ctx, q, wasCanceled)
 	case q.state == isAsking && age > askAgainFor && never:
 		return false, true, s.settle(ctx, q, ending{outcome: notAsked, text: "The question was not asked. SpaceMan could not be reached."})
@@ -157,6 +159,9 @@ func (s *Service) nextQuestion(ctx context.Context) (called, found bool, err err
 	}
 	if wait := s.upstream.rest(client.Fingerprint(), now); wait > 0 {
 		return false, true, s.postpone(ctx, q, wait)
+	}
+	if q.state == isCanceling && q.inquiry == "" {
+		return true, true, s.findCanceled(ctx, client, q, now)
 	}
 	if q.state == isAsking {
 		if q.credential != client.Fingerprint() {
@@ -186,6 +191,34 @@ func (s *Service) nextQuestion(ctx context.Context) (called, found bool, err err
 		}
 	}
 	return true, true, s.look(ctx, client, q, now)
+}
+
+// findCanceled asks again for a question that was stopped before its ID was
+// known. SpaceMan answers a repeated key with the first inquiry, which is
+// canceled next.
+func (s *Service) findCanceled(ctx context.Context, client *spaceman.Client, q spaceQuestion, now time.Time) error {
+	if q.credential != client.Fingerprint() {
+		// The key is another one for the new token.
+		return s.endQuietly(ctx, q, wasCanceled)
+	}
+	one, cancel := context.WithTimeout(ctx, askFor)
+	got, err := client.Ask(one, q.upstream, q.id, spaceman.NewInquiry{Question: q.question, Context: q.context, CorrelationID: q.id, Level: q.level})
+	cancel()
+	if stops := ctx.Err(); stops != nil {
+		return stops
+	}
+	if err != nil {
+		if certainlyNot(err) || spaceman.Status(err) == 409 {
+			return s.endQuietly(ctx, q, wasCanceled)
+		}
+		wait := max(s.upstream.troubled(client.Fingerprint(), err, now), retryAfter(err))
+		_, uerr := s.st.Write().ExecContext(ctx, `UPDATE space_questions SET next_attempt_at = ?, last_error = ? WHERE id = ? AND state = 'canceling'`,
+			now.Add(wait).UnixMilli(), clean(secret.Cause(err), 500), q.id)
+		return uerr
+	}
+	s.upstream.reached()
+	_, err = s.st.Write().ExecContext(ctx, `UPDATE space_questions SET inquiry_id = ?, context = '', next_attempt_at = ? WHERE id = ? AND state = 'canceling'`, got.ID, now.UnixMilli(), q.id)
+	return err
 }
 
 func lost(why string) ending {

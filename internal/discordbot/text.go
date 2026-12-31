@@ -162,17 +162,20 @@ func start(s string, n int) string {
 
 // split cuts a text into at most most parts of at most limit UTF-16 units:
 // between paragraphs if it can, else between lines, else between words. A code
-// block that is cut is closed, and opened again in the next part. What is left
+// block that is cut is closed, and opened again in the next part, and a quoted
+// line that is cut goes on quoted. What is left
 // after the last part is dropped, and the part says so.
 func split(text string, limit, most int) []string {
 	const cut = "\n\n… (cut: too long for Discord)"
 	text = strings.ToValidUTF8(text, "?")
 	var out []string
-	open := "" // the block that goes on
+	open := ""  // the block that goes on
+	again := "" // what a line that is cut starts with in the next part
 	for {
 		if open != "" {
 			text = open + "\n" + text
 		}
+		text = again + text
 		if units(text) <= limit {
 			return append(out, text)
 		}
@@ -181,7 +184,13 @@ func split(text string, limit, most int) []string {
 		if last {
 			room -= units(cut)
 		}
-		part, rest := cutAt(start(text, room), text, len(open))
+		part, rest := cutAt(start(text, room), text, len(open)+len(again))
+		// The rest of a quoted line is quoted too, or it would look like
+		// SpaceMate's own words.
+		again = ""
+		if rest != "" && text[len(text)-len(rest)-1] != '\n' && strings.HasPrefix(part[strings.LastIndexByte(part, '\n')+1:], "> ") {
+			again = "> "
+		}
 		if open = opened(part); open != "" {
 			part += "\n" + fence
 			// The block may end right here.

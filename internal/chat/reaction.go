@@ -24,7 +24,7 @@ type Reactor interface {
 // reaction, so it costs next to nothing and tells the platform nothing. An
 // empty channel is for a platform whose message IDs are unique everywhere.
 func (s *Service) Offered(ctx context.Context, platform, installation, channel, id string) (on Posted, emoji string, ok bool, err error) {
-	rows, err := s.st.Read().QueryContext(ctx, `SELECT approval_message FROM space_questions WHERE state = 'approval' AND approval_message <> ''`)
+	rows, err := s.st.Read().QueryContext(ctx, `SELECT approval_message FROM space_questions WHERE state = 'approval' AND state <> 'ended' AND approval_message <> ''`)
 	list, err := store.Collect(rows, err, func(r *sql.Rows) (key string, err error) { return key, r.Scan(&key) })
 	if err != nil {
 		return on, "", false, err

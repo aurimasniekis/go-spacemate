@@ -356,8 +356,10 @@ func TestCanceledQuestion(t *testing.T) {
 	w.sarah.Want(204, "POST", "/api/v1/conversations/"+th.ID+"/cancel", nil, nil)
 	close(stopped)
 	apptest.Eventually(t, "the third end", func() bool { return w.row("outcome") == "canceled" })
-	if w.row("inquiry_id") != "" {
-		apptest.Eventually(t, "the end there", func() bool { return w.up.Inquiries()[2].State == "cancelled" })
+	// It had arrived: it is asked for once more and canceled there.
+	apptest.Eventually(t, "the end there", func() bool { return w.up.Inquiries()[2].State == "cancelled" })
+	if w.row("inquiry_id") == "" || w.row("context") != "" || len(w.up.Inquiries()) != 3 {
+		t.Errorf("kept %q for %d questions", w.row("inquiry_id"), len(w.up.Inquiries()))
 	}
 }
 
