@@ -102,8 +102,8 @@ take three days; that is said once.
 | The space declines, fails or does not get to it within an hour | why, in words |
 | SpaceMan is not reachable | the question is sent again for ten minutes, then it says that it is not certain it arrived |
 | SpaceMan takes no questions for the space, or refuses | that it was not asked |
-| **Cancel the question** on the web, under the waiting question | nothing; only the question is canceled, and an answer that is being made goes on |
-| Stop on the web while an answer is being made, or `cancel` in a direct message | nothing; the answer and the question are canceled |
+| **Cancel the question** on the web, under the waiting question | the conversation says that it was canceled; only the question is canceled, and an answer that is being made goes on |
+| Stop on the web while an answer is being made, or `cancel` in a direct message | the answer and the question are canceled, and the conversation on the web says so of the question |
 
 ### Limits
 

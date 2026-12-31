@@ -575,8 +575,16 @@ func (s *Service) cancelQuestions(ctx context.Context, conversation string) erro
 }
 
 func (s *Service) stopQuestions(ctx context.Context, tx *sqlitedb.Tx, conversation string) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE space_questions SET state = 'canceling', next_attempt_at = 0 WHERE conversation_id = ? AND state IN ('approval', 'asking', 'waiting')`, conversation); err != nil {
+	rows, err := tx.QueryContext(ctx, `UPDATE space_questions SET state = 'canceling', next_attempt_at = 0 WHERE conversation_id = ? AND state IN ('approval', 'asking', 'waiting') RETURNING id`, conversation)
+	ids, err := store.Collect(rows, err, func(r *sql.Rows) (id string, err error) { err = r.Scan(&id); return id, err })
+	if err != nil {
 		return err
+	}
+	// An answer above may still say that one comes here.
+	if len(ids) > 0 {
+		if err := saveMessage(ctx, tx, conversation, "notice", Message{ID: questionKey + ids[0] + ":canceled", AuthorName: "SpaceMate", Kind: Assistant, Text: "The question to the project's space was canceled, so no answer comes from it.", At: tx.Now()}); err != nil {
+			return err
+		}
 	}
 	tx.AfterCommit(func() { kick(s.wakeQuestions) })
 	return s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: conversation})

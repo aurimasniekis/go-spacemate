@@ -30,9 +30,36 @@ test('a waiting question is canceled from its line', async ({ page }, info) => {
   await expect(cancel).toBeVisible()
   await goodPage(page)
   await picture(page, `question-${info.project.name}-cancel`)
-  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/cancel'))
-  await cancel.click()
-  // Only the question, whatever the assistant is doing by then.
-  expect(new URL((await sent).url()).search).toBe('?question=true')
+  // The answer waits, so that a second Enter comes while the request is on its way.
+  const sent: string[] = []
+  let answer = () => {}
+  const held = new Promise<void>((done) => (answer = done))
+  await page.route('**/api/v1/conversations/*/cancel*', async (route) => {
+    sent.push(new URL(route.request().url()).search)
+    await held
+    await route.continue()
+  })
+  const box = page.getByRole('textbox', { name: 'Message' })
+  // Two presses of Enter in one go, before anything is drawn again, and one
+  // more while the button is busy.
+  await cancel.focus()
+  await cancel.evaluate((b: HTMLButtonElement) => {
+    b.click()
+    b.click()
+  })
+  await expect.poll(() => sent.length).toBe(1)
+  await page.keyboard.press('Enter')
+  answer()
   await expect(line).toHaveCount(0)
+  await expect(box).toBeFocused()
+  // Only the question, whatever the assistant is doing by then, and only once.
+  expect(sent).toEqual(['?question=true'])
+  const log = page.getByRole('log', { name: 'Discussion' })
+  const said = log.getByText("The question to the project's space was canceled, so no answer comes from it.")
+  await expect(said).toBeVisible()
+  await page.reload()
+  await expect(said).toBeVisible()
+  await expect(line).toHaveCount(0)
+  await goodPage(page)
+  await picture(page, `question-${info.project.name}-canceled`)
 })

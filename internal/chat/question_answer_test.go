@@ -338,7 +338,8 @@ func TestCanceledQuestion(t *testing.T) {
 		}
 	}
 	w.sarah.Want(200, "GET", "/api/v1/conversations/"+th.ID, nil, &th)
-	if len(w.up.Inquiries()) != 2 || len(th.Messages) != 2 {
+	// The conversation says so once, under the answer that told of one to come.
+	if len(w.up.Inquiries()) != 2 || len(th.Messages) != 3 || th.Messages[2].Role != "notice" || last(th) != "The question to the project's space was canceled, so no answer comes from it." {
 		t.Errorf("the conversation has %+v", th.Messages)
 	}
 
