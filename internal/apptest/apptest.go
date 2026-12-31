@@ -250,7 +250,14 @@ func (c *Client) Put(status int, path string, body, out any) {
 // Eventually waits until ok holds.
 func Eventually(tb testing.TB, what string, ok func() bool) {
 	tb.Helper()
-	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+	Within(tb, 10*time.Second, what, ok)
+}
+
+// Within is Eventually with a limit of its own, for what takes seconds also on a
+// fast machine.
+func Within(tb testing.TB, limit time.Duration, what string, ok func() bool) {
+	tb.Helper()
+	for deadline := time.Now().Add(limit); !ok(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			tb.Fatalf("%s did not happen", what)
 		}

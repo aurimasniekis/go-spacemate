@@ -53,9 +53,16 @@ func TestReconnect(t *testing.T) {
 // A connection without an answer to a heartbeat is dead.
 func TestSilence(t *testing.T) {
 	t.Parallel()
-	w := setup(t, func(d *discordtest.Server) { d.Beats(100*time.Millisecond, false) })
-	apptest.Eventually(t, "a new connection", func() bool { _, resumed := w.discord.Sessions(); return resumed > 0 })
-	w.discord.Beats(100*time.Millisecond, true)
+	w := setup(t)
+	// The next connection hears nothing back. The drop resumes once, the
+	// silence a second time.
+	w.discord.Beats(100*time.Millisecond, false)
+	w.discord.Drop(0)
+	apptest.Eventually(t, "a new connection", func() bool { _, resumed := w.discord.Sessions(); return resumed > 1 })
+	// Beats far apart, so that a slow answer on a busy machine does not end the
+	// connection that takes the request.
+	w.discord.Beats(time.Minute, true)
+	w.discord.Drop(0)
 	w.discord.Tell(dev, by(sarah, at+"are you there?"))
 	w.sent(1)
 }
