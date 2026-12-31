@@ -279,14 +279,31 @@ func clock(at, now time.Time, zone *time.Location) string {
 	return at.Format("15:04")
 }
 
-// pending says in words that a conversation has an open question; empty: none.
-func pending(ctx context.Context, q settings.Querier, conversation string) (string, error) {
-	var text string
-	err := q.QueryRowContext(ctx, `SELECT question FROM space_questions WHERE conversation_id = ? AND state IN ('asking', 'waiting') LIMIT 1`, conversation).Scan(&text)
-	if errors.Is(err, sql.ErrNoRows) {
+// pending says in words why the open question of a conversation keeps it from
+// asking space; empty: none does. A direct message goes from one space to
+// another and its person still waits for the answer, so it does, without a word
+// of it. In a channel one of another space does not: see cancelMoved.
+func pending(ctx context.Context, q settings.Querier, conversation, space string, private bool) (string, error) {
+	var text, of string
+	err := q.QueryRowContext(ctx, `SELECT question, space_id FROM space_questions WHERE conversation_id = ?1 AND state IN ('asking', 'waiting') AND (?2 OR space_id = ?3)
+		ORDER BY space_id = ?3 DESC LIMIT 1`, conversation, private, space).Scan(&text, &of)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
 		return "", nil
+	case err != nil:
+		return "", err
+	case of != space:
+		return "A question to another project is still open. You can wait for its answer, or stop it with cancel.", nil
 	}
-	return fmt.Sprintf("I already asked: “%s”. The answer comes here.", oneLine(text, 300)), err
+	return fmt.Sprintf("I already asked: “%s”. The answer comes here.", oneLine(text, 300)), nil
+}
+
+// cancelMoved cancels what a channel still asks another space than the one it
+// asks now, after it was moved: that answer would be withheld anyway.
+func (s *Service) cancelMoved(ctx context.Context, tx *sqlitedb.Tx, conversation, space string) error {
+	tx.AfterCommit(func() { kick(s.wakeQuestions) })
+	_, err := tx.ExecContext(ctx, `UPDATE space_questions SET state = 'canceling', next_attempt_at = 0 WHERE conversation_id = ? AND space_id <> ? AND state IN ('asking', 'waiting')`, conversation, space)
+	return err
 }
 
 func placeOf(in Incoming) string {
@@ -441,7 +458,7 @@ func (s *Service) askProject(ctx context.Context, x *session, question, backgrou
 		if p.why != "" {
 			return not(apperr.CodeForbidden, p.why)
 		}
-		if why, err := pending(ctx, tx, q.conversation); err != nil {
+		if why, err := pending(ctx, tx, q.conversation, p.space.ID, in.Private); err != nil {
 			return err
 		} else if why != "" {
 			return not(apperr.CodeConflict, why)
@@ -470,6 +487,11 @@ func (s *Service) askProject(ctx context.Context, x *session, question, backgrou
 				return not(apperr.CodeRateLimited, why)
 			}
 			q.state, q.attempts, q.credential, due, asked = needsApproval, 0, "", now.Add(approvalFor), nil
+		}
+		if !in.Private {
+			if err := s.cancelMoved(ctx, tx, q.conversation, q.space); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO space_questions (id, invocation_id, conversation_id, space_id, upstream_space, asker, place, level, question, context, state, credential, attempts,
 			next_attempt_at, created_at, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, q.id, q.invocation, q.conversation, q.space, q.upstream, q.asker, q.place, q.level, q.question, q.context,
@@ -769,7 +791,7 @@ func (s *Service) Approve(ctx context.Context, on Posted, by spaces.Person) (boo
 			why, passing = "SpaceMan does not accept SpaceMate's token. An administrator has to look at it.", true
 		}
 		for _, check := range []func() (string, error){
-			func() (string, error) { return pending(ctx, tx, q.conversation) },
+			func() (string, error) { return pending(ctx, tx, q.conversation, q.space, in.Private) },
 			func() (string, error) { return s.limit(ctx, tx, q.asker, q.place, zone) },
 		} {
 			if why == "" {
@@ -790,6 +812,10 @@ func (s *Service) Approve(ctx context.Context, on Posted, by spaces.Person) (boo
 		}
 		// Never more than was shown to be asked, and never more than today.
 		q.level, q.upstream = min(spaces.ParseLevel(q.level), p.level).String(), p.space.UpstreamID
+		// A member only ever allows in a channel.
+		if err := s.cancelMoved(ctx, tx, q.conversation, q.space); err != nil {
+			return err
+		}
 		if done, err = store.Changed(ctx, tx, `UPDATE space_questions SET state = 'asking', approver = ?, level = ?, upstream_space = ?, credential = ?, attempts = 0, asked_at = ?, next_attempt_at = ?
 			WHERE id = ? AND state = 'approval'`, q.approver, q.level, q.upstream, fingerprint, now.UnixMilli(), now.UnixMilli(), q.id); err != nil || !done {
 			return err

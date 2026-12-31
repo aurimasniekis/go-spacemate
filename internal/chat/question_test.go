@@ -1018,6 +1018,92 @@ func TestChannelMovedToAnotherSpace(t *testing.T) {
 	}
 }
 
+// The open question of a channel that was moved is canceled when the assistant
+// asks a new one, and its words reach neither the model nor the new space.
+func TestOpenQuestionAfterAMove(t *testing.T) {
+	t.Parallel()
+	w := asking(t)
+	w.exec(`INSERT INTO space_members (space_id, user_id, role, created_at) SELECT s.id, u.id, 'contributor', 1 FROM spaces s, users u WHERE s.slug = 'foreman' AND u.username = 'sarah'`)
+	var mu sync.Mutex
+	log := []chat.Message{}
+	w.slack.shows(func() chat.History { mu.Lock(); defer mu.Unlock(); return chat.History{Messages: slices.Clone(log)} })
+	w.Work()
+	say := func(text string) {
+		in := w.request(chat.Slack, "USARAH", func(in *chat.Incoming) { in.ThreadID, in.To.ThreadID = "7.1", "7.1" })
+		in.Message.Text = text
+		mu.Lock()
+		log = append(log, in.Message)
+		mu.Unlock()
+		w.accept(in)
+	}
+	const old = "Which falcons does the export keep?"
+	w.asks(old, nil)
+	say("tell me about the export")
+
+	w.exec(`UPDATE chat_bindings SET space_id = (SELECT id FROM spaces WHERE slug = 'foreman') WHERE platform = 'slack'`)
+	// A request that asks nothing leaves it.
+	w.brain.Think(func(*apptest.Turn) string { return "Nothing to ask." })
+	say("thanks")
+	if s := w.row("state"); s != "waiting" {
+		t.Fatalf("after a request that asked nothing: %s", s)
+	}
+	// The assistant repeats what the tool told it.
+	w.brain.Think(func(turn *apptest.Turn) string {
+		return "The tool said: " + turn.Call("ask_project", map[string]any{"question": "What does it export?"})
+	})
+	say("what does it export?")
+	apptest.Eventually(t, "what was said about it", func() bool { return len(w.slack.all("The tool said:")) == 1 })
+	post := w.slack.all("The tool said:")[0]
+	mu.Lock()
+	log = append(log, chat.Message{ID: post.id, AuthorID: "BOT", Kind: chat.Assistant, Text: post.text, At: time.Now().UTC()})
+	mu.Unlock()
+	w.follow()
+	if list := w.up.Inquiries(); len(list) != 2 || list[0].State != "cancelled" || list[1].SpaceID != foremanUp {
+		t.Errorf("asked %+v; said %s", list, post.text)
+	}
+
+	say("and what else?")
+	if p := w.brain.Last().Prompt; strings.Contains(p, "falcons") || !strings.Contains(p, "The tool said:") {
+		t.Errorf("prompt: %s", p)
+	}
+	for _, q := range w.up.Inquiries()[1:] {
+		if strings.Contains(q.Question+q.Context, "falcons") {
+			t.Errorf("asked %+v", q)
+		}
+	}
+}
+
+// A direct message keeps the question its person waits for when they turn to
+// another space, and says of it only that it is there.
+func TestOpenQuestionInADirectMessage(t *testing.T) {
+	t.Parallel()
+	w := asking(t)
+	w.exec(`INSERT INTO space_members (space_id, user_id, role, created_at) SELECT s.id, u.id, 'contributor', 1 FROM spaces s, users u WHERE s.slug = 'foreman' AND u.username = 'sarah'`)
+	w.Work()
+	say := func(text string) {
+		in := w.request(chat.Slack, "USARAH", direct)
+		in.Command, in.Message.Text = chat.Plain(text)
+		in.Args, in.Message.Text = in.Message.Text, text
+		w.accept(in)
+	}
+	const old = "Which falcons does the export keep?"
+	w.asks(old, nil)
+	say("space orbit")
+	say("tell me about the export")
+	say("space foreman")
+	w.asks("What does it export?", nil)
+	say("what does it export?")
+	if told := w.heard(); !strings.Contains(told, "A question to another project is still open") || strings.Contains(told, "falcons") || strings.Contains(strings.ToLower(told), "orbit") {
+		t.Errorf("told: %s", told)
+	}
+	if s := w.row("state"); s != "waiting" || len(w.up.Inquiries()) != 1 {
+		t.Fatalf("%s, %+v", s, w.up.Inquiries())
+	}
+	w.up.Answer(w.up.Inquiries()[0].ID, "Orbit keeps them all.")
+	w.follow()
+	apptest.Eventually(t, "the answer", func() bool { return len(w.slack.all("Orbit keeps them all.")) == 1 })
+}
+
 // The events of a question reach a webhook, and the metric counts it.
 func TestQuestionEventsAndMetric(t *testing.T) {
 	t.Parallel()

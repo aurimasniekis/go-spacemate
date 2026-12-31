@@ -44,6 +44,10 @@ level or where the answer goes. It gets one question for each request.
 - Nobody can, where the level is below **Board and project summary**, where
   part of the discussion could not be read, or while the conversation has an open
   question.
+- A direct message can go from one project to another. An open question stays:
+  its answer still comes, and until then another project is not asked there.
+- After a channel was moved to another space, the first question there cancels
+  the one that is still open for the old space.
 
 ### What goes to SpaceMan
 
