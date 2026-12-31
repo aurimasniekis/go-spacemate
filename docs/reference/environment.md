@@ -39,3 +39,5 @@
 | `SPACEMATE_FEATURES_WEBHOOKS` | `features.webhooks` | boolean | `false` | Posting events to webhooks. |
 | `SPACEMATE_FEATURES_TERRALINK` | `features.terralink` | boolean | `true` | Managing the server with Terraform through TerraLink. |
 | `SPACEMATE_FEATURES_METRICS` | `features.metrics` | boolean | `true` | Prometheus metrics at /metrics. |
+| `SPACEMATE_CLAUDE_DIR` | `claude.dir` | string |  | Directory to download Claude Code into, for the assistant. A directory of its own, in no backup. Empty: nothing is downloaded and claude is taken from the PATH. The program under Settings, Assistant goes before both. |
+| `SPACEMATE_CLAUDE_VERSION` | `claude.version` | string | `stable` | Claude Code to download into claude.dir: stable, latest or an exact version such as 2.1.351. |

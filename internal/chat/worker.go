@@ -519,6 +519,10 @@ func (s *Service) converse(ctx context.Context, inv invocation, cfg settings.Ass
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			why = "This took too long, so I stopped."
 		}
+		var not *NotReady
+		if errors.As(err, &not) {
+			why = not.Say
+		}
 		// What was proposed before the failure exists: say so.
 		keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()

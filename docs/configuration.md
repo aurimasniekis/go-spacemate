@@ -90,12 +90,20 @@ a key may be left, the text is not marked as checked.
 Give the server at least 1 GB of memory. In trials with files and images at the
 limits, crafted ones too and sent together, it needed up to about 550 MB, and its
 limits add up to about 800 MB. The assistant runs Claude Code, which needs memory
-of its own.
+of its own: in our trial one process took about 150 MB up to the sign-in, an
+answer needs more, and several run at once, as many as Settings, Assistant,
+**Answers at the same time** says.
 
 Other systems have limits of their own. A Telegram bot downloads at most 20 MB.
 SpaceMan takes 20 files with a task, and files of 25 MB unless its administrator
 allows more. Then set the same under Settings, SpaceMan: a task with a larger file
 is not sent before a reviewer decided about it.
+
+## Claude Code
+
+`SPACEMATE_CLAUDE_DIR` and `SPACEMATE_CLAUDE_VERSION` say whether and which
+Claude Code the server [downloads](claude-headless.md#the-download). They are not
+under Settings, because they are about the machine.
 
 ## Secrets
 

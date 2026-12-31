@@ -17,7 +17,9 @@ settings page also says what is wrong with its own connection.
 
 | What you see | What to do |
 | ------------ | ---------- |
-| "is not installed on the server" | Build the image with Claude Code (`docker compose up --build`), or install Claude Code and enter its path. |
+| "is not installed on the server" | Set `SPACEMATE_CLAUDE_DIR` so that it is [downloaded](claude-headless.md#the-download), or install Claude Code and enter its path. |
+| "Claude Code … is being downloaded" | Wait, and ask again. |
+| "Claude Code could not be downloaded" | **Try it** shows the cause: `downloads.claude.ai` cannot be reached, the disk is full, the directory cannot be written, or there is no such version. SpaceMate tries again by itself. |
 | It cannot answer right now | Press **Try it** under Settings, Assistant; it shows the reason. |
 | It says it has no access to that | Raise the level of the space and of the channel, and choose [documents](inquiry-role.md). |
 | It does not know a document | Look at the pattern: `docs/*.md` does not match `docs/api/x.md`. |

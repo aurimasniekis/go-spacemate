@@ -210,6 +210,18 @@ type Answer struct {
 	CostUSD                   float64
 }
 
+// NotReady is the error of a Runtime that cannot run yet, such as while its
+// program is downloaded. Say is what the chat says then; Err is the cause.
+type NotReady struct {
+	Say string
+	Err error
+}
+
+func (e *NotReady) Error() string { return e.Err.Error() }
+
+// Unwrap returns the cause.
+func (e *NotReady) Unwrap() error { return e.Err }
+
 // Runtime asks a model. It must give it no tools but those of the job.
 type Runtime interface {
 	Ask(ctx context.Context, cfg settings.AssistantValues, job Job) (Answer, error)

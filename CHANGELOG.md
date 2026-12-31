@@ -16,6 +16,17 @@ This project follows [Semantic Versioning](https://semver.org).
 - Upgrading changes the database. A large one takes a few seconds and needs free
   space for the write-ahead log: about 270 MB for a database of 390 MB
 
+## 0.1.1 - 2026-12-31
+
+- SpaceMate downloads Claude Code itself, checks it and keeps it up to date, so
+  the published image has a working assistant. `SPACEMATE_CLAUDE_DIR` says where
+  and `SPACEMATE_CLAUDE_VERSION` which (`stable`, `latest` or a version). Claude
+  Code comes from Anthropic under its own terms and isn't part of SpaceMate
+- The image is based on distroless `base-nossl`, because Claude Code needs glibc,
+  and has a second volume, `/claude-code`; allow 1.5 GB for it
+- The `claude` image target is gone. If you built it, use the default image with
+  the second volume: see "Upgrade" in the installation guide
+
 ## 0.1.0 - 2026-12-31
 
 First version.

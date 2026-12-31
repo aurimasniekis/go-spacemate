@@ -3,11 +3,7 @@
 # page asks for the one-time token from "docker compose logs spacemate".
 services:
   spacemate:
-    build:
-      context: .
-      # With Claude Code for the assistant. Without this line the image has only
-      # SpaceMate, which is enough for boards and approvals.
-      target: claude
+    build: .
     ports:
       - "127.0.0.1:8090:8090"
     environment:
@@ -19,6 +15,9 @@ services:
       # volume: SPACEMATE_SECRETS_MASTER_KEY or SPACEMATE_SECRETS_MASTER_KEY_FILE.
     volumes:
       - spacemate-data:/data
+      # Claude Code, which the server downloads once the assistant is on. It is
+      # no part of a backup: an empty volume is filled again.
+      - spacemate-claude:/claude-code
     read_only: true
     tmpfs:
       - /tmp
@@ -29,3 +28,4 @@ services:
 
 volumes:
   spacemate-data:
+  spacemate-claude:

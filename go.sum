@@ -30,6 +30,8 @@ github.com/aurimasniekis/go-x/buildinfo v0.1.0 h1:9Iao6zqPo7pBTqsJHmkcP39mtFeZYS
 github.com/aurimasniekis/go-x/buildinfo v0.1.0/go.mod h1:Ckx8dvktYao3wGaj0vuY5weQliZ79XKXOfuW4xUbHGc=
 github.com/aurimasniekis/go-x/changefeed v0.4.0 h1:d6a3elQrCefNZcjcjx+DMeRpU08slogJOAT42CZlc+k=
 github.com/aurimasniekis/go-x/changefeed v0.4.0/go.mod h1:WEc04iJXVyBPR6EoHgVR/vw/yOhcBB1Q+AeP73AvFpg=
+github.com/aurimasniekis/go-x/claude/dist v0.1.2 h1:rcz0OMFyGzl5Fx03LdkF4eV6LlKMvTVixf4/VS/CGUU=
+github.com/aurimasniekis/go-x/claude/dist v0.1.2/go.mod h1:fX3YqTv+0+fupIOWdLLJu9iZdmBCr5wI0cgpOH7rhAs=
 github.com/aurimasniekis/go-x/claude/headless v0.5.1 h1:isgmW5Bj7ma7JBEbH2o/U2cwHPGJrGCxSl7yu7LjfUQ=
 github.com/aurimasniekis/go-x/claude/headless v0.5.1/go.mod h1:vpq4lums1LkoBa5aC/u2g7IRF9uED6p7Tle58wVp9HU=
 github.com/aurimasniekis/go-x/claude/hooks v0.3.0 h1:oQBcQ23sOk729WG8B8P0DQRypPeBaEnSz4HeEkDglQw=

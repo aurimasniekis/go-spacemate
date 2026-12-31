@@ -472,3 +472,15 @@ func TestDeletionTakesTheFiles(t *testing.T) {
 		}
 	}
 }
+
+// A runtime that is not ready says in the chat why, and not the cause.
+func TestNotReady(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
+	w.Work()
+	w.brain.Fail(&chat.NotReady{Say: "I am still downloading.", Err: errors.New("dial tcp 10.0.0.9: refused")})
+	th := w.answered(w.sarah, w.start(w.sarah, "hello?").ID, 1)
+	if answer := th.Messages[len(th.Messages)-1].Text; !strings.Contains(answer, "I am still downloading.") || strings.Contains(answer, "10.0.0.9") {
+		t.Errorf("answered %q", answer)
+	}
+}
