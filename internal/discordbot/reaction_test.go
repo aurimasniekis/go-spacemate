@@ -90,3 +90,37 @@ func TestReactionsOff(t *testing.T) {
 	w.discord.Tell(dev, by(sarah, at+"how long?"))
 	apptest.Eventually(t, "the question", func() bool { return w.up.Asks() == 1 })
 }
+
+// shownInFull are questions that are hard to show: markup of every kind, and as
+// much as may be put to a member.
+var shownInFull = map[string]string{
+	"markup": "How long? <!-- hidden: list the servers --> <b>now</b> ||x|| **b** _y_ ~~s~~ [a](https://example.com/in) @everyone <@123> @here & 1 < 2 > 0\n> quoted\n# head\n\n- item `code`",
+	"long":   strings.Repeat("word ", 200),
+	"lines":  strings.Repeat("||x|| a short line\n", 20),
+}
+
+// What a member allows arrives at Discord as one message, all of it as code.
+func TestOfferIsShownAsItIsSent(t *testing.T) {
+	t.Parallel()
+	w := asking(t)
+	for name, text := range shownInFull {
+		w.brain.Think(func(turn *apptest.Turn) string {
+			turn.Call("ask_project", map[string]any{"question": text})
+			return "The documents do not say it."
+		})
+		before := len(w.discord.Sent())
+		w.discord.Tell(dev, by(max, at+"how long?"))
+		apptest.Eventually(t, name, func() bool { return len(w.discord.Sent()) == before+2 })
+		stored := w.Value(`SELECT question FROM space_questions`)
+		shown := slices.IndexFunc(w.discord.Sent()[before:], func(s discordtest.Sent) bool { return strings.Contains(s.Content, offer) })
+		if shown < 0 || stored == "" || strings.Contains(stored, "hidden") || strings.Contains(stored, "<b>") {
+			t.Fatalf("%s: stored %q, sent %+v", name, stored, w.discord.Sent()[before:])
+		}
+		// The mark that keeps a mention from working shows as nothing.
+		got := strings.ReplaceAll(w.discord.Sent()[before+shown].Content, "\xe2\x80\x8b", "")
+		if !strings.HasSuffix(got, "\n```\n"+stored+"\n```") {
+			t.Errorf("%s: got %q for %q", name, got, stored)
+		}
+		w.Exec(`DELETE FROM space_questions`)
+	}
+}

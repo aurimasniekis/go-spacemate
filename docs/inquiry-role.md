@@ -53,16 +53,23 @@ assistant writes, and, for a question that follows up, the question before with
 its answer. Credentials are removed. Files and pictures are not sent.
 
 The assistant words the question, so something of the discussion that the
-question does not need can reach the people who run the space. The question is
-shown word for word under the answer. In a direct message, what was said about
+question does not need can reach the people who run the space. HTML, comments
+and characters that show as nothing are taken out before it is kept or sent. The
+question is shown under the answer. In a direct message, what was said about
 another space is left out.
 
 ### When a member has to allow it
 
 The bot shows the question and says that a member of the space can allow it with
-a reaction: ✅, or the emoji of Settings, Assistant. **Only the shown text goes
-out**: no background and no earlier question or answer. A question that cannot
-be shown in full is not offered.
+a reaction: ✅, or the emoji of Settings, Assistant. **What the member allows is
+the shown text, and only that is sent**: no background and no earlier question or
+answer. It is shown as a block of code, so that nothing in it is formatted,
+hidden or folded.
+
+A question is offered only when all of it fits in that one message: at most 1,000
+characters in at most 20 lines, without three backticks in a row. Emoji and
+`<` and `@` count for more, so a question made mostly of them has to be
+shorter. Otherwise the assistant is told to ask a shorter one.
 
 The one who reacts must have a linked, active account that is a member of the
 space. Other reactions do nothing. One reaction sends exactly that question,

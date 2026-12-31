@@ -549,7 +549,17 @@ func plain(text string) string {
 	// In code a tag is only text, such as a type with its parameter.
 	var b strings.Builder
 	at := 0
-	tags := func(s string) string { return tagRE.ReplaceAllString(commentRE.ReplaceAllString(s, ""), "") }
+	tags := func(s string) string {
+		// Taking one out can make another of what is left around it.
+		for range 8 {
+			next := tagRE.ReplaceAllString(commentRE.ReplaceAllString(s, ""), "")
+			if next == s {
+				return s
+			}
+			s = next
+		}
+		return strings.ReplaceAll(s, "<", "") // nested on purpose
+	}
 	for _, code := range fenceRE.FindAllStringIndex(text, -1) {
 		b.WriteString(tags(text[at:code[0]]) + text[code[0]:code[1]])
 		at = code[1]

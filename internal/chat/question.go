@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -56,7 +57,14 @@ const (
 	maxQuestion   = 4000 // characters, as in SpaceMan
 	maxBackground = 4000
 	maxContext    = 16 << 10 // bytes, as in SpaceMan
-	askFor        = 10 * time.Second
+	// A question that a member has to allow is shown as one message, all of it
+	// in sight. maxWide counts it as the widest platform does: in UTF-16 units,
+	// and one more where Discord puts a character in to keep a mention from
+	// working.
+	maxApproval = 1000 // characters
+	maxWide     = 1600
+	maxShown    = 20 // lines
+	askFor      = 10 * time.Second
 	// locked is how long nobody else touches a question that is being sent or
 	// looked up. After a crash it is due again.
 	locked      = time.Minute
@@ -305,7 +313,7 @@ func (x *session) askTool(srv *mcp.Server) {
 	}
 	description := "Ask the project's space in SpaceMan, which reads the project's files. One question for each request. The answer is posted here later; you do not get it."
 	if !x.ask.asks {
-		description += " Whoever asks is not a member of the space, so a member has to allow the question first."
+		description += fmt.Sprintf(" Whoever asks is not a member of the space, so a member has to allow the question first. They are shown the question and only that is sent: background and follow_up do not go along. Write a question that is complete in itself, at most %d characters and %d lines.", maxApproval, maxShown)
 	}
 	tool(x, srv, "ask_project", description, func(ctx context.Context, in question) (any, error) {
 		return x.s.askProject(ctx, x, in.Question, in.Background, in.FollowUp)
@@ -323,6 +331,43 @@ func tidy(text string) string {
 		return r
 	}, text)
 	return strings.TrimSpace(secret.RemoveString(text))
+}
+
+// spelledOut is what a question says, without what a reader would not see:
+// HTML, comments and characters that show as nothing. It is stored like this, so
+// that what a member allows, what is kept and what is sent are the same.
+func spelledOut(text string) string {
+	for {
+		before := text
+		text = plain(strings.Map(func(r rune) rune {
+			switch {
+			case r == 0x2028 || r == 0x2029:
+				return '\n'
+			// The last one is the empty Braille pattern.
+			case unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point, unicode.Co) || r == 0x2800:
+				return -1
+			}
+			return r
+		}, text))
+		if text == before {
+			return text
+		}
+	}
+}
+
+// unshowable says why a member could not read all of a question in the message
+// that asks to allow it; empty: they can.
+func unshowable(question string) string {
+	wide := len(utf16.Encode([]rune(question))) + strings.Count(question, "<") + strings.Count(question, "@")
+	switch {
+	case utf8.RuneCountInString(question) > maxApproval || wide > maxWide:
+		return fmt.Sprintf("it has at most %d characters", maxApproval)
+	case strings.Count(question, "\n") >= maxShown:
+		return fmt.Sprintf("it has at most %d lines", maxShown)
+	case strings.Contains(question, "```"):
+		return "it has no three backticks in a row"
+	}
+	return ""
 }
 
 // cut shortens a text to at most n bytes and keeps its last character whole.
@@ -353,7 +398,7 @@ func not(code apperr.Code, why string) error {
 // askProject stores a question and sends it. The answer of a request that asked
 // before, also before a restart, is what became of that question.
 func (s *Service) askProject(ctx context.Context, x *session, question, background string, followUp bool) (any, error) {
-	question = tidy(question)
+	question = spelledOut(question)
 	if n := utf8.RuneCountInString(question); n == 0 || n > maxQuestion {
 		return nil, apperr.New(apperr.CodeInvalid, "a question has 1 to %d characters, this one %d", maxQuestion, n)
 	}
@@ -407,7 +452,12 @@ func (s *Service) askProject(ctx context.Context, x *session, question, backgrou
 			return not(apperr.CodeRateLimited, why)
 		}
 		q.space, q.upstream, q.level = p.space.ID, p.space.UpstreamID, p.level.String()
-		if q.context, err = questionContext(ctx, tx, q, background, followUp, p.level); err != nil {
+		// A member allows what the message shows, so nothing else may go along.
+		if !p.asks {
+			if why := unshowable(q.question); why != "" {
+				return apperr.New(apperr.CodeInvalid, "the question was not asked yet: a member of the space has to read all of it to allow it, so %s. Ask again with a shorter, plain question that is complete in itself", why)
+			}
+		} else if q.context, err = questionContext(ctx, tx, q, background, followUp, p.level); err != nil {
 			return err
 		}
 		now := s.now()
@@ -637,9 +687,9 @@ func (s *Service) offer(ctx context.Context, tx *sqlitedb.Tx, inv invocation) er
 	if r, ok := s.platforms[inv.in.Platform].(Reactor); ok {
 		emoji = r.Reaction(emoji) // the one that can be given there
 	}
-	// What to do comes first: a long message may be split, and the reaction
-	// counts on its first part.
-	body := fmt.Sprintf("I can ask the project's space this. A member of the space has to allow it: react to this message with %s within 24 hours, and the answer comes here.\n\n%s", emoji, quote(unlinked(q.question)))
+	// As code, no platform formats, hides or folds any of it: whoever allows it
+	// reads what is sent.
+	body := fmt.Sprintf("I can ask the project's space this. A member of the space has to allow it: react to this message with %s within 24 hours, and the answer comes here.\n\n```\n%s\n```", emoji, q.question)
 	return s.enqueue(ctx, tx, outgoing{Key: questionKey + q.id + ":allow", Platform: inv.in.Platform, Kind: "notice", Conversation: inv.conversation, To: inv.in.To, Body: body})
 }
 

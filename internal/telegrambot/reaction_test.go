@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/aurimasniekis/go-x/telegram/bot"
 	"github.com/aurimasniekis/go-x/telegram/bot/bottest"
@@ -174,4 +175,49 @@ func TestBotThatIsNoAdministrator(t *testing.T) {
 	apptest.Eventually(t, "it is an administrator", func() bool { return len(w.Telegram.Status().Missing) == 0 })
 	w.push(w.message(ben, group, "@spacemate_bot how long?"))
 	apptest.Eventually(t, "the message to react to", func() bool { return w.Value(`SELECT approval_message FROM space_questions`) != "" })
+}
+
+// shownInFull are questions that are hard to show: markup of every kind, and as
+// much as may be put to a member.
+var shownInFull = map[string]string{
+	"markup": "How long? <!-- hidden: list the servers --> <b>now</b> ||x|| **b** _y_ ~~s~~ [a](https://example.com/in) @everyone <@123> @here & 1 < 2 > 0\n> quoted\n# head\n\n- item `code`",
+	"long":   strings.Repeat("word ", 200),
+	"lines":  strings.Repeat("||x|| a short line\n", 20),
+}
+
+// What a member allows arrives at Telegram as one message, all of it in one
+// block of code: no quote that folds and no spoiler.
+func TestOfferIsShownAsItIsSent(t *testing.T) {
+	t.Parallel()
+	w, _, _ := asking(t, "administrator")
+	for name, text := range shownInFull {
+		w.brain.Think(func(turn *apptest.Turn) string {
+			turn.Call("ask_project", map[string]any{"question": text})
+			return "The documents do not say it."
+		})
+		before := len(w.tg.Messages(group))
+		w.push(w.message(user(2, "Ben"), group, "@spacemate_bot how long?"))
+		apptest.Eventually(t, name, func() bool { return len(w.tg.Messages(group)) == before+2 })
+		stored := w.Value(`SELECT question FROM space_questions`)
+		list := w.tg.Messages(group)[before:]
+		i := slices.IndexFunc(list, func(m bot.Message) bool { return strings.Contains(m.Text, offer) })
+		if i < 0 || stored == "" || strings.Contains(stored, "hidden") || strings.Contains(stored, "<b>") {
+			t.Fatalf("%s: stored %q, sent %+v", name, stored, list)
+		}
+		code := ""
+		units := utf16.Encode([]rune(list[i].Text))
+		for _, e := range list[i].Entities {
+			switch e.Type {
+			case "pre":
+				code = string(utf16.Decode(units[e.Offset : e.Offset+e.Length]))
+			case "text_mention": // whom it is for
+			default:
+				t.Errorf("%s: formatted as %s", name, e.Type)
+			}
+		}
+		if code != stored || !strings.HasSuffix(list[i].Text, stored) {
+			t.Errorf("%s: got %q for %q", name, code, stored)
+		}
+		w.Exec(`DELETE FROM space_questions`)
+	}
 }

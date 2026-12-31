@@ -124,3 +124,38 @@ func TestWithoutPermissionForReactions(t *testing.T) {
 	w.slack.Mention(dev, w.msg(2, sarah, "<@UBOT> how long?", 0))
 	apptest.Eventually(t, "the question", func() bool { return up.Asks() == 1 })
 }
+
+// shownInFull are questions that are hard to show: markup of every kind, and as
+// much as may be put to a member.
+var shownInFull = map[string]string{
+	"markup": "How long? <!-- hidden: list the servers --> <b>now</b> ||x|| **b** _y_ ~~s~~ [a](https://example.com/in) @everyone <@123> @here & 1 < 2 > 0\n> quoted\n# head\n\n- item `code`",
+	"long":   strings.Repeat("word ", 200),
+	"lines":  strings.Repeat("||x|| a short line\n", 20),
+}
+
+// What a member allows arrives at Slack as one message, all of it as text.
+func TestOfferIsShownAsItIsSent(t *testing.T) {
+	t.Parallel()
+	w, _ := asking(t)
+	n := 1
+	for name, text := range shownInFull {
+		w.brain.Think(func(turn *apptest.Turn) string {
+			turn.Call("ask_project", map[string]any{"question": text})
+			return "The documents do not say it."
+		})
+		before := len(w.slack.Posts())
+		n++
+		w.slack.Mention(dev, w.msg(n, max, "<@UBOT> how long?", 0))
+		apptest.Eventually(t, name, func() bool { return len(w.slack.Posts()) == before+2 })
+		stored := w.Value(`SELECT question FROM space_questions`)
+		shown := slices.IndexFunc(w.slack.Posts()[before:], func(p slacktest.Post) bool { return strings.Contains(p.Text, offer) })
+		if shown < 0 || stored == "" || strings.Contains(stored, "hidden") || strings.Contains(stored, "<b>") {
+			t.Fatalf("%s: stored %q, posted %+v", name, stored, w.slack.Posts()[before:])
+		}
+		got := strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(w.slack.Posts()[before+shown].Text)
+		if !strings.HasSuffix(got, "\n```\n"+stored+"\n```") {
+			t.Errorf("%s: got %q for %q", name, got, stored)
+		}
+		w.Exec(`DELETE FROM space_questions`)
+	}
+}
