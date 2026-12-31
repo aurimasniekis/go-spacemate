@@ -5,8 +5,8 @@
 # and publish. DOCKERHUB_TOKEN is a secret of the environment docker-hub, which only
 # tags may use.
 #
-# The image with Claude Code is not published: its licence does not allow that.
-# compose.yaml builds it.
+# The image has no Claude Code: it is Anthropic's, under its own terms. The
+# server downloads it into a volume when the assistant is on.
 name: release
 
 on:

@@ -34,7 +34,7 @@ repository.
 | `internal/board` | tasks, reviews, and the delivery to SpaceMan |
 | `internal/chat` | conversations: whose turn it is, what the assistant reads, its tools |
 | `internal/files` | what a file is, what is removed from it, the limits, and when it goes |
-| `internal/claude` | runs Claude Code for one request |
+| `internal/claude` | runs Claude Code for one request, and downloads it when a directory is given |
 | `internal/slackbot`, `internal/telegrambot`, `internal/discordbot` | when a message is a request, and how an answer looks there |
 | `internal/discord` | a small client for Discord that knows nothing of SpaceMate |
 | `internal/spaceman` | the client of SpaceMan's API |

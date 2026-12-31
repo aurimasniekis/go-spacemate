@@ -1,14 +1,60 @@
 # Claude Code
 
 The assistant is [Claude Code](https://code.claude.com), started for each
-request without a terminal. The image that `docker compose up --build`
-makes contains it. Otherwise install it on the server:
+request without a terminal.
+
+Claude Code is Anthropic's program, under Anthropic's own terms. It is not part
+of SpaceMate, and no image of SpaceMate contains it.
+
+## Where the program comes from
+
+The first of these:
+
+1. the program under Settings, Assistant (**Program**), if you name one;
+2. the one SpaceMate downloads, if `SPACEMATE_CLAUDE_DIR` is set. The published
+   image sets it;
+3. `claude` from the `PATH` of the server.
+
+For the third, install it on the server:
 
 ```sh
 npm install -g @anthropic-ai/claude-code
 ```
 
-If it is not in the `PATH`, say where it is under Settings, Assistant.
+## The download
+
+| Variable | In the file | |
+| -------- | ----------- | - |
+| `SPACEMATE_CLAUDE_DIR` | `claude.dir` | where the versions are kept; in the image `/claude-code` |
+| `SPACEMATE_CLAUDE_VERSION` | `claude.version` | `stable` (the default), `latest` or an exact version such as `2.1.351` |
+
+SpaceMate downloads from Anthropic's release host, `downloads.claude.ai`, over
+HTTPS, and checks the size and SHA-256 of every version against its release
+manifest. It does so once the assistant is turned on, then looks every 15
+minutes for a new version. An update happens beside the requests: they run the
+version that is there until the new one is complete. A request with nothing
+downloaded yet waits within its time limit, and says so if that is not enough.
+
+The directory:
+
+- is one of its own, not the data directory, and belongs in no backup. An empty
+  one is filled again;
+- belongs to the user the server runs as, and no group or other user may write
+  in it, or it is refused. A Kubernetes `fsGroup` makes a volume writable by its
+  group: then point the variable to a directory below the mount, which SpaceMate
+  makes itself;
+- must allow programs to run from it (no `noexec`).
+
+A version is about 320 MB. Two stay, the current one and the one before, and a
+third while a new one downloads: about 1 GB. A version that a long request still
+runs, and those left from following another channel, can stay too, so allow
+1.5 GB.
+
+The program is the glibc or the musl build, whichever fits the system.
+
+If something is wrong, the server starts and boards work all the same. The
+assistant says that it cannot answer, **Try it** shows the cause, and the log has
+it once. SpaceMate tries again by itself.
 
 ## Sign in
 

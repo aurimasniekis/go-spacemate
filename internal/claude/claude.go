@@ -29,7 +29,11 @@ const (
 )
 
 // Runtime runs Claude Code. The zero value is ready.
-type Runtime struct{}
+type Runtime struct {
+	// Program is the downloaded Claude Code, used when the settings name no
+	// other; nil: claude from PATH.
+	Program *Program
+}
 
 // kept is what the process may know of the server's environment. A list of
 // what to remove would miss the next secret.
@@ -64,7 +68,7 @@ func prompt(job chat.Job) headless.Prompt {
 }
 
 // Ask runs one job.
-func (Runtime) Ask(ctx context.Context, cfg settings.AssistantValues, job chat.Job) (a chat.Answer, err error) {
+func (r Runtime) Ask(ctx context.Context, cfg settings.AssistantValues, job chat.Job) (a chat.Answer, err error) {
 	dir, err := os.MkdirTemp("", "spacemate-claude-")
 	if err != nil {
 		return a, err
@@ -89,9 +93,6 @@ func (Runtime) Ask(ctx context.Context, cfg settings.AssistantValues, job chat.J
 	if job.Tools != nil {
 		opts = append(opts, headless.WithSDKMCPServer(server, mcpbridge.New(job.Tools)), headless.WithAllowedTools(prefix+"*"))
 	}
-	if cfg.Binary != "" {
-		opts = append(opts, headless.WithBinary(cfg.Binary))
-	}
 	if cfg.Model != "" {
 		opts = append(opts, headless.WithModel(cfg.Model))
 	}
@@ -112,8 +113,26 @@ func (Runtime) Ask(ctx context.Context, cfg settings.AssistantValues, job chat.J
 			opts = append(opts, headless.WithOAuthToken(cfg.Credential))
 		}
 	}
+	downloaded := false
+	switch {
+	case cfg.Binary != "":
+		opts = append(opts, headless.WithBinary(cfg.Binary))
+	case r.Program != nil:
+		path, release, err := r.Program.Acquire(ctx)
+		if err != nil {
+			return a, err
+		}
+		// Deferred before the process starts, so it runs after it has ended.
+		defer release()
+		downloaded = true
+		// SpaceMate updates it; its own updater has nowhere to write.
+		opts = append(opts, headless.WithBinary(path), headless.WithEnv("DISABLE_AUTOUPDATER", "1"))
+	}
 	s, err := headless.New(opts...).Start(ctx)
 	if err != nil {
+		if downloaded && errors.Is(err, headless.ErrNotFound) {
+			return a, fmt.Errorf("the downloaded Claude Code does not start on this system: %w", err)
+		}
 		return a, explain(err)
 	}
 	// Whatever happens, the process is gone before its directory is.

@@ -82,3 +82,9 @@ features:
   terralink: true
   # Prometheus metrics at /metrics.
   metrics: true
+
+claude:
+  # Directory to download Claude Code into, for the assistant. A directory of its own, in no backup. Empty: nothing is downloaded and claude is taken from the PATH. The program under Settings, Assistant goes before both.
+  dir: ""
+  # Claude Code to download into claude.dir: stable, latest or an exact version such as 2.1.351.
+  version: stable

@@ -92,6 +92,12 @@ limits, crafted ones too and sent together, it needed up to about 550 MB, and it
 limits add up to about 800 MB. The assistant runs Claude Code, which needs memory
 of its own.
 
+## Claude Code
+
+`SPACEMATE_CLAUDE_DIR` and `SPACEMATE_CLAUDE_VERSION` say whether and which
+Claude Code the server [downloads](claude-headless.md#the-download). They are not
+under Settings, because they are about the machine.
+
 Other systems have limits of their own. A Telegram bot downloads at most 20 MB.
 SpaceMan takes 20 files with a task, and files of 25 MB unless its administrator
 allows more. Then set the same under Settings, SpaceMan: a task with a larger file
