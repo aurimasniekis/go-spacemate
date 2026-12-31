@@ -161,13 +161,6 @@ func (u *upstream) refusedToken(fingerprint string) {
 	u.refused = fingerprint
 }
 
-// Reactor is a platform that hears of reactions to the bot's messages and calls
-// Approve. Without it only members of a space can ask it from there.
-type Reactor interface {
-	// Reacts reports whether a reaction to a message at to would be heard.
-	Reacts(ctx context.Context, to Destination) bool
-}
-
 // permission is whether a request may ask the project's space.
 type permission struct {
 	space spaces.Space
@@ -208,7 +201,7 @@ func (s *Service) mayAsk(ctx context.Context, q settings.Querier, scope spaces.S
 	case s.upstream.isOff(p.space.ID, s.now()):
 		return no(true, "the project's space takes no questions")
 	}
-	if p.asks, err = s.spaces.Member(ctx, q, scope.Actor.UserID, p.space.ID); err != nil || p.asks {
+	if p.asks, err = s.spaces.MemberOrManager(ctx, q, scope.Actor.UserID, p.space.ID); err != nil || p.asks {
 		return p, err
 	}
 	cfg, err := settings.Assistant.Get(ctx, q)
@@ -638,9 +631,13 @@ func (s *Service) offer(ctx context.Context, tx *sqlitedb.Tx, inv invocation) er
 	if err != nil {
 		return err
 	}
+	emoji := cfg.QuestionEmoji
+	if r, ok := s.platforms[inv.in.Platform].(Reactor); ok {
+		emoji = r.Reaction(emoji) // the one that can be given there
+	}
 	// What to do comes first: a long message may be split, and the reaction
 	// counts on its first part.
-	body := fmt.Sprintf("I can ask the project's space this. A member of the space has to allow it: react to this message with %s within 24 hours, and the answer comes here.\n\n%s", cfg.QuestionEmoji, quote(unlinked(q.question)))
+	body := fmt.Sprintf("I can ask the project's space this. A member of the space has to allow it: react to this message with %s within 24 hours, and the answer comes here.\n\n%s", emoji, quote(unlinked(q.question)))
 	return s.enqueue(ctx, tx, outgoing{Key: questionKey + q.id + ":allow", Platform: inv.in.Platform, Kind: "notice", Conversation: inv.conversation, To: inv.in.To, Body: body})
 }
 
@@ -691,7 +688,7 @@ func (s *Service) Approve(ctx context.Context, on Posted, by spaces.Person) (boo
 		if err != nil {
 			return err
 		}
-		if ok, err := s.spaces.Member(ctx, tx, member.UserID, q.space); err != nil || !ok {
+		if ok, err := s.spaces.MemberOrManager(ctx, tx, member.UserID, q.space); err != nil || !ok {
 			return err
 		}
 		cfg, err := settings.Assistant.Get(ctx, tx)

@@ -3025,7 +3025,7 @@ components:
           minimum: 0
           type: integer
         question_approval:
-          description: "Let a member of the space allow the question of somebody else in an open channel, with a reaction. Off: only members ask. Left out: on"
+          description: "Let a member of the space allow the question of somebody else in an open channel, with a reaction. Off, or where reactions are not heard: only members ask. Left out: on"
           type:
             - boolean
             - "null"
@@ -3038,7 +3038,7 @@ components:
             - integer
             - "null"
         question_emoji:
-          description: "The reaction that allows a question; empty: ✅"
+          description: "The reaction that allows a question, as the emoji itself; empty: ✅. Telegram does not allow every emoji, ✅ is one it does not: 👍 counts there then. Slack uses ✅ for an emoji whose name is not known. The message that asks for the reaction names the one that counts"
           maxLength: 64
           type: string
         question_person_limit:

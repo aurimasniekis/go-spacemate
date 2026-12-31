@@ -1,0 +1,177 @@
+package telegrambot_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aurimasniekis/go-x/telegram/bot"
+	"github.com/aurimasniekis/go-x/telegram/bot/bottest"
+
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/spaceman/spacemantest"
+)
+
+const offer = "A member of the space has to allow it"
+
+// front adds reactions and getChatMember to the stand-in.
+type front struct {
+	mu        sync.Mutex
+	status    string // of the bot in the group
+	reactions map[int64]any
+}
+
+func (f *front) start(t *testing.T) func(*bottest.Server) string {
+	return func(tg *bottest.Server) string {
+		to, err := url.Parse(tg.URL())
+		if err != nil {
+			t.Fatal(err)
+		}
+		pass := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(to) }, ModifyResponse: f.add, ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			w.WriteHeader(http.StatusBadGateway)
+		}}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, "/getChatMember") {
+				pass.ServeHTTP(w, r)
+				return
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"status": f.status}})
+		}))
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+}
+
+func (f *front) add(res *http.Response) error {
+	if !strings.HasSuffix(res.Request.URL.Path, "/getUpdates") || res.StatusCode != http.StatusOK {
+		return nil
+	}
+	var v struct {
+		OK     bool             `json:"ok"`
+		Result []map[string]any `json:"result"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&v); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range v.Result {
+		if id, ok := u["update_id"].(float64); ok && f.reactions[int64(id)] != nil {
+			u["message_reaction"] = f.reactions[int64(id)]
+		}
+	}
+	b, err := json.Marshal(v)
+	res.Body, res.ContentLength = io.NopCloser(bytes.NewReader(b)), int64(len(b))
+	res.Header.Set("Content-Length", strconv.Itoa(len(b)))
+	return err
+}
+
+// react sends a change of somebody's reactions, and waits until it is taken.
+func (f *front) react(w *world, message int64, who *bot.User, old, now string) {
+	w.t.Helper()
+	list := func(e string) []any {
+		if e == "" {
+			return []any{}
+		}
+		return []any{map[string]any{"type": "emoji", "emoji": e}}
+	}
+	v := map[string]any{"chat": map[string]any{"id": group, "type": "supergroup"}, "message_id": message, "date": time.Now().Unix(), "old_reaction": list(old), "new_reaction": list(now)}
+	if who != nil {
+		v["user"] = who
+	}
+	f.mu.Lock()
+	id := w.tg.PushUpdate(bot.Update{})
+	f.reactions[id] = v
+	f.mu.Unlock()
+	apptest.Eventually(w.t, "the reaction", func() bool {
+		return !slices.ContainsFunc(w.tg.Pending(), func(u bot.Update) bool { return u.UpdateID == id })
+	})
+}
+
+// asking is a group whose assistant can ask the project's space, with Ann as a
+// member of it and Ben as somebody else.
+func asking(t *testing.T, status string) (*world, *front, *spacemantest.Fake) {
+	t.Helper()
+	f := &front{status: status, reactions: map[int64]any{}}
+	w := setup(t, map[string]any{"inquiry_access": "project_summary"}, f.start(t))
+	up := spacemantest.New(spacemantest.Space{ID: "spc_01m9d27ymwed59kcc8p0yftccw", Slug: "orbit", Name: "Orbit", State: "active"})
+	w.admin.Put(200, "/api/v1/settings/spaceman", map[string]any{"url": up.Serve(t), "read_token": spacemantest.ReadToken, "inbox_token": spacemantest.InboxToken, "inquiry_token": spacemantest.AskToken}, nil)
+	w.Exec(`UPDATE spaces SET inquiry_access = 'project_summary'`)
+	w.Person(w.admin, "ann", w.orbit.ID, "telegram", "4242", "1")
+	w.Person(w.admin, "ben", "", "telegram", "4242", "2")
+	w.brain.Think(func(turn *apptest.Turn) string {
+		if slices.Contains(turn.Tools, "ask_project") {
+			turn.Call("ask_project", map[string]any{"question": "How long is an export kept?"})
+		}
+		return "The documents do not say it."
+	})
+	apptest.Eventually(t, "the connection", func() bool { return w.Telegram.Status().State == "connected" })
+	return w, f, up
+}
+
+func TestReactionAllows(t *testing.T) {
+	t.Parallel()
+	w, f, up := asking(t, "administrator")
+	ann, ben := user(1, "Ann"), user(2, "Ben")
+	robot := &bot.User{ID: 3, FirstName: "Robot", IsBot: true}
+	w.Person(w.admin, "robot", w.orbit.ID, "telegram", "4242", "3")
+	w.push(w.message(ben, group, "@spacemate_bot how long?"))
+	apptest.Eventually(t, "the message to react to", func() bool { return w.Value(`SELECT approval_message FROM space_questions`) != "" })
+	w.said(group, 2)
+	list := w.tg.Messages(group)
+	i := slices.IndexFunc(list, func(m bot.Message) bool { return strings.Contains(m.Text, offer) })
+	if i < 0 || !strings.Contains(list[i].Text, "with 👍 within") { // ✅ cannot be given there
+		t.Fatalf("shown %+v", list)
+	}
+	id := list[i].MessageID
+	f.react(w, id, user(9, "Gina"), "", "👍")
+	f.react(w, id, ben, "", "👍")
+	f.react(w, id, robot, "", "👍")
+	f.react(w, id, nil, "", "👍") // anonymous
+	f.react(w, id, ann, "", "🔥")
+	f.react(w, id, ann, "👍", "") // taken back
+	f.react(w, id-1, ann, "", "👍")
+	if w.Value(`SELECT state FROM space_questions`) != "approval" || up.Asks() != 0 {
+		t.Fatal("it was allowed")
+	}
+	f.react(w, id, ann, "", "👍")
+	f.react(w, id, ann, "", "👍")
+	apptest.Eventually(t, "the question", func() bool { return w.Value(`SELECT state FROM space_questions`) == "waiting" })
+	if up.Asks() != 1 || len(w.tg.Messages(group)) != len(list) {
+		t.Errorf("asked %d times, said %+v", up.Asks(), w.tg.Messages(group))
+	}
+}
+
+func TestBotThatIsNoAdministrator(t *testing.T) {
+	t.Parallel()
+	w, f, up := asking(t, "member")
+	ben := user(2, "Ben")
+	if st := w.Telegram.Status(); !slices.Equal(st.Missing, []string{"Orbit people"}) {
+		t.Errorf("missing %v", st.Missing)
+	}
+	w.push(w.message(ben, group, "@spacemate_bot how long?"))
+	w.said(group, 1)
+	if slices.Contains(w.brain.Last().Tools, "ask_project") || w.Value(`SELECT count(*) FROM space_questions`) != "0" || up.Asks() != 0 {
+		t.Error("somebody else can ask")
+	}
+	// Telegram says so when it is made one.
+	f.mu.Lock()
+	f.status = "administrator"
+	f.mu.Unlock()
+	w.tg.PushUpdate(bot.Update{MyChatMember: &bot.ChatMemberUpdated{Chat: bot.Chat{ID: group, Type: "supergroup", Title: "Orbit people"}, From: *ben, NewChatMember: bot.ChatMember{Status: "administrator"}}})
+	apptest.Eventually(t, "it is an administrator", func() bool { return len(w.Telegram.Status().Missing) == 0 })
+	w.push(w.message(ben, group, "@spacemate_bot how long?"))
+	apptest.Eventually(t, "the message to react to", func() bool { return w.Value(`SELECT approval_message FROM space_questions`) != "" })
+}

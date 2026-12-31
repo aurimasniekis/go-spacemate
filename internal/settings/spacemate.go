@@ -89,9 +89,9 @@ type AssistantValues struct {
 	QuestionPersonLimit  *int  `json:"question_person_limit" required:"false" minimum:"0" maximum:"1000" doc:"Questions of one person to projects' spaces in an hour; 0: no limit. Left out: 3"`
 	QuestionChannelLimit *int  `json:"question_channel_limit" required:"false" minimum:"0" maximum:"1000" doc:"Questions from one channel in an hour; 0: no limit. Left out: 5"`
 	QuestionTotalLimit   *int  `json:"question_total_limit" required:"false" minimum:"0" maximum:"1000" doc:"All questions in an hour, to all spaces together, as SpaceMan counts them for the token; 0: no limit. Left out: 10"`
-	QuestionApproval     *bool `json:"question_approval" required:"false" doc:"Let a member of the space allow the question of somebody else in an open channel, with a reaction. Off: only members ask. Left out: on"`
+	QuestionApproval     *bool `json:"question_approval" required:"false" doc:"Let a member of the space allow the question of somebody else in an open channel, with a reaction. Off, or where reactions are not heard: only members ask. Left out: on"`
 	// QuestionEmoji is the reaction itself and not a platform's name for it.
-	QuestionEmoji string `json:"question_emoji" required:"false" maxLength:"64" doc:"The reaction that allows a question; empty: ✅"`
+	QuestionEmoji string `json:"question_emoji" required:"false" maxLength:"64" doc:"The reaction that allows a question, as the emoji itself; empty: ✅. Telegram does not allow every emoji, ✅ is one it does not: 👍 counts there then. Slack uses ✅ for an emoji whose name is not known. The message that asks for the reaction names the one that counts"`
 }
 
 // The defaults of the questions to a project's space. Ten in an hour is what

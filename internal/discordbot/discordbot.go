@@ -201,7 +201,7 @@ func (b *Bot) connect(ctx context.Context) error {
 	b.use(c)
 
 	st := chat.ConnectionStatus{State: chat.Connected, Name: "@" + me.Username, Installation: app.ID}
-	intents := discord.Guilds | discord.GuildMessages | discord.DirectMessages
+	intents := discord.Guilds | discord.GuildMessages | discord.DirectMessages | discord.GuildMessageReactions
 	if c.reads {
 		intents |= discord.MessageContent
 	} else {
@@ -318,6 +318,13 @@ func (b *Bot) event(ctx context.Context, c *connected, e discord.Event) (took bo
 		}
 		took, err = b.message(ctx, c, m)
 		return b.unless(ctx, c, m.ID, m.ChannelID, took, err)
+	case "MESSAGE_REACTION_ADD":
+		var r discord.Reaction
+		if err := json.Unmarshal(e.Data, &r); err != nil {
+			b.log.Warn("a Discord reaction cannot be read")
+			return false, nil //nolint:nilerr // as above
+		}
+		return b.reaction(ctx, c, r)
 	case "INTERACTION_CREATE":
 		var i discord.Interaction
 		if err := json.Unmarshal(e.Data, &i); err != nil {

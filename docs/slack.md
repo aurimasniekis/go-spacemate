@@ -30,6 +30,7 @@ connection, so it needs no public address.
 | `commands` | `/spacemate` and the shortcut |
 | `files:read` | opening files and pictures of a request and its thread; without it all else works |
 | `reactions:write` | the reaction that shows it is working; optional |
+| `reactions:read` | hearing a member [allow a question](#allowing-a-question) of somebody else; optional |
 
 The app does not subscribe to the messages of channels. Slack only sends it
 mentions and direct messages.
@@ -45,6 +46,16 @@ mentions and direct messages.
 | a direct message | works without a mention |
 
 How threads work: [Slack threads](slack-thread-model.md).
+
+## Allowing a question
+
+Somebody who is no member of a space can have the assistant show a question for
+the project's space in a channel. A member allows it by reacting to that message
+with ✅, or the emoji of Settings, Assistant. The app needs the permission
+`reactions:read` and the event `reaction_added`. An app that was installed
+earlier needs both: add them under **OAuth & Permissions** and **Event
+Subscriptions**, and install the app again. Without them only members ask.
+Settings, Slack shows a missing permission. It cannot see a missing event.
 
 ## Slack's limits
 

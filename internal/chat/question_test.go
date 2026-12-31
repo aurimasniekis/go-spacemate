@@ -35,6 +35,7 @@ type posted struct {
 
 func (p *desk) Working(context.Context, chat.Incoming)        {}
 func (p *desk) Reacts(context.Context, chat.Destination) bool { return p.reacts.Load() }
+func (p *desk) Reaction(emoji string) string                  { return emoji }
 func (p *desk) Send(_ context.Context, to chat.Destination, text string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -286,7 +287,7 @@ func TestAskingIsOffered(t *testing.T) {
 	}{
 		{"a member on the web", web(w.sarah), true, nil, nil},
 		{"a member in a channel", slack("USARAH"), true, nil, nil},
-		{"an administrator who is no member", web(w.admin), false, nil, nil},
+		{"an administrator, who could become a member", web(w.admin), true, nil, nil},
 		{"somebody else in a channel, whom a member can help", slack("URITA"), true, nil, nil},
 		{"somebody else, where nobody hears of reactions", slack("URITA"), false, func() { w.slack.reacts.Store(false) }, func() { w.slack.reacts.Store(true) }},
 		{"somebody else with a command only they see", slack("URITA", command), false, nil, nil},
@@ -697,7 +698,6 @@ func TestApproval(t *testing.T) {
 	t.Parallel()
 	w := asking(t)
 	w.Work()
-	w.linked(chat.Slack, "UADMIN", "admin")
 	text := "How long is an export kept? See [this](https://example.com/hidden)."
 	w.asks(text, nil)
 	msg := w.proposed("URITA")
@@ -711,7 +711,7 @@ func TestApproval(t *testing.T) {
 	if len(w.slack.all("I asked the project's space")) != 0 {
 		t.Error("it says that it asked")
 	}
-	for name, by := range map[string][2]string{"whoever asked": {msg, "URITA"}, "a stranger": {msg, "UNOBODY"}, "an administrator who is no member": {msg, "UADMIN"}, "another message": {"p1", "USARAH"}, "no message": {"", "USARAH"}} {
+	for name, by := range map[string][2]string{"whoever asked": {msg, "URITA"}, "a stranger": {msg, "UNOBODY"}, "another message": {"p1", "USARAH"}, "no message": {"", "USARAH"}} {
 		if w.react(by[0], by[1]) || w.row("state") != "approval" {
 			t.Errorf("%s allowed it", name)
 		}
@@ -815,6 +815,47 @@ func TestApprovalLooksAgain(t *testing.T) {
 				t.Errorf("said %+v", said)
 			}
 		})
+	}
+}
+
+// An administrator can make themselves a member at any time, so they count.
+func TestAdministratorAllows(t *testing.T) {
+	t.Parallel()
+	w := asking(t)
+	w.Work()
+	w.linked(chat.Slack, "UADMIN", "admin")
+	msg := w.proposed("URITA")
+	w.exec(`UPDATE users SET disabled = 1 WHERE username = 'admin'`)
+	if w.react(msg, "UADMIN") {
+		t.Error("a disabled account allowed it")
+	}
+	w.exec(`UPDATE users SET disabled = 0 WHERE username = 'admin'`)
+	if !w.react(msg, "UADMIN") {
+		t.Fatal("an administrator could not allow it")
+	}
+	apptest.Eventually(t, "the question", func() bool { return w.row("state") == "waiting" })
+	w.up.Answer(w.up.Inquiries()[0].ID, "A week.")
+	w.follow()
+	apptest.Eventually(t, "the answer", func() bool { return len(w.slack.all("A week.")) == 1 })
+	// And asks directly, with an answer that arrives.
+	w.accept(w.request(chat.Slack, "UADMIN"))
+	if !strings.Contains(w.heard(), `"asked":true`) {
+		t.Errorf("heard %s", w.heard())
+	}
+	w.up.Answer(w.up.Inquiries()[1].ID, "A month.")
+	w.follow()
+	apptest.Eventually(t, "the second answer", func() bool { return len(w.slack.all("A month.")) == 1 })
+}
+
+func TestSameEmoji(t *testing.T) {
+	t.Parallel()
+	for _, same := range [][2]string{{"✅", "✅\xef\xb8\x8f"}, {"❤\xef\xb8\x8f", "❤"}, {"👍\xf0\x9f\x8f\xbf", "👍"}, {"✍\xf0\x9f\x8f\xbf", "✍\xef\xb8\x8f"}} {
+		if !chat.SameEmoji(same[0], same[1]) {
+			t.Errorf("%q and %q differ", same[0], same[1])
+		}
+	}
+	if chat.SameEmoji("👍", "👎") || chat.SameEmoji("", "✅") {
+		t.Error("different emoji are the same")
 	}
 }
 

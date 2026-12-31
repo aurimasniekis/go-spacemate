@@ -384,7 +384,7 @@ func TestWithoutContent(t *testing.T) {
 		w.admin.Put(200, "/api/v1/settings/discord", map[string]any{"enabled": on}, nil)
 	}
 	apptest.Eventually(t, "the connection with the intent", func() bool {
-		return w.Discord.Status().State == "connected" && len(w.Discord.Status().Missing) == 0 && w.discord.Intents() == 37377
+		return w.Discord.Status().State == "connected" && len(w.Discord.Status().Missing) == 0 && w.discord.Intents() == 38401
 	})
 }
 

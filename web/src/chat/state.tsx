@@ -39,9 +39,16 @@ export function ConnectionState({ platform }: { platform: keyof typeof installat
           Turn on {c.missing.join(', ')} under Bot in Discord’s developer portal. Then turn the connection off and on again here.
         </Notice>
       )}
-      {!!c.missing?.length && platform !== 'discord' && (
+      {!!c.missing?.length && platform === 'slack' && (
         <Notice tone="warning" icon title="The bot lacks permissions">
           Add {c.missing.join(', ')} to the app and install it again.
+          {c.missing.includes('reactions:read') &&
+            ' Subscribe it to the event reaction_added too. Without them only members of a space can ask it from Slack.'}
+        </Notice>
+      )}
+      {!!c.missing?.length && platform === 'telegram' && (
+        <Notice tone="warning" icon title="Only members can ask the project’s space in some groups">
+          Make the bot an administrator of {c.missing.join(', ')}. Telegram tells only administrators about reactions.
         </Notice>
       )}
     </div>

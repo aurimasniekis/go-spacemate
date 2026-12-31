@@ -44,11 +44,11 @@ const (
 	longest  = 30_000 // Slack cuts at 40,000
 )
 
-// Scopes are what the bot needs. Without the last one it only cannot show
-// that it is working on an answer.
+// Scopes are what the bot needs. Without the last two it only cannot show that
+// it is working on an answer, or hear a member allow a question.
 //
 //nolint:gochecknoglobals // read-only
-var Scopes = []string{"app_mentions:read", "channels:history", "groups:history", "im:history", "channels:read", "groups:read", "users:read", "chat:write", "commands", FilesScope, "reactions:write"}
+var Scopes = []string{"app_mentions:read", "channels:history", "groups:history", "im:history", "channels:read", "groups:read", "users:read", "chat:write", "commands", FilesScope, "reactions:write", ReactionsScope}
 
 // EmailScope is only needed to link people by their e-mail address.
 const EmailScope = "users:read.email"
@@ -79,6 +79,7 @@ type person struct {
 	name    string
 	email   string // confirmed, and only when people are linked by it
 	foreign bool
+	bot     bool
 	at      time.Time
 }
 
@@ -204,6 +205,8 @@ func (b *Bot) event(ctx context.Context, c *connected, sock *socketmode.Client, 
 			err = b.mention(ctx, c, in)
 		case *slackevents.MessageEvent:
 			err = b.direct(ctx, c, in)
+		case *slackevents.ReactionAddedEvent:
+			err = b.reaction(ctx, c, in)
 		}
 	case slack.SlashCommand:
 		err = b.slash(ctx, c, d)
@@ -363,7 +366,7 @@ func (b *Bot) person(ctx context.Context, c *connected, id, team string) person 
 		b.log.Warn("look up a Slack user", "error", err)
 		return person{name: id, foreign: team == "" || team != c.team}
 	}
-	p = person{name: u.Profile.DisplayName, at: time.Now(), foreign: u.IsStranger || u.TeamID != c.team && (c.enterprise == "" || u.Enterprise.EnterpriseID != c.enterprise)}
+	p = person{name: u.Profile.DisplayName, at: time.Now(), bot: u.IsBot, foreign: u.IsStranger || u.TeamID != c.team && (c.enterprise == "" || u.Enterprise.EnterpriseID != c.enterprise)}
 	if c.emails && u.IsEmailConfirmed && !u.IsBot && !p.foreign {
 		p.email = u.Profile.Email
 	}

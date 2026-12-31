@@ -314,7 +314,7 @@ func (s *Service) hears(ctx context.Context, tx *sqlitedb.Tx, q spaceQuestion, i
 		return to, "", "The person may not see this any more.", nil
 	}
 	if q.approver == "" { // a member asked, and may be none now
-		if ok, err := s.spaces.Member(ctx, tx, at.scope.Actor.UserID, q.space); err != nil || !ok {
+		if ok, err := s.spaces.MemberOrManager(ctx, tx, at.scope.Actor.UserID, q.space); err != nil || !ok {
 			return to, "", "The person is not a member of the space any more.", err
 		}
 	}

@@ -44,6 +44,11 @@ type Bot struct {
 	mu  sync.Mutex
 	api *bot.Client
 	me  bot.User
+	// admin says of a chat whether the bot is an administrator there: only then
+	// Telegram tells it about reactions.
+	admin map[int64]bool
+	// unsure is when Telegram last did not say, so it is not asked over and over.
+	unsure map[int64]time.Time
 }
 
 // New returns the adapter and registers it. url replaces the address of the
@@ -69,7 +74,7 @@ func (b *Bot) current() (*bot.Client, bot.User, error) {
 func (b *Bot) use(api *bot.Client, me bot.User) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.api, b.me = api, me
+	b.api, b.me, b.admin, b.unsure = api, me, map[int64]bool{}, map[int64]time.Time{}
 }
 
 func (b *Bot) connect(ctx context.Context) error {
@@ -115,7 +120,7 @@ func (b *Bot) connect(ctx context.Context) error {
 	b.Set(ctx, chat.ConnectionStatus{State: chat.Connected, Name: "@" + me.Username, Installation: strconv.FormatInt(me.ID, 10)})
 	var offset int64
 	for {
-		list, err := api.GetUpdates(ctx, bot.GetUpdatesParams{Offset: offset, Timeout: poll, AllowedUpdates: []string{bot.UpdateMessage, bot.UpdateCallbackQuery, bot.UpdateMyChatMember}})
+		list, err := updates(ctx, api, offset)
 		if err != nil {
 			return err
 		}
@@ -144,8 +149,10 @@ func commands() []bot.BotCommand {
 	}
 }
 
-func (b *Bot) update(ctx context.Context, api *bot.Client, me bot.User, u bot.Update) error {
+func (b *Bot) update(ctx context.Context, api *bot.Client, me bot.User, u update) error {
 	switch {
+	case u.MessageReaction != nil:
+		return b.reaction(ctx, me, u.MessageReaction)
 	case u.Message != nil:
 		return b.message(ctx, me, u.Message)
 	case u.CallbackQuery != nil:
@@ -159,6 +166,7 @@ func (b *Bot) update(ctx context.Context, api *bot.Client, me bot.User, u bot.Up
 // joined records a group the bot was added to, so that an administrator can
 // choose its space before anybody writes there.
 func (b *Bot) joined(ctx context.Context, me bot.User, m *bot.ChatMemberUpdated) error {
+	b.know(m.Chat.ID, m.NewChatMember.Status)
 	if m.Chat.Type != "group" && m.Chat.Type != "supergroup" || m.NewChatMember.Status == "left" || m.NewChatMember.Status == "kicked" {
 		return nil
 	}

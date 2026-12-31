@@ -156,6 +156,17 @@ func (s *Service) Member(ctx context.Context, q querier, userID, spaceID string)
 	return len(roles) > 0 && member != "", err
 }
 
+// MemberOrManager reports whether an active account may ask a space, and let
+// others ask it: its members, and whoever manages spaces and so could make
+// themselves one at any time.
+func (s *Service) MemberOrManager(ctx context.Context, q querier, userID, spaceID string) (bool, error) {
+	roles, member, err := standing(ctx, q, userID, spaceID)
+	if err != nil || len(roles) == 0 {
+		return false, err
+	}
+	return member != "" || s.policy(roles)(identity.SpacesManage), nil
+}
+
 func standing(ctx context.Context, q querier, userID, spaceID string) (roles []string, member string, err error) {
 	var raw string
 	err = q.QueryRowContext(ctx, `SELECT (SELECT json_group_array(role) FROM user_roles WHERE user_id = u.id),

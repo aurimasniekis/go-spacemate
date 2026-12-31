@@ -3578,14 +3578,14 @@ export interface components {
              * @description Requests of one person in an hour; 0: no limit
              */
             person_hourly_limit: number;
-            /** @description Let a member of the space allow the question of somebody else in an open channel, with a reaction. Off: only members ask. Left out: on */
+            /** @description Let a member of the space allow the question of somebody else in an open channel, with a reaction. Off, or where reactions are not heard: only members ask. Left out: on */
             question_approval?: boolean | null;
             /**
              * Format: int64
              * @description Questions from one channel in an hour; 0: no limit. Left out: 5
              */
             question_channel_limit?: number | null;
-            /** @description The reaction that allows a question; empty: ✅ */
+            /** @description The reaction that allows a question, as the emoji itself; empty: ✅. Telegram does not allow every emoji, ✅ is one it does not: 👍 counts there then. Slack uses ✅ for an emoji whose name is not known. The message that asks for the reaction names the one that counts */
             question_emoji?: string;
             /**
              * Format: int64
