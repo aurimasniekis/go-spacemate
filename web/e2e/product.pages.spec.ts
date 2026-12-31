@@ -53,6 +53,32 @@ test("a question to the project's space, waiting and answered", async ({ page },
   }
 })
 
+// The demo has no question that waits for a member or for a check in SpaceMan:
+// the server's answer is changed on the way.
+test("the line of a question that waits for a member, or for a check in SpaceMan", async ({ page }, info) => {
+  await signIn(page, demo('tomas'))
+  for (const [name, change, title, also] of [
+    ['space-approval', { state: 'approval' }, 'Waiting for a member of the space to allow a question', ''],
+    ['space-held', { held: true }, "Waiting for the project's space", 'Somebody checks the answer first.'],
+  ] as const) {
+    await page.route('**/api/v1/conversations/*', async (route) => {
+      const response = await route.fetch()
+      const json = (await response.json()) as { question?: object }
+      if (json.question) Object.assign(json.question, change)
+      await route.fulfill({ response, json })
+    })
+    await page.goto('/conversations')
+    await page.getByRole('link', { name: /whether we can schedule an export/ }).click()
+    const line = page.getByRole('listitem', { name: title })
+    await expect(line.getByRole('status')).toHaveText(title)
+    await expect(line).toContainText('Can an export be scheduled to run every week?')
+    await expect(line).toContainText(also)
+    await goodPage(page)
+    await picture(page, `product-${info.project.name}-${name}`)
+    await page.unrouteAll({ behavior: 'wait' })
+  }
+})
+
 test("the settings say whether the token may ask a project's space", async ({ page }, info) => {
   await signIn(page, demo('admin'))
   await page.goto('/settings/spaceman')
