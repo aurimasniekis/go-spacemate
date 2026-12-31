@@ -93,6 +93,7 @@ type Server struct {
 	// limit answers a method once with 429.
 	limit map[string]int
 	slow  map[string]time.Duration
+	held  map[string]chan struct{}
 	// Scopes is what the bot was allowed.
 	Scopes   string
 	contents map[string]*content
@@ -110,7 +111,7 @@ func New(tb testing.TB) *Server {
 // Start starts it for whoever closes it, such as the demo.
 func Start() *Server {
 	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, robots: map[string]bool{}, emails: map[string]email{}, calls: map[string]int{}, reactions: map[string][]string{}, PageSize: 200,
-		fail: map[string]string{}, slow: map[string]time.Duration{}, limit: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{},
+		fail: map[string]string{}, slow: map[string]time.Duration{}, held: map[string]chan struct{}{}, limit: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{},
 		Scopes: "app_mentions:read,chat:write,users:read,channels:history,files:read,reactions:read"}
 	s.srv = httptest.NewServer(s)
 	return s
@@ -263,6 +264,15 @@ func (s *Server) Slow(method string, d time.Duration) {
 	s.slow[method] = d
 }
 
+// HoldCalls makes the calls of a method wait until release is called.
+func (s *Server) HoldCalls(method string) (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := make(chan struct{})
+	s.held[method] = c
+	return sync.OnceFunc(func() { close(c) })
+}
+
 // Posts returns what the bot sent.
 func (s *Server) Posts() []Post {
 	s.mu.Lock()
@@ -409,8 +419,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		token = r.Form.Get("token")
 	}
 	s.mu.Lock()
-	slow := s.slow[method]
+	slow, held := s.slow[method], s.held[method]
 	s.mu.Unlock()
+	if held != nil {
+		select {
+		case <-held:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	if slow > 0 {
 		select {
 		case <-time.After(slow):

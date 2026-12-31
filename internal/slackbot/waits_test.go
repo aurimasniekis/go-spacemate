@@ -74,7 +74,8 @@ func TestThreadMentionNeverWaits(t *testing.T) {
 func TestThreadWaitingOrder(t *testing.T) {
 	t.Parallel()
 	w := started(t)
-	w.slack.Slow("conversations.replies", time.Second) // longer than taking the mention
+	w.Chat.ReadFor = time.Minute
+	release := w.slack.HoldCalls("conversations.replies")
 	first := w.msg(2, sarah, "the first", 1)
 	w.say(first)
 	w.say(first)
@@ -86,6 +87,7 @@ func TestThreadWaitingOrder(t *testing.T) {
 	w.slack.Drop()
 	apptest.Eventually(t, "the connection", w.slack.Connected)
 	w.say(first)
+	release()
 	w.posts(4)
 	w.quiet(4, 4)
 	var asked []string
@@ -135,19 +137,24 @@ func TestThreadWaitingSecondPerson(t *testing.T) {
 func TestThreadWaitingBounds(t *testing.T) {
 	t.Parallel()
 	w := started(t)
-	w.slack.Slow("conversations.replies", 300*time.Millisecond)
+	w.Chat.ReadFor = time.Minute // readings are held until released
+	release := w.slack.HoldCalls("conversations.replies")
 	for i := range 15 {
 		w.say(w.msg(2+i, sarah, "and more", 1))
 	}
-	// The first reading covers the ten that wait.
-	w.posts(11)
-	w.quiet(11, 11)
 	if !strings.Contains(w.Logs(), "too many wait") {
 		t.Error("nothing was said about what was left alone")
 	}
-	w.Chat.WaitFor = 100 * time.Millisecond
+	release()
+	// The first reading covers the ten that wait.
+	w.posts(11)
+	w.quiet(11, 11)
+	w.Chat.WaitFor = 2 * time.Second
+	release = w.slack.HoldCalls("conversations.replies")
 	w.say(w.msg(30, sarah, "read slowly", 1))
 	w.say(w.msg(31, sarah, "too old by then", 1))
+	time.Sleep(w.Chat.WaitFor + 500*time.Millisecond)
+	release()
 	w.posts(12)
 	w.quiet(12, 12)
 	w.slack.Slow("conversations.replies", time.Minute)

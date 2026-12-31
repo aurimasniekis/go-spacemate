@@ -90,6 +90,7 @@ type Server struct {
 	flags     map[string]int  // of the first response
 	slow      chan struct{}
 	lag       map[string]time.Duration
+	held      map[string]chan struct{}
 	contents  map[string]*content
 	fetched   map[string]int
 	leaked    []string
@@ -107,7 +108,7 @@ type Server struct {
 func New(tb testing.TB) *Server {
 	tb.Helper()
 	s := &Server{tb: tb, guilds: map[string]discord.Guild{}, channels: map[string]discord.Channel{}, messages: map[string][]discord.Message{}, reactions: map[string][]string{}, nonces: map[string]string{}, reads: true, left: 1000, reset: time.Hour,
-		refusals: map[string]*refusal{}, lag: map[string]time.Duration{}, calls: map[string]int{}, pending: map[string]bool{}, flags: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{}, sessions: map[string]*session{}, beats: 40 * time.Second}
+		refusals: map[string]*refusal{}, lag: map[string]time.Duration{}, held: map[string]chan struct{}{}, calls: map[string]int{}, pending: map[string]bool{}, flags: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{}, sessions: map[string]*session{}, beats: 40 * time.Second}
 	s.srv = httptest.NewServer(s)
 	tb.Cleanup(func() { s.Drop(0); s.srv.Close() })
 	return s
@@ -182,6 +183,15 @@ func (s *Server) Limit(call string, seconds float64) {
 func (s *Server) Slow(call string, d time.Duration) {
 	defer s.lock()()
 	s.lag[call] = d
+}
+
+// HoldCalls makes calls wait until release is called: a method and the end of
+// a path, as in Fail.
+func (s *Server) HoldCalls(call string) (release func()) {
+	defer s.lock()()
+	c := make(chan struct{})
+	s.held[call] = c
+	return sync.OnceFunc(func() { close(c) })
 }
 
 // Hold keeps the bot's first responses to commands waiting until release is
@@ -562,6 +572,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			case <-r.Context().Done():
 				return
 			}
+		}
+	}
+	s.mu.Lock()
+	var held chan struct{}
+	for pattern, c := range s.held {
+		if matches(call, pattern) {
+			held = c
+		}
+	}
+	s.mu.Unlock()
+	if held != nil {
+		select {
+		case <-held:
+		case <-r.Context().Done():
+			return
 		}
 	}
 	s.mu.Lock()

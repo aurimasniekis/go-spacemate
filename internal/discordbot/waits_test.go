@@ -71,13 +71,16 @@ func TestThreadMentionStoreFails(t *testing.T) {
 func TestThreadWaitingOrder(t *testing.T) {
 	t.Parallel()
 	w, thread := started(t)
-	w.discord.Slow("GET /messages", time.Second) // longer than taking the mention
+	w.Chat.ReadFor = time.Minute
+	release := w.discord.HoldCalls("GET /messages")
 	first := w.discord.Tell(thread, by(sarah, "the first"))
 	w.discord.Tell(thread, by(sarah, at+"the second"))
 	w.discord.Tell(thread, by(sarah, "the third"))
 	w.discord.Drop(0)
 	w.connected()
 	w.discord.Event("MESSAGE_CREATE", first)
+	apptest.Eventually(t, "the mention", func() bool { return w.count("invocations") == 2 })
+	release()
 	w.sent(4)
 	w.quiet(4, 4)
 	var asked []string
@@ -114,7 +117,7 @@ func TestThreadWaitingSecondPerson(t *testing.T) {
 				want = 3
 				apptest.Eventually(t, "the mention", func() bool { return w.count("invocations") == 4 })
 			}
-			time.Sleep(200 * time.Millisecond)
+			apptest.Eventually(t, "the second person", func() bool { return w.count("conversations WHERE shared = 1") == 1 })
 			close(release)
 			w.sent(want)
 			w.quiet(want, want)
@@ -157,7 +160,7 @@ func TestThreadWaitingAtStop(t *testing.T) {
 		w.discord.Tell(thread, by(sarah, "and more"))
 	}
 	w.discord.Tell(thread, by(sarah, at+"and this?"))
-	time.Sleep(200 * time.Millisecond)
+	apptest.Eventually(t, "the mention", func() bool { return w.count("invocations") == 2 })
 	began := time.Now()
 	w.stop()
 	if took := time.Since(began); took > 3*time.Second {
