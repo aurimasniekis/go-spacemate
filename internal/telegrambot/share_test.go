@@ -193,7 +193,7 @@ func TestReleaseFilesRefused(t *testing.T) {
 	if s != "posted: failed" || !strings.Contains(r.Files[0].Reason, "not enough rights") {
 		t.Errorf("it is %s, %+v", s, r)
 	}
-	if got := w.said(group, 7); !strings.HasSuffix(got.Text, ": A file that belongs to this could not be added here.") {
+	if got := w.said(group, 7); !strings.HasSuffix(got.Text, ": A file could not be posted here. It is on the task page.") {
 		t.Errorf("the group hears %q", got.Text)
 	}
 	// Too early is no refusal.

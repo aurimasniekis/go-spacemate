@@ -233,6 +233,10 @@ type InboxItem struct {
 	// RequesterFiles are what an agent handed over for the linked task. Only
 	// InboxItem has them, from SpaceMan 0.1.35 on, and leaves out an empty list.
 	RequesterFiles RequesterFiles `json:"requester_files"`
+	// TakenBack are the files of the linked task that are not handed over any
+	// more. A SpaceMan after 0.1.35 has the field, also when it is empty, and
+	// then always the list above too.
+	TakenBack TakenBack `json:"requester_files_taken_back"`
 }
 
 // RequesterFiles is the list of an item, read on its own: what cannot be read
@@ -263,6 +267,31 @@ func (l *RequesterFiles) UnmarshalJSON(raw []byte) error {
 		l.Files = append(l.Files, f)
 	}
 	return nil
+}
+
+// TakenBack is the list of files taken back. One that cannot be read as a whole
+// says nothing: what it names is deleted.
+type TakenBack struct {
+	// Sent says that SpaceMan has the field.
+	Sent    bool
+	Entries []TakenBackFile
+}
+
+// UnmarshalJSON never fails.
+func (l *TakenBack) UnmarshalJSON(raw []byte) error {
+	var entries []TakenBackFile
+	if json.Unmarshal(raw, &entries) != nil || entries == nil {
+		*l = TakenBack{}
+		return nil //nolint:nilerr // ignored, as said above
+	}
+	*l = TakenBack{Sent: true, Entries: entries}
+	return nil
+}
+
+// TakenBackFile names a file that somebody took back.
+type TakenBackFile struct {
+	AttachmentID string `json:"attachment_id"`
+	TaskID       string `json:"task_id"`
 }
 
 // RequesterFile is a file handed over for whoever asked. Its name and caption

@@ -775,6 +775,12 @@ func (s *Service) SendNext(ctx context.Context) (bool, error) {
 			if err := s.board.Posted(keep, tx, key, how, reason); err != nil {
 				return err
 			}
+			// A text posted again without its files, because none could go.
+			if how == board.Posted {
+				if err := s.sayMissing(keep, tx, id); err != nil {
+					return err
+				}
+			}
 		}
 		if question {
 			if err := s.told(keep, tx, key, platform, dest, external, state); err != nil {

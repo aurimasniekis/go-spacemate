@@ -66,7 +66,7 @@ func (p *sharer) done(ctx context.Context, what string, list []chat.Upload) (str
 
 func (p *sharer) Send(ctx context.Context, _ chat.Destination, text string) (string, error) {
 	switch {
-	case strings.Contains(text, "could not be added"):
+	case strings.Contains(text, "could not be posted here"):
 		return p.done(ctx, "line: "+text, nil)
 	case !strings.Contains(text, "What came of"):
 		return "1", nil // the answer to the request
@@ -389,15 +389,15 @@ func TestAnswersToSharing(t *testing.T) {
 				}
 				return nil
 			},
-			asked: []string{"text+a.txt b.txt", "text", "a.txt", "b.txt", "line: 2 files that belong to this could not be added here."}},
-		{name: "one file is refused, and the text does not speak of it", text: "It works.", states: "posted: posted failed", why: "No such files here.",
+			asked: []string{"text+a.txt b.txt", "text", "a.txt", "b.txt", "line: 2 files could not be posted here. They are on the task page."}},
+		{name: "one file is refused, and the text does not speak of files", text: "Veikia.", states: "posted: posted failed", why: "No such files here.",
 			answer: func(_ int, what string, _ []chat.Upload) error {
 				if strings.Contains(what, "b.txt") {
 					return no
 				}
 				return nil
 			},
-			asked: []string{"text+a.txt b.txt", "text", "a.txt", "b.txt"}},
+			asked: []string{"text+a.txt b.txt", "text", "a.txt", "b.txt", "line: A file could not be posted here. It is on the task page."}},
 		{name: "everything is refused", text: "See the file.", states: "failed: failed failed", why: "No such files here.",
 			answer: func(int, string, []chat.Upload) error { return no }, asked: []string{"text+a.txt b.txt", "text"}},
 		{name: "the answer is lost", text: "See the file.", states: "unclear: unclear unclear", why: "connection reset",
@@ -457,6 +457,11 @@ func TestAnswersToSharing(t *testing.T) {
 			before = len(p.list())
 			// What is there stays, and only the rest is posted again.
 			if s == "posted: posted failed" {
+				// Refused once more: the thread has heard it.
+				w.resolve(200, task, r, "post_again")
+				w.settled(task)
+				equal(t, "refused again", p.list()[before:], "b.txt", "b.txt")
+				before = len(p.list())
 				p.say(nil)
 				w.resolve(200, task, r, "post_again")
 				if _, s := w.settled(task); s != "posted: posted posted" {
@@ -503,7 +508,8 @@ func TestFilesThatCannotGoThereAnyMore(t *testing.T) {
 	t.Parallel()
 	w := setup(t)
 	p := newSharer()
-	w.Work()
+	stop := sync.OnceFunc(w.StartJobs(context.Background()))
+	t.Cleanup(func() { stop() })
 	task, list := w.given(p)
 	p.say(func(context.Context, string, []chat.Upload) error {
 		p.mu.Lock()
@@ -518,7 +524,26 @@ func TestFilesThatCannotGoThereAnyMore(t *testing.T) {
 	if s != "posted: failed" || r.Files[0].Reason != "No permission." {
 		t.Errorf("it is %s, %+v", s, r)
 	}
-	equal(t, "without permission", p.list(), "text+a.txt", "text", "line: A file that belongs to this could not be added here.")
+	equal(t, "without permission", p.list(), "text+a.txt", "text", "line: A file could not be posted here. It is on the task page.")
+
+	// The permission is back for a moment, and gone again when it is tried: the
+	// thread does not hear it twice, also after a restart.
+	stop()
+	w.Restart()
+	p.mu.Lock()
+	p.takes = nil
+	p.mu.Unlock()
+	w.Chat.Register(chat.Slack, p)
+	stop = sync.OnceFunc(w.StartJobs(context.Background()))
+	p.say(func(context.Context, string, []chat.Upload) error {
+		return chat.PermanentError{Err: errors.New("No such files here.")}
+	})
+	before := len(p.list())
+	w.resolve(200, task, r, "post_again")
+	if _, s := w.settled(task); s != "posted: failed" {
+		t.Errorf("tried again it is %s", s)
+	}
+	equal(t, "tried again", p.list()[before:], "a.txt", "a.txt")
 }
 
 // SpaceMan is asked before a file is released, and only then.
@@ -583,7 +608,8 @@ func TestTakenBackBeforeItWasSent(t *testing.T) {
 	if s != "posted: posted withheld" || !strings.Contains(r.Files[1].Reason, "taken back") {
 		t.Errorf("it is %s, %+v", s, r)
 	}
-	if got := p.list(); got[len(got)-2] != "text+a.txt" || strings.Contains(got[len(got)-1], "b.txt") {
+	// Nothing in the thread says that a file was taken back.
+	if got := p.list(); got[len(got)-1] != "text+a.txt" {
 		t.Errorf("posted %q", got)
 	}
 	if d := w.detail(w.sarah, task.ID); len(d.Releases[0].Files) != 1 {

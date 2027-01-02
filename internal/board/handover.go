@@ -43,7 +43,8 @@ const (
 	lookFor     = 30 * 24 * time.Hour
 	lookAgain   = 10 * time.Minute
 	lookForMore = time.Hour
-	lookLate    = 24 * time.Hour
+	// SpaceMan forgets what was taken back after about a day, so more often.
+	lookLate = 12 * time.Hour
 	// keptThere is how long SpaceMan keeps a file for certain after it was
 	// handed over.
 	keptThere = 30 * 24 * time.Hour
@@ -149,24 +150,29 @@ type handChange struct {
 	is *spaceman.RequesterFile
 	// had is the row; nil for a new file.
 	had *handRow
+	// takenBack: SpaceMan says that it was taken back, not only leaves it out.
+	takenBack bool
 }
 
 type handRow struct {
 	at, size                     int64
 	task, caption, sha256, state string
-	gone, here, missed           bool
+	gone, here, missed, released bool
 }
 
 // changes compares the rows of a task with what SpaceMan lists for the task
 // linked there. complete says that the list is all there is, so that a file that
 // is missing was taken back.
-func changes(ctx context.Context, q querier, taskID, linked string, now map[string]spaceman.RequesterFile, complete bool) ([]handChange, error) {
-	rows, err := q.QueryContext(ctx, `SELECT h.attachment_id, h.handed_over_at, h.size, h.caption, h.sha256, h.state, h.gone_at IS NOT NULL, coalesce(f.state = 'stored', 0), h.upstream_task, h.missed
+// takenBack names the attachments that SpaceMan says were taken back, each with
+// its task.
+func changes(ctx context.Context, q querier, taskID, linked string, now map[string]spaceman.RequesterFile, takenBack map[spaceman.TakenBackFile]bool, complete bool) ([]handChange, error) {
+	rows, err := q.QueryContext(ctx, `SELECT h.attachment_id, h.handed_over_at, h.size, h.caption, h.sha256, h.state, h.gone_at IS NOT NULL, coalesce(f.state = 'stored', 0), h.upstream_task, h.missed,
+		EXISTS (SELECT 1 FROM task_release_files x WHERE x.file_id = h.file_id)
 		FROM task_handovers h LEFT JOIN files f ON f.id = h.file_id WHERE h.task_id = ?`, taskID)
 	had := map[string]handRow{}
 	ids, err := store.Collect(rows, err, func(r *sql.Rows) (id string, err error) {
 		var h handRow
-		err = r.Scan(&id, &h.at, &h.size, &h.caption, &h.sha256, &h.state, &h.gone, &h.here, &h.task, &h.missed)
+		err = r.Scan(&id, &h.at, &h.size, &h.caption, &h.sha256, &h.state, &h.gone, &h.here, &h.task, &h.missed, &h.released)
 		had[id] = h
 		return id, err
 	})
@@ -177,7 +183,12 @@ func changes(ctx context.Context, q querier, taskID, linked string, now map[stri
 	for _, id := range ids {
 		h := had[id]
 		f, ok := now[id]
+		said := !ok && h.task == linked && takenBack[spaceman.TakenBackFile{AttachmentID: id, TaskID: h.task}]
 		switch {
+		// A released file belongs to its task: it is only hidden from the list.
+		case said && (!h.gone || !h.released):
+			out = append(out, handChange{id: id, had: &h, takenBack: true})
+		case said:
 		case ok && (f.HandedOverAt.UnixMilli() > h.at || plain(f.Caption) != h.caption || f.TaskID != h.task || h.gone || h.missed):
 			out = append(out, handChange{id: id, is: &f, had: &h})
 		// After keptThere SpaceMan may have cleaned up: that it does not list a
@@ -216,13 +227,18 @@ func (s *Service) listed(ctx context.Context, l *look, taskID, itemID string, it
 			complete, unreadable = false, true
 		}
 	}
+	takenBack := map[spaceman.TakenBackFile]bool{}
+	for _, f := range item.TakenBack.Entries {
+		takenBack[f] = true
+	}
 	// Nothing of the list is said: not even which task has one.
 	if unreadable && !l.warned {
 		l.warned = true
 		s.log.Warn("SpaceMan's list of files for requesters cannot be read; the files stay as they are")
 	}
-	// An older SpaceMan leaves the list out too.
-	if complete && len(now) == 0 {
+	// An older SpaceMan leaves the list out too. One that says what was taken
+	// back always sends it.
+	if complete && len(now) == 0 && !item.TakenBack.Sent {
 		has := false
 		if err := s.st.Read().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM task_handovers WHERE task_id = ? AND gone_at IS NULL)`, taskID).Scan(&has); err != nil {
 			return err
@@ -230,11 +246,11 @@ func (s *Service) listed(ctx context.Context, l *look, taskID, itemID string, it
 		complete = has && l.handsOver()
 	}
 	// Asked about every minute: nothing is written when nothing changed.
-	if found, err := changes(ctx, s.st.Read(), taskID, item.LinkedID, now, complete); err != nil || len(found) == 0 {
+	if found, err := changes(ctx, s.st.Read(), taskID, item.LinkedID, now, takenBack, complete); err != nil || len(found) == 0 {
 		return err
 	}
 	return s.st.Tx(ctx, "handover.listed", func(tx *sqlitedb.Tx) error {
-		found, err := changes(ctx, tx, taskID, item.LinkedID, now, complete)
+		found, err := changes(ctx, tx, taskID, item.LinkedID, now, takenBack, complete)
 		if err != nil || len(found) == 0 {
 			return err
 		}
@@ -253,6 +269,10 @@ func (s *Service) listed(ctx context.Context, l *look, taskID, itemID string, it
 
 func apply(ctx context.Context, tx *sqlitedb.Tx, taskID string, c handChange) error {
 	f := c.is
+	if c.takenBack && !c.had.released {
+		_, err := tx.ExecContext(ctx, `DELETE FROM task_handovers WHERE task_id = ? AND attachment_id = ?`, taskID, c.id)
+		return err
+	}
 	if f == nil {
 		_, err := tx.ExecContext(ctx, `UPDATE task_handovers SET gone_at = ? WHERE task_id = ? AND attachment_id = ?`, tx.NowMillis(), taskID, c.id)
 		return err
@@ -279,14 +299,29 @@ func apply(ctx context.Context, tx *sqlitedb.Tx, taskID string, c handChange) er
 	return err
 }
 
-// forget removes the files that were taken back keptHidden ago.
+// givenUp is what a file waits for that SpaceMan did not give and does not list
+// any more: no try is left that could give it up.
+const givenUp = `state = 'waiting' AND missed = 1 AND gone_at IS NULL AND seen_at <= ?`
+
+// forget removes the files that were taken back keptHidden ago, and gives up
+// those that have waited for giveUp.
 func (s *Service) forget(ctx context.Context) error {
-	before := time.Now().Add(-keptHidden).UnixMilli()
+	before, old := time.Now().Add(-keptHidden).UnixMilli(), time.Now().Add(-giveUp).UnixMilli()
 	due := false
-	if err := s.st.Read().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM task_handovers WHERE gone_at <= ?)`, before).Scan(&due); err != nil || !due {
+	if err := s.st.Read().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM task_handovers WHERE gone_at <= ? OR `+givenUp+`)`, before, old).Scan(&due); err != nil || !due {
 		return err
 	}
 	return s.st.Tx(ctx, "handover.forget", func(tx *sqlitedb.Tx) error {
+		rows, err := tx.QueryContext(ctx, `UPDATE task_handovers SET state = 'refused' WHERE `+givenUp+` RETURNING task_id`, old)
+		tasks, err := store.Collect(rows, err, scanText)
+		if err != nil {
+			return err
+		}
+		for _, id := range tasks {
+			if err := s.st.Notify(ctx, tx, store.Change{Kind: "task", Action: "update", ID: id}); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM task_handovers WHERE gone_at <= ?`, before); err != nil {
 			return err
 		}
@@ -374,7 +409,7 @@ func (s *Service) Fetch(ctx context.Context) {
 
 type waiting struct {
 	task, attachment, name, sha256, space, upstream string
-	size                                            int64
+	size, handedOver                                int64
 	attempts, wrong                                 int
 	seen                                            time.Time
 }
@@ -390,10 +425,10 @@ func (s *Service) FetchNext(ctx context.Context) (bool, error) {
 	}
 	var w waiting
 	var seen int64
-	err := s.st.Read().QueryRowContext(ctx, `SELECT h.task_id, h.attachment_id, h.name, h.sha256, h.size, h.attempts, h.wrong, h.seen_at, t.space_id, d.upstream_space
+	err := s.st.Read().QueryRowContext(ctx, `SELECT h.task_id, h.attachment_id, h.name, h.sha256, h.size, h.attempts, h.wrong, h.seen_at, t.space_id, d.upstream_space, h.handed_over_at
 		FROM task_handovers h JOIN tasks t ON t.id = h.task_id JOIN deliveries d ON d.task_id = t.id AND d.revision = t.approved_revision
 		WHERE h.state = 'waiting' AND h.gone_at IS NULL AND h.missed = 0 AND h.next_attempt_at <= ? ORDER BY h.next_attempt_at, h.seen_at, h.attachment_id LIMIT 1`, time.Now().UnixMilli()).
-		Scan(&w.task, &w.attachment, &w.name, &w.sha256, &w.size, &w.attempts, &w.wrong, &seen, &w.space, &w.upstream)
+		Scan(&w.task, &w.attachment, &w.name, &w.sha256, &w.size, &w.attempts, &w.wrong, &seen, &w.space, &w.upstream, &w.handedOver)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -419,14 +454,16 @@ func (s *Service) FetchNext(ctx context.Context) (bool, error) {
 	if state == handWaiting && time.Since(w.seen) > giveUp {
 		state = handRefused
 	}
+	// A file that was handed over anew meanwhile starts afresh: what failed was
+	// the download before that.
 	if serr := s.st.Tx(ctx, "handover.failed", func(tx *sqlitedb.Tx) error {
-		changed, err := store.Changed(ctx, tx, `UPDATE task_handovers SET state = ?, reason = ? WHERE task_id = ? AND attachment_id = ? AND (state <> ? OR reason <> ?)`,
-			state, why, w.task, w.attachment, state, why)
+		changed, err := store.Changed(ctx, tx, `UPDATE task_handovers SET state = ?, reason = ? WHERE task_id = ? AND attachment_id = ? AND handed_over_at = ? AND (state <> ? OR reason <> ?)`,
+			state, why, w.task, w.attachment, w.handedOver, state, why)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE task_handovers SET attempts = attempts + 1, wrong = wrong + ?, missed = ?, next_attempt_at = ? WHERE task_id = ? AND attachment_id = ?`,
-			wrong, missed, tx.Now().Add(wait).UnixMilli(), w.task, w.attachment); err != nil || !changed {
+		if _, err := tx.ExecContext(ctx, `UPDATE task_handovers SET attempts = attempts + 1, wrong = wrong + ?, missed = ?, next_attempt_at = ? WHERE task_id = ? AND attachment_id = ? AND handed_over_at = ?`,
+			wrong, missed, tx.Now().Add(wait).UnixMilli(), w.task, w.attachment, w.handedOver); err != nil || !changed {
 			return err
 		}
 		return s.st.Notify(ctx, tx, store.Change{Kind: "task", Action: "update", ID: w.task})
@@ -496,7 +533,7 @@ func (s *Service) take(ctx context.Context, w waiting) error {
 		return err
 	}
 	var has int
-	if err := s.st.Read().QueryRowContext(ctx, `SELECT count(*) FROM task_handovers WHERE task_id = ? AND state = 'stored'`, w.task).Scan(&has); err != nil {
+	if err := s.st.Read().QueryRowContext(ctx, `SELECT count(*) FROM task_handovers WHERE task_id = ? AND state = 'stored' AND gone_at IS NULL`, w.task).Scan(&has); err != nil {
 		return err
 	}
 	if has >= cfg.TaskFiles {

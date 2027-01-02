@@ -14,8 +14,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -318,35 +316,44 @@ func finish(ctx context.Context, tx *sqlitedb.Tx, id, state, reason string) erro
 	return err
 }
 
-// speaksOfFiles finds a text whose reader would look for a file.
-//
-//nolint:gochecknoglobals // read-only
-var speaksOfFiles = regexp.MustCompile(`(?i)\b(files?|attach(ed|ment|ments)?|pictures?|images?|photos?|screenshots?|documents?|pdfs?|enclosed)\b`)
-
 // allShared ends a release whose text is there and whose files all went one way
-// or another. If the text speaks of files and some certainly are not there, the
-// thread hears that, without a name.
+// or another.
 func (s *Service) allShared(ctx context.Context, tx *sqlitedb.Tx, x step) error {
-	missing, err := s.board.Shared(ctx, tx, x.key)
-	if err != nil {
+	if err := s.board.Shared(ctx, tx, x.key); err != nil {
 		return err
 	}
 	if err := finish(ctx, tx, x.id, "sent", ""); err != nil {
 		return err
 	}
-	_, text, _ := strings.Cut(x.body, ":\n\n") // without the title of the task
-	if missing == 0 || !speaksOfFiles.MatchString(text) {
-		return nil
-	}
-	line := "A file that belongs to this could not be added here."
-	if missing > 1 {
-		line = fmt.Sprintf("%d files that belong to this could not be added here.", missing)
-	}
-	var conversation, task string
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(conversation_id, ''), coalesce(task_id, '') FROM outgoing_messages WHERE id = ?`, x.id).Scan(&conversation, &task); err != nil {
+	return s.sayMissing(ctx, tx, x.id)
+}
+
+// sayMissing tells the thread of a posting, whose text is there, how many files
+// could not be posted, without their names. It says it once for a release.
+func (s *Service) sayMissing(ctx context.Context, tx *sqlitedb.Tx, out string) error {
+	var key, platform, conversation, task, to string
+	if err := tx.QueryRowContext(ctx, `SELECT dedupe_key, platform, coalesce(conversation_id, ''), coalesce(task_id, ''), destination FROM outgoing_messages WHERE id = ?`, out).
+		Scan(&key, &platform, &conversation, &task, &to); err != nil {
 		return err
 	}
-	return s.enqueue(ctx, tx, outgoing{Key: board.MissingKey(x.key), Platform: x.platform, Kind: "notice", Conversation: conversation, TaskID: task, To: x.to, Body: line})
+	missing, err := s.board.Missing(ctx, tx, key)
+	if err != nil || missing == 0 {
+		return err
+	}
+	var said bool
+	start, end := board.AboutMissing(key)
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM outgoing_messages WHERE dedupe_key LIKE ? || '%' || ?)`, start, end).Scan(&said); err != nil || said {
+		return err
+	}
+	var dest Destination
+	if err := json.Unmarshal([]byte(to), &dest); err != nil {
+		return err
+	}
+	line := "A file could not be posted here. It is on the task page."
+	if missing > 1 {
+		line = fmt.Sprintf("%d files could not be posted here. They are on the task page.", missing)
+	}
+	return s.enqueue(ctx, tx, outgoing{Key: board.MissingKey(key), Platform: platform, Kind: "notice", Conversation: conversation, TaskID: task, To: dest, Body: line})
 }
 
 // got says what the platform read of the files of a step.
@@ -435,7 +442,10 @@ func (s *Service) stepped(ctx context.Context, x step, external, channel string,
 			if err := s.board.NotShared(ctx, tx, x.key, as, reason); err != nil {
 				return err
 			}
-			return finish(ctx, tx, x.id, state, reason)
+			if err := finish(ctx, tx, x.id, state, reason); err != nil || x.text {
+				return err
+			}
+			return s.sayMissing(ctx, tx, x.id)
 		}
 		// apart makes what was refused or given up go by itself, each file in its
 		// plainest form, before it counts as not posted.

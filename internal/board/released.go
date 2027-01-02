@@ -467,27 +467,41 @@ func (s *Service) NotShared(ctx context.Context, tx *sqlitedb.Tx, key, state, re
 	if !said {
 		return s.Posted(ctx, tx, key, state, reason)
 	}
-	_, err := s.Shared(ctx, tx, key)
-	return err
+	return s.Shared(ctx, tx, key)
+}
+
+// Missing says how many files of a posting could not be posted. One that was
+// taken back is not counted: only reviewers hear of it.
+func (s *Service) Missing(ctx context.Context, q querier, key string) (n int, err error) {
+	id, _ := posting(key)
+	err = q.QueryRowContext(ctx, `SELECT count(*) FROM task_release_files WHERE release_id = ? AND state IN ('failed', 'not_posted')`, id).Scan(&n)
+	return n, err
+}
+
+// AboutMissing is the start and the end of the keys of the lines about missing
+// files of a release, whichever posting they are of.
+func AboutMissing(key string) (start, end string) {
+	id, _ := posting(key)
+	return ReleaseKey + id + ":", aboutFiles
 }
 
 // Shared ends a posting whose text is there. When a file is not, the managers
-// hear of it. missing is how many certainly are not.
-func (s *Service) Shared(ctx context.Context, tx *sqlitedb.Tx, key string) (missing int, err error) {
+// hear of it.
+func (s *Service) Shared(ctx context.Context, tx *sqlitedb.Tx, key string) error {
 	id, _ := posting(key)
 	var taskID string
-	var unclear int
+	var missing, unclear int
 	if err := tx.QueryRowContext(ctx, `SELECT l.task_id, count(*) FILTER (WHERE x.state IN ('failed', 'withheld', 'not_posted')), count(*) FILTER (WHERE x.state = 'unclear')
 		FROM task_releases l JOIN task_release_files x ON x.release_id = l.id WHERE l.id = ? GROUP BY l.id`, id).Scan(&taskID, &missing, &unclear); err != nil {
-		return 0, err
+		return err
 	}
 	if missing+unclear == 0 {
-		return 0, s.updated(ctx, tx, id)
+		return s.updated(ctx, tx, id)
 	}
 	t, err := s.Find(ctx, tx, taskID)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	return missing, s.record(ctx, tx, "release_incomplete", t, "SpaceMate", "could not post every file of what came of this; a reviewer can look at it",
+	return s.record(ctx, tx, "release_incomplete", t, "SpaceMate", "could not post every file of what came of this; a reviewer can look at it",
 		map[string]any{"release_id": id, "not_posted": missing, "unclear": unclear})
 }

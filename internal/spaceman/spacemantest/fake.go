@@ -46,7 +46,8 @@ type Item struct {
 	Attachments   []Attachment `json:"attachments,omitempty"`
 	// RequesterFiles are what was handed over for the linked task, in the
 	// answer for one item only.
-	RequesterFiles []*Handed `json:"requester_files,omitempty"`
+	RequesterFiles any `json:"requester_files,omitempty"`
+	TakenBack      any `json:"requester_files_taken_back,omitempty"`
 	token          string
 }
 
@@ -311,7 +312,7 @@ func (f *Fake) Handler() http.Handler {
 		for _, i := range f.items {
 			if i.ID == r.PathValue("item") && i.SpaceID == r.PathValue("space") && i.token == bearer(r) {
 				one := *i
-				one.RequesterFiles = f.listed(i.LinkedID)
+				f.says(&one)
 				f.answerItem(w, one)
 				return
 			}

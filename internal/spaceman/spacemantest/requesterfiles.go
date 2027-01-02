@@ -25,9 +25,12 @@ type Handed struct {
 
 type handOvers struct {
 	handed    []*Handed
+	takenBack []TakenBack
 	version   string
 	noFiled   bool
 	downloads int
+	// downloading runs during each download.
+	downloading func()
 	alter     func(map[string]any) any
 }
 
@@ -51,11 +54,41 @@ func (f *Fake) Hand(correlation, name, content, caption string) string {
 	panic("no item with a task: " + correlation)
 }
 
-// TakeBack ends a hand-over.
+// TakeBack ends a hand-over. From SpaceMan 0.1.36 the item lists it.
 func (f *Fake) TakeBack(id string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.handed = slices.DeleteFunc(f.handed, func(h *Handed) bool { return h.AttachmentID == id })
+	f.handed = slices.DeleteFunc(f.handed, func(h *Handed) bool {
+		if h.AttachmentID != id {
+			return false
+		}
+		f.takenBack = append(f.takenBack, TakenBack{AttachmentID: id, TaskID: h.TaskID, TakenBackAt: time.Now().UTC()})
+		return true
+	})
+}
+
+// TakenBack is an entry of the list of what was taken back.
+type TakenBack struct {
+	AttachmentID string    `json:"attachment_id"`
+	TaskID       string    `json:"task_id"`
+	TakenBackAt  time.Time `json:"taken_back_at"`
+}
+
+// says fills in the two lists of an item, as its version does.
+func (f *Fake) says(item *Item) {
+	if f.version < "0.1.36" {
+		if list := f.listed(item.LinkedID); len(list) > 0 {
+			item.RequesterFiles = list
+		}
+		return
+	}
+	gone := []TakenBack{}
+	for _, t := range f.takenBack {
+		if t.TaskID == item.LinkedID {
+			gone = append(gone, t)
+		}
+	}
+	item.RequesterFiles, item.TakenBack = append([]*Handed{}, f.listed(item.LinkedID)...), gone
 }
 
 // Tamper changes the content behind an ID, and not what is said of it.
@@ -86,11 +119,20 @@ func (f *Fake) GrantFiled(may bool) {
 	f.noFiled = !may
 }
 
-// SetVersion makes it that version; before 0.1.35 nothing is handed over.
+// SetVersion makes it that version; before 0.1.35 nothing is handed over, and
+// after it the item also lists what was taken back.
 func (f *Fake) SetVersion(v string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.version = v
+}
+
+// OnDownload runs `during` while a download is being answered. It must not call
+// the fake. Nil ends it.
+func (f *Fake) OnDownload(during func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.downloading = during
 }
 
 // Downloads is how many downloads were asked for.
@@ -143,6 +185,9 @@ func (f *Fake) handleHandOvers(mux *http.ServeMux, p string, guard func(func(htt
 	})
 	mux.HandleFunc("GET "+p+"/{space}/attachments/{id}/content", guard(func(w http.ResponseWriter, r *http.Request) {
 		f.downloads++
+		if f.downloading != nil {
+			f.downloading()
+		}
 		// To a token that may not, there is nothing.
 		if f.noFiled {
 			problem(w, 404, "not_found", "run not found")

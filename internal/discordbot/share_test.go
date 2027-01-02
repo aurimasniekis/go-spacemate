@@ -101,7 +101,7 @@ func TestReleaseFilesRefused(t *testing.T) {
 			t.Errorf("%s: it is %s, %+v", c.name, s, r)
 		}
 		list := w.discord.Sent()[before:]
-		if len(list) < 1 || i == 0 && (len(list) != 2 || !strings.Contains(list[1].Content, "could not be added here") || strings.Contains(list[1].Content, "a.txt")) {
+		if len(list) < 1 || i == 0 && (len(list) != 2 || !strings.Contains(list[1].Content, "could not be posted here") || strings.Contains(list[1].Content, "a.txt")) {
 			t.Errorf("%s: the thread hears %+v", c.name, list)
 		}
 	}
