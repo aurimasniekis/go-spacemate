@@ -36,10 +36,14 @@ type proposal struct {
 	said string
 	// files come with it.
 	files []attachment
-	// result is what the agents write when it is done, and handed a file they
-	// hand over for the requester, with its caption.
-	result  string
-	handed  *attachment
+	// result is what the agents write when it is done, and handed the files
+	// they hand over for the requester.
+	result string
+	handed []handed
+}
+
+type handed struct {
+	attachment
 	caption string
 }
 
@@ -47,7 +51,11 @@ type proposal struct {
 var proposals = []proposal{
 	{title: "Remember the last used labels", kind: "improvement", priority: "low", text: "The capture sheet always starts empty. It should offer the labels I used last.", labels: []string{"capture"}, become: "done",
 		result: "The capture sheet offers the last five labels.\n\n- They are kept on the device, per account\n- A label that was deleted is not offered any more\n\nInternal: the suggestions are behind the flag `capture.recent_labels`, which is on everywhere since this release.",
-		handed: &attachment{"labels in the sheet.png", listPicture(3)}, caption: "The capture sheet with the last labels offered"},
+		handed: []handed{
+			{attachment{"labels in the sheet.png", listPicture(3)}, "The capture sheet with the last labels offered"},
+			{attachment{"how to try it.txt", []byte("1. Open the capture sheet.\n2. Add an item with a label.\n3. Open the sheet again: the label is offered first.\n")}, "Steps to try it on your phone"},
+			{attachment{"one page summary.pdf", []byte("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")}, ""},
+		}},
 	{title: "Offline changes are lost after an update", kind: "bug", priority: "urgent", text: "After the app updates itself, changes made offline are gone.\n\n1. Go offline and add an item\n2. Update the app\n3. Go online", labels: []string{"sync", "mobile"},
 		done: []string{"Offline changes survive an update", "A test covers it"}, become: "in_progress",
 		files: []attachment{{"after the update.png", listPicture(4)}, {"sync.log", []byte("09:14:02 offline, 3 changes waiting\n09:15:40 update installed\n09:15:44 online\n09:15:45 synced, 0 changes sent\n")}}},
@@ -181,8 +189,8 @@ func (p *person) propose(ctx context.Context, w *world, reviewer *person, space 
 		case "done":
 			w.spaceman.Triage(out.Submitted.CorrelationID, "done", "", "done")
 			w.spaceman.Result(out.Submitted.CorrelationID, t.result)
-			if t.handed != nil {
-				w.spaceman.Hand(out.Submitted.CorrelationID, t.handed.name, string(t.handed.content), t.caption)
+			for _, f := range t.handed {
+				w.spaceman.Hand(out.Submitted.CorrelationID, f.name, string(f.content), f.caption)
 			}
 		case "in_progress":
 			w.spaceman.Triage(out.Submitted.CorrelationID, "done", "", "running")
