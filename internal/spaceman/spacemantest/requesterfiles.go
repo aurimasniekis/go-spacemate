@@ -3,6 +3,7 @@ package spacemantest
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"time"
@@ -27,6 +28,7 @@ type handOvers struct {
 	version   string
 	noFiled   bool
 	downloads int
+	alter     func(map[string]any) any
 }
 
 func newHandOvers() handOvers { return handOvers{version: "0.1.35"} }
@@ -67,6 +69,15 @@ func (f *Fake) Tamper(id, content string) {
 	}
 }
 
+// Alter changes what it answers for one inbox item: change gets the answer as
+// JSON values and returns what is sent instead, or nil for an error. A nil
+// change ends it.
+func (f *Fake) Alter(change func(item map[string]any) any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.alter = change
+}
+
 // GrantFiled gives the inbox token the permission attachment:read_own, or takes
 // it.
 func (f *Fake) GrantFiled(may bool) {
@@ -87,6 +98,27 @@ func (f *Fake) Downloads() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.downloads
+}
+
+// answerItem answers with one item. The caller holds the lock.
+func (f *Fake) answerItem(w http.ResponseWriter, item Item) {
+	if f.alter == nil {
+		answer(w, 200, item)
+		return
+	}
+	var values map[string]any
+	raw, err := json.Marshal(item)
+	if err == nil {
+		err = json.Unmarshal(raw, &values)
+	}
+	if err != nil {
+		panic(err)
+	}
+	if out := f.alter(values); out != nil {
+		answer(w, 200, out)
+		return
+	}
+	problem(w, 500, "internal", "something broke")
 }
 
 // listed returns what is handed over for a task. The caller holds the lock.

@@ -106,8 +106,18 @@ func TestHandedOverFiles(t *testing.T) {
 	if _, ok := w.handed()["late.txt"]; ok {
 		t.Error("what was taken back is still listed")
 	}
-	if status, _ := w.content(w.admin, kept); status != http.StatusNotFound || !w.gone(kept.File.ID) {
-		t.Errorf("what was taken back can still be read: %d", status)
+	if status, _ := w.content(w.admin, kept); status != http.StatusNotFound || w.gone(kept.File.ID) {
+		t.Errorf("what was taken back: %d, content gone %v", status, w.gone(kept.File.ID))
+	}
+	// The content goes after a week.
+	w.fetch()
+	if w.gone(kept.File.ID) {
+		t.Error("gone at once")
+	}
+	w.exec(`UPDATE task_handovers SET gone_at = 1 WHERE gone_at IS NOT NULL`)
+	w.fetch()
+	if !w.gone(kept.File.ID) {
+		t.Error("the content stays for ever")
 	}
 	if status, _ := w.content(w.admin, h); status != 200 {
 		t.Errorf("the other file went too: %d", status)
@@ -198,15 +208,18 @@ func TestHandedOverFilesThatAreNotTaken(t *testing.T) {
 	w.follow()
 	w.fetch()
 	h := w.handed()
-	if h["good.bin"].State != "stored" || h["bad.bin"].State != "refused" || !strings.Contains(h["bad.bin"].Reason, "not the file") ||
+	if h["good.bin"].State != "stored" || h["bad.bin"].State != "waiting" || !strings.Contains(h["bad.bin"].Reason, "not the file") ||
 		h["large.bin"].State != "waiting" || !strings.Contains(h["large.bin"].Reason, "limit") {
 		t.Fatalf("%+v", h)
 	}
-	// A large one is not asked for, and a wrong one not again.
+	// A large one is not asked for, and a wrong one a few times only.
+	for range 3 {
+		w.retry()
+	}
 	had := w.up.Downloads()
 	w.retry()
-	if had != 2 || w.up.Downloads() != had {
-		t.Errorf("%d downloads, then %d", had, w.up.Downloads())
+	if h := w.handed()["bad.bin"]; h.State != "refused" || had != 5 || w.up.Downloads() != had {
+		t.Errorf("%+v: %d downloads, then %d", h, had, w.up.Downloads())
 	}
 	limits(2)
 	w.retry()
@@ -223,10 +236,18 @@ func TestHandedOverFilesWithoutThePermission(t *testing.T) {
 	if n := w.fetch(); n != 1 {
 		t.Fatalf("%d tries", n)
 	}
-	// Not asked again at once.
+	// Nothing was found: not asked again before a look lists it.
+	if n := w.retry(); n != 0 {
+		t.Errorf("%d tries without a look", n)
+	}
+	w.follow()
+	if n := w.fetch(); n != 1 {
+		t.Errorf("%d tries after a look", n)
+	}
+	// And not at once after that.
 	w.follow()
 	if n := w.fetch(); n != 0 {
-		t.Errorf("%d tries", n)
+		t.Errorf("%d tries at once", n)
 	}
 	if h := w.handed()["a.bin"]; h.State != "waiting" || !strings.Contains(h.Reason, "attachment:read_own") {
 		t.Fatalf("%+v", h)

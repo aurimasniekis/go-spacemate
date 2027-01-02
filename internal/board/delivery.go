@@ -591,10 +591,11 @@ func (s *Service) Follow(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	l := newLook(ctx, c)
 	for _, o := range list {
 		item, err := c.InboxItem(ctx, o.space, o.item)
 		if err == nil {
-			if err := s.listed(ctx, o.taskID, item.RequesterFiles); err != nil {
+			if err := s.listed(ctx, l, o.taskID, o.item, item); err != nil {
 				return err
 			}
 		}
@@ -618,7 +619,7 @@ func (s *Service) Follow(ctx context.Context) error {
 			return err
 		}
 	}
-	return s.followClosed(ctx, c)
+	return s.followClosed(ctx, l)
 }
 
 func (s *Service) followed(ctx context.Context, id, taskID string, item spaceman.InboxItem, task *spaceman.Task, state, why string, changed bool) error {

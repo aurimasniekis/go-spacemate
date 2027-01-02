@@ -358,7 +358,7 @@ func (s *Service) InTask(ctx context.Context, task, id string) (File, error) {
 // HandedOver returns a file that was fetched for a task from what an agent
 // handed over for its requester. Only a reviewer may see it.
 func (s *Service) HandedOver(ctx context.Context, task, id string) (File, error) {
-	return s.in(ctx, id, `EXISTS (SELECT 1 FROM task_handovers h WHERE h.file_id = files.id AND h.task_id = ?)`, task)
+	return s.in(ctx, id, `EXISTS (SELECT 1 FROM task_handovers h WHERE h.file_id = files.id AND h.task_id = ? AND h.gone_at IS NULL)`, task)
 }
 
 // Get returns a file by its ID, whatever it hangs on. The caller has checked

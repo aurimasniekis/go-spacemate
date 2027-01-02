@@ -232,13 +232,44 @@ type InboxItem struct {
 	ReceivedAt    time.Time `json:"received_at"`
 	// RequesterFiles are what an agent handed over for the linked task. Only
 	// InboxItem has them, from SpaceMan 0.1.35 on, and leaves out an empty list.
-	RequesterFiles []RequesterFile `json:"requester_files"`
+	RequesterFiles RequesterFiles `json:"requester_files"`
+}
+
+// RequesterFiles is the list of an item, read on its own: what cannot be read
+// of it must not take the rest of the item with it.
+type RequesterFiles struct {
+	Files []RequesterFile
+	// Unreadable says that the list, or an entry of it, could not be read, so
+	// Files may not be all.
+	Unreadable bool
+}
+
+// UnmarshalJSON never fails. A null, which SpaceMan does not send, is not read
+// as an empty list.
+func (l *RequesterFiles) UnmarshalJSON(raw []byte) error {
+	var entries []json.RawMessage
+	if json.Unmarshal(raw, &entries) != nil || entries == nil {
+		*l = RequesterFiles{Unreadable: true}
+		return nil //nolint:nilerr // the error is kept as Unreadable
+	}
+	*l = RequesterFiles{}
+	for _, e := range entries {
+		var f RequesterFile
+		// A null entry reads as nothing, without an error.
+		if json.Unmarshal(e, &f) != nil || f.AttachmentID == "" {
+			l.Unreadable = true
+			continue
+		}
+		l.Files = append(l.Files, f)
+	}
+	return nil
 }
 
 // RequesterFile is a file handed over for whoever asked. Its name and caption
 // are untrusted.
 type RequesterFile struct {
 	AttachmentID string    `json:"attachment_id"`
+	TaskID       string    `json:"task_id"`
 	Name         string    `json:"name"`
 	Size         int64     `json:"size"`
 	SHA256       string    `json:"sha256"`

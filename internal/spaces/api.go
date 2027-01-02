@@ -68,14 +68,23 @@ type ConnectionStatus struct {
 // handsOver is the first version of SpaceMan in which agents hand files over.
 var handsOver = [3]int{0, 1, 35} //nolint:gochecknoglobals // read-only
 
+// HandsOver reports whether version is certainly one in which agents hand files
+// over.
+func HandsOver(version string) bool {
+	_, ok := parse(version)
+	return ok && !older(version, handsOver)
+}
+
+func parse(version string) (got [3]int, ok bool) {
+	core, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), "-")
+	n, err := fmt.Sscanf(core, "%d.%d.%d", &got[0], &got[1], &got[2])
+	return got, n == 3 && err == nil
+}
+
 // older reports whether version is certainly before want.
 func older(version string, want [3]int) bool {
-	var got [3]int
-	core, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), "-")
-	if n, err := fmt.Sscanf(core, "%d.%d.%d", &got[0], &got[1], &got[2]); n != 3 || err != nil {
-		return false
-	}
-	return slices.Compare(got[:], want[:]) < 0
+	got, ok := parse(version)
+	return ok && slices.Compare(got[:], want[:]) < 0
 }
 
 // Discover lists SpaceMan's spaces.

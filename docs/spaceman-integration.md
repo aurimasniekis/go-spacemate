@@ -149,16 +149,26 @@ their captions, on the task. SpaceMate cannot send them on yet.
   The limits under Settings, Files hold as for uploads. The files that a space
   hands over in 24 hours count against the limit for one person, and those of one
   task against the limit for a task.
-- A file that SpaceMan takes back is deleted here too, when SpaceMate next looks.
+- A file that SpaceMan no longer lists was taken back. SpaceMate hides it at its
+  next look, keeps the content for 7 days, and then deletes it. It returns if it
+  is listed again in that time. SpaceMan keeps a file for at least 30 days after
+  the hand-over, so later than that a missing file changes nothing here.
+- An answer that cannot say what is there changes nothing: a list that cannot be
+  read, an older SpaceMan, or a task that is no longer linked to the one the file
+  was handed over for.
+- A download that does not fit is tried three more times, after a minute, ten
+  minutes and an hour. A file handed over again is fetched again, unless the same
+  content is still here.
 - The content is kept as long as that of other task files.
 
 | What happens | What SpaceMate does |
 | ------------ | ------------------- |
 | SpaceMan is older than 0.1.35 | nothing; Settings, SpaceMan says so |
-| `attachment:read_own` is missing | the task names the file and the permission, and SpaceMate tries again every hour |
+| `attachment:read_own` is missing | the task names the file and the permission, and SpaceMate tries again about every hour |
+| SpaceMan says that a listed file is not there | the same: the next try waits until SpaceMan lists it again |
 | SpaceMan cannot be reached | tries again, at most an hour apart |
 | A file is over a limit, or there is no room | the task names the file and the reason, and it is tried again every hour |
-| What arrives is not what was announced | not taken |
+| What arrives is not what was announced | tried again, then not taken |
 
 A file that could not be fetched for 30 days is given up.
 

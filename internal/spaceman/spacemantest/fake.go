@@ -211,6 +211,17 @@ func (f *Fake) Triage(correlation, status, reason, task string) {
 	}
 }
 
+// Unlink takes the task from an item, so that Triage links another one.
+func (f *Fake) Unlink(correlation string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, i := range f.items {
+		if i.CorrelationID == correlation {
+			i.LinkedKind, i.LinkedID = "", ""
+		}
+	}
+}
+
 // Result writes the result of the task that Triage linked to an item.
 func (f *Fake) Result(correlation, result string) {
 	f.mu.Lock()
@@ -301,7 +312,7 @@ func (f *Fake) Handler() http.Handler {
 			if i.ID == r.PathValue("item") && i.SpaceID == r.PathValue("space") && i.token == bearer(r) {
 				one := *i
 				one.RequesterFiles = f.listed(i.LinkedID)
-				answer(w, 200, one)
+				f.answerItem(w, one)
 				return
 			}
 		}
