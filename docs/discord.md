@@ -152,6 +152,9 @@ link are not fetched. What is not taken is named under the answer. The
 
 `/spacemate` cannot have files. Send them with a mention.
 
+A reviewer can [release files](task-lifecycle.md#files) that agents made. Discord
+takes at most 20 MB for one file from a bot. The bot needs **Attach Files**.
+
 ## When the connection ends
 
 Discord ends connections regularly. SpaceMate connects again and gets what came

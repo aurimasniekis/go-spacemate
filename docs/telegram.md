@@ -59,7 +59,8 @@ direct message or in the web chat.
 
 A reviewer can [release files](integration-contracts.md#releases-with-files) that
 agents made. The bot needs no permission of its own for that, unless the group
-forbids its members to send files.
+forbids its members to send files. Telegram takes files of at most 50 MB from a
+bot, and photos up to 10 MB: a larger picture goes as a document.
 
 ## When a group becomes a supergroup
 

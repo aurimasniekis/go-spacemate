@@ -146,15 +146,24 @@ the requester.
 - It looks when it asks what became of a task: every minute while the task is
   open. After a task is done, for 30 days: every ten minutes when it has such
   files, every hour when it has none. Later only tasks with files are looked at,
-  once a day, until 180 days after the delivery.
+  every 12 hours, until 180 days after the delivery.
 - Each file is fetched once and checked against the size and hash SpaceMan gave.
   The limits under Settings, Files hold as for uploads. The files that a space
   hands over in 24 hours count against the limit for one person, and those of one
   task against the limit for a task.
-- A file that SpaceMan no longer lists was taken back. SpaceMate hides it at its
-  next look, keeps the content for 7 days, and then deletes it. It returns if it
-  is listed again in that time. SpaceMan keeps a file for at least 30 days after
-  the hand-over, so later than that a missing file changes nothing here.
+- A SpaceMan after 0.1.35 also lists what was taken back. SpaceMate deletes its
+  copy of such a file at its next look. It forgets that a file was taken back
+  after about a day, if nothing else uses it: after more than 30 days, when a
+  task is only looked at every 12 hours, one that is missed stays as below.
+- A file that SpaceMan only no longer lists is hidden at the next look, kept for
+  7 days, and then deleted. It returns if it is listed again in that time.
+  SpaceMan keeps a file for at least 30 days after the hand-over, so later than
+  that a missing file changes nothing here.
+- A file that was released stays with its task, whatever is taken back later. It
+  leaves the list of files to release.
+- Before a release, SpaceMate asks again. A file that is not listed then is not
+  released. When SpaceMan cannot be asked, or no longer links the item to a task,
+  nothing with that file is released; the text can go without it.
 - An answer that cannot say what is there changes nothing: a list that cannot be
   read, an older SpaceMan, or a task that is no longer linked to the one the file
   was handed over for.

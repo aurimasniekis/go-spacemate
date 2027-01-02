@@ -31,7 +31,7 @@ type handOvers struct {
 	downloads int
 	// downloading runs during each download.
 	downloading func()
-	alter     func(map[string]any) any
+	alter       func(map[string]any) any
 }
 
 func newHandOvers() handOvers { return handOvers{version: "0.1.35"} }

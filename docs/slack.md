@@ -99,6 +99,10 @@ when the assistant is turned off. SpaceMate names the files of the task under it
 answer, or says how many there are. `/spacemate` cannot have files, because Slack
 does not send them with a command.
 
+A reviewer can [release files](task-lifecycle.md#files) that agents made. They
+follow the text as a second message in the thread, or in the direct message after
+a command.
+
 An app that was installed earlier needs the permissions `files:read` and
 `files:write`: add them under **OAuth & Permissions** and install the app again.
 Settings, Slack shows whether one is missing.

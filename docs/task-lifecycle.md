@@ -66,9 +66,29 @@ A release is posted once. When SpaceMate cannot know whether it was, for example
 because the server stopped in the middle, it does not post again by itself. The
 managers of the space are notified, and a reviewer looks and decides.
 
-Agents can also hand files over for the requester. Reviewers find them on the
-task, and nobody else does: see
-[files for the requester](spaceman-integration.md#files-for-the-requester).
+### Files
+
+Agents can also hand files over for the requester, see
+[files for the requester](spaceman-integration.md#files-for-the-requester). Until
+one is released, only reviewers find it on the task.
+
+**Tell the requester** lists the files that are here. Tick those to send: none
+is ticked for you. Each one has its size, the agent's caption, a picture or a
+download to look at it, and says when it was **not checked for passwords or
+tokens**. That is everything but JPEG, PNG, WebP and plain text. A file that the
+place cannot take says why and cannot be ticked. A release takes 20 files at
+most. The text is always needed. A task without a result can have files released
+too, from **Files from SpaceMan** on the task.
+
+Before anything is released, SpaceMate asks SpaceMan whether each file is still
+handed over. If one cannot go, nothing is released: what you wrote and ticked
+stays, the file is named, and you can release without it.
+
+A released file belongs to the task. Everybody who can see the task can download
+it there, also when it is taken back in SpaceMan later. It is posted where the
+text goes. When it is not certain that a file or the text arrived, or one was
+not posted, reviewers see which and decide: **It is there**, or post what is
+missing again. The thread only hears how many files could not be posted.
 
 ## Files
 

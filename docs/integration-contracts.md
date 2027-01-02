@@ -63,7 +63,7 @@ the file; `errors` has `field: "body.files[i]"`, one for each such file, with th
 | ------- | ------ | ------- |
 | `taken_back` | 409 | it is not handed over any more, or is not what the reviewer saw |
 | `not_there` | 409 | its content was removed here |
-| `not_checked` | 503 | SpaceMan could not say it; try again, or release without files |
+| `not_checked` | 503 | SpaceMan could not say it; try again, or release without files. When SpaceMan no longer links the item to a task, trying again does not help until somebody there links it again |
 | `not_taken_there` | 409 | the place does not take it: no permission, too large, empty |
 | `twice` | 422 | it is in the list twice |
 
@@ -101,9 +101,10 @@ upload, and is stored before it starts.
   file by itself, in its plainest form. What is refused again is `failed`.
 - The connection breaks before the platform got all of a file: it was not posted,
   and is sent again, up to eight times and for a day.
-- Something is missing at the end and the text speaks of a file, picture or
-  attachment (in English): one line in the thread says that a file could not be
-  added. It does not name it.
+- A file ends `failed` or `not_posted` while the text is there: one line in the
+  thread says how many files could not be posted and that they are on the task
+  page. It does not name them, and it is said once for a release. A `withheld`
+  file is not counted, and nobody but reviewers sees a trace of it.
 
 | Place | Text and files | Limits |
 | ----- | -------------- | ------ |
