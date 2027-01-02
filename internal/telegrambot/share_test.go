@@ -114,44 +114,49 @@ func (w *world) shared() (out []string) {
 func TestReleaseFiles(t *testing.T) {
 	t.Parallel()
 	shot, wide := sized(t, 40, 30), sized(t, 420, 20)
-	for _, c := range []struct {
-		name string
-		text string
-		list []apptest.Given
-		want []string
+	given := map[string]string{"a.png": shot, "b.png": shot, "wide.png": wide, "c.txt": "first", "d.txt": "second"}
+	list := []apptest.Given{}
+	for name, content := range given {
+		list = append(list, apptest.Given{Name: name, Content: content})
+	}
+	w, _, d := finished(t, list...)
+	for i, c := range []struct {
+		name, text  string
+		files, want []string
 	}{
-		{"a photo", "See it.", []apptest.Given{{Name: "a.png", Content: shot}}, []string{"+photo"}},
-		{"a document", "See it.", []apptest.Given{{Name: "a.txt", Content: "first"}}, []string{"+document"}},
-		{"a picture that is no photo for Telegram", "See it.", []apptest.Given{{Name: "a.png", Content: wide}}, []string{"+document"}},
-		{"both", "See it.", []apptest.Given{{Name: "a.png", Content: shot}, {Name: "b.png", Content: shot}, {Name: "c.txt", Content: "x"}, {Name: "d.txt", Content: "y"}}, []string{"+photo photo", "document document"}},
-		{"a long text", strings.Repeat("It works. ", 120), []apptest.Given{{Name: "a.png", Content: shot}}, []string{"text", "photo"}},
+		{"a photo", "See it.", []string{"a.png"}, []string{"+photo"}},
+		{"a document", "See it.", []string{"c.txt"}, []string{"+document"}},
+		{"a picture that is no photo for Telegram", "See it.", []string{"wide.png"}, []string{"+document"}},
+		{"both", "See it.", []string{"a.png", "b.png", "c.txt", "d.txt"}, []string{"+photo photo", "document document"}},
+		{"a long text", strings.Repeat("It works. ", 120), []string{"a.png"}, []string{"text", "photo"}},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			w, _, d := finished(t, c.list...)
-			w.Release(w.admin, 200, d.ID, c.text, 0, d.Handed)
-			if _, s := w.Settled(w.admin, d.ID); strings.Count(s, "posted") != 1+len(c.list) {
-				t.Errorf("it is %s", s)
-			}
-			if got := w.shared(); !slices.Equal(got, c.want) {
-				t.Errorf("posted %q, not %q", got, c.want)
-			}
-			for _, call := range w.tg.Calls("sendPhoto", "sendDocument") {
-				for _, b := range call.Files {
-					if string(b) != c.list[0].Content {
-						t.Error("another content was sent")
-					}
+		posted, calls, messages := len(w.shared()), len(w.tg.Calls("sendPhoto", "sendDocument")), len(w.tg.Messages(group))
+		chosen := []board.Handed{}
+		for _, name := range c.files {
+			chosen = append(chosen, d.Handed[slices.IndexFunc(d.Handed, func(h board.Handed) bool { return h.Name == name })])
+		}
+		w.Release(w.admin, 200, d.ID, c.text, i, chosen)
+		if _, s := w.Settled(w.admin, d.ID); strings.Count(s, "posted") != 1+len(c.files) {
+			t.Errorf("%s: it is %s", c.name, s)
+		}
+		if got := w.shared()[posted:]; !slices.Equal(got, c.want) {
+			t.Errorf("%s: posted %q, not %q", c.name, got, c.want)
+		}
+		for _, call := range w.tg.Calls("sendPhoto", "sendDocument")[calls:] {
+			for _, b := range call.Files {
+				if string(b) != given[c.files[0]] {
+					t.Errorf("%s: another content was sent", c.name)
 				}
 			}
-			m := w.said(group, 4)
-			text, entities := m.Caption, m.CaptionEntities
-			if c.want[0] == "text" {
-				text, entities = m.Text, m.Entities
-			}
-			if !strings.HasPrefix(text, "Sarah: What came of ORB-1") || !slices.ContainsFunc(entities, func(e bot.MessageEntity) bool { return e.Type == "text_mention" && e.User.ID == 1 }) {
-				t.Errorf("it says %q with %+v", text, entities)
-			}
-		})
+		}
+		m := w.said(group, messages+1)
+		text, entities := m.Caption, m.CaptionEntities
+		if c.want[0] == "text" {
+			text, entities = m.Text, m.Entities
+		}
+		if !strings.HasPrefix(text, "Sarah: What came of ORB-1") || !slices.ContainsFunc(entities, func(e bot.MessageEntity) bool { return e.Type == "text_mention" && e.User.ID == 1 }) {
+			t.Errorf("%s: it says %q with %+v", c.name, text, entities)
+		}
 	}
 }
 

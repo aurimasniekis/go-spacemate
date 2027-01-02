@@ -56,7 +56,7 @@ func (p *teller) count() int {
 const internalText = "Fixed the export.\n\nThe key was sk-ant-abcdefgh12345678 on the build host."
 
 // asked makes a task that Rita asked for in a chat, and brings it to a result.
-func (w *world) asked(p *teller, change func(*chat.Incoming)) (task board.Task) {
+func (w *world) asked(p chat.Platform, change func(*chat.Incoming)) (task board.Task) {
 	w.t.Helper()
 	w.Chat.Register(chat.Slack, p)
 	w.admin.Want(201, "POST", "/api/v1/channels", map[string]any{"platform": "slack", "installation": "T1", "channel_id": "C1", "name": "#orbit-dev", "space_id": w.orbit.ID, "enabled": true,

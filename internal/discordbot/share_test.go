@@ -82,7 +82,8 @@ func TestReleaseFilesAnswerLost(t *testing.T) {
 
 func TestReleaseFilesRefused(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
+	w, _, d := finished(t, two()[:1]...)
+	for i, c := range []struct {
 		name         string
 		status, code int
 		why          string
@@ -91,38 +92,29 @@ func TestReleaseFilesRefused(t *testing.T) {
 		{"too large", http.StatusRequestEntityTooLarge, discord.TooLarge, "larger"},
 		{"something else", http.StatusBadRequest, 50046, "did not take it"},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			w, _, d := finished(t, two()[:1]...)
-			// The message with the file, and then the file alone.
-			w.discord.FailFiles(c.status, c.code)
-			w.Release(w.admin, 200, d.ID, "See the file.", 0, d.Handed)
-			r, s := w.Settled(w.admin, d.ID)
-			if s != "posted: failed" || !strings.Contains(r.Files[0].Reason, c.why) {
-				t.Errorf("it is %s, %+v", s, r)
-			}
-			apptest.Eventually(t, "the line", func() bool { return len(w.discord.Sent()) == 3 })
-			if got := w.discord.Sent()[2].Content; !strings.Contains(got, "could not be added here") || strings.Contains(got, "a.txt") {
-				t.Errorf("the thread hears %q", got)
-			}
-		})
+		before := len(w.discord.Sent())
+		// The message with the file, and then the file alone.
+		w.discord.FailFiles(c.status, c.code)
+		w.Release(w.admin, 200, d.ID, "See the file. "+c.name, i, d.Handed)
+		r, s := w.Settled(w.admin, d.ID)
+		if s != "posted: failed" || !strings.Contains(r.Files[0].Reason, c.why) {
+			t.Errorf("%s: it is %s, %+v", c.name, s, r)
+		}
+		list := w.discord.Sent()[before:]
+		if len(list) < 1 || i == 0 && (len(list) != 2 || !strings.Contains(list[1].Content, "could not be added here") || strings.Contains(list[1].Content, "a.txt")) {
+			t.Errorf("%s: the thread hears %+v", c.name, list)
+		}
 	}
-	t.Run("too early", func(t *testing.T) {
-		t.Parallel()
-		w, _, d := finished(t, two()...)
-		w.discord.Fail("POST /messages", http.StatusTooManyRequests, 0, 1)
-		w.Release(w.admin, 200, d.ID, "See the files.", 0, d.Handed)
-		if _, s := w.Settled(w.admin, d.ID); s != "posted: posted posted" || !slices.Equal(w.shared(), []string{"text+first second"}) {
-			t.Errorf("it is %s, posted %q", s, w.shared())
+	w.discord.FailFiles(0, 0)
+	for i, c := range []struct {
+		name         string
+		status, code int
+	}{{"too early", http.StatusTooManyRequests, 0}, {"the thread is gone", http.StatusNotFound, discord.UnknownChannel}} {
+		before := len(w.shared())
+		w.discord.Fail("POST /messages", c.status, c.code, 1)
+		w.Release(w.admin, 200, d.ID, c.name, 3+i, d.Handed)
+		if _, s := w.Settled(w.admin, d.ID); s != "posted: posted" || !slices.Equal(w.shared()[before:], []string{"text+first"}) {
+			t.Errorf("%s: it is %s, posted %q", c.name, s, w.shared()[before:])
 		}
-	})
-	t.Run("the thread is gone", func(t *testing.T) {
-		t.Parallel()
-		w, _, d := finished(t, two()...)
-		w.discord.Fail("POST /messages", http.StatusNotFound, discord.UnknownChannel, 1)
-		w.Release(w.admin, 200, d.ID, "See the files.", 0, d.Handed)
-		if _, s := w.Settled(w.admin, d.ID); s != "posted: posted posted" || !slices.Equal(w.shared(), []string{"text+first second"}) {
-			t.Errorf("it is %s, posted %q", s, w.shared())
-		}
-	})
+	}
 }

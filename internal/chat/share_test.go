@@ -75,6 +75,8 @@ func (p *sharer) Send(ctx context.Context, _ chat.Destination, text string) (str
 }
 
 func (p *sharer) Takes(f files.File) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.takes != nil {
 		return p.takes(f)
 	}
@@ -82,7 +84,18 @@ func (p *sharer) Takes(f files.File) string {
 }
 
 func (p *sharer) Fit(_ chat.Destination, _ string, list []files.File) (int, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	return min(len(list), p.most), p.with
+}
+
+// apart makes the text and every file a message of its own.
+func (p *sharer) apart(apart bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.with, p.most = true, 10; apart {
+		p.with, p.most = false, 1
+	}
 }
 
 func (p *sharer) Share(ctx context.Context, _ chat.Destination, text string, list []chat.Upload) (string, error) {
@@ -132,8 +145,7 @@ var twoFiles = []apptest.Given{{Name: "a.txt", Content: "first"}, {Name: "b.txt"
 // given is a finished task with two files from a chat on p.
 func (w *world) given(p chat.Platform) (board.Task, []board.Handed) {
 	w.t.Helper()
-	task := w.asked(&teller{}, nil)
-	w.Chat.Register(chat.Slack, p)
+	task := w.asked(p, nil)
 	return task, w.HandOver(w.admin, w.up, task.ID, twoFiles...).Handed
 }
 
@@ -258,91 +270,97 @@ func TestReleaseWithFilesOnTheWeb(t *testing.T) {
 // what may be there is for a reviewer to say.
 func TestStopsWhileSharing(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
+	type stop struct {
 		at, states string
-		platform   string   // "": text with files; "apart": text first; "upload"
+		apart      bool
 		after      []string // what is asked after the restart
 		sent       []string // and after the reviewer says it is not there
-	}{
-		{"text+a.txt b.txt", "unclear: unclear unclear", "", nil, []string{"text+a.txt b.txt"}},
-		{"text", "unclear: failed failed", "apart", nil, []string{"text", "a.txt", "b.txt"}},
-		{"a.txt", "posted: unclear posted", "apart", []string{"b.txt"}, []string{"a.txt"}},
-		{"b.txt", "posted: posted unclear", "apart", nil, []string{"b.txt"}},
-		{"text", "unclear: failed failed", "upload", nil, []string{"text", "upload a.txt", "upload b.txt", "a.txt b.txt"}},
-		{"upload a.txt", "posted: posted posted", "upload", []string{"upload a.txt", "upload b.txt", "a.txt b.txt"}, nil},
-		{"upload b.txt", "posted: posted posted", "upload", []string{"upload b.txt", "a.txt b.txt"}, nil},
-		{"a.txt b.txt", "posted: unclear unclear", "upload", nil, []string{"upload a.txt", "upload b.txt", "a.txt b.txt"}},
+	}
+	for kind, list := range map[string][]stop{
+		"at once": {
+			{"text+a.txt b.txt", "unclear: unclear unclear", false, nil, []string{"text+a.txt b.txt"}},
+			{"text", "unclear: failed failed", true, nil, []string{"text", "a.txt", "b.txt"}},
+			{"a.txt", "posted: unclear posted", true, []string{"b.txt"}, []string{"a.txt"}},
+			{"b.txt", "posted: posted unclear", true, nil, []string{"b.txt"}},
+		},
+		"upload": {
+			{"text", "unclear: failed failed", false, nil, []string{"text", "upload a.txt", "upload b.txt", "a.txt b.txt"}},
+			{"upload a.txt", "posted: posted posted", false, []string{"upload a.txt", "upload b.txt", "a.txt b.txt"}, nil},
+			{"upload b.txt", "posted: posted posted", false, []string{"upload b.txt", "a.txt b.txt"}, nil},
+			{"a.txt b.txt", "posted: unclear unclear", false, nil, []string{"upload a.txt", "upload b.txt", "a.txt b.txt"}},
+		},
 	} {
 		for _, dies := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s at %s, dies %v", c.platform, c.at, dies), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s, dies %v", kind, dies), func(t *testing.T) {
 				t.Parallel()
 				w := setup(t)
 				p := newSharer()
 				var on chat.Platform = p
-				switch c.platform {
-				case "apart":
-					p.with, p.most = false, 1
-				case "upload":
+				if kind == "upload" {
 					p.with, on = false, uploader{p}
 				}
 				stop := sync.OnceFunc(w.StartJobs(context.Background()))
-				t.Cleanup(stop)
-				task, list := w.given(on)
-				reached, over := make(chan struct{}), make(chan struct{})
-				var once sync.Once
-				p.say(func(ctx context.Context, what string, list []chat.Upload) error {
-					if what != c.at {
-						return nil
+				t.Cleanup(func() { stop() })
+				task, files := w.given(on)
+				for i, c := range list {
+					if kind != "upload" {
+						p.apart(c.apart)
 					}
-					// All of it arrived, and the answer never comes.
-					for _, f := range list {
-						if f.Content != nil {
-							_, _ = io.Copy(io.Discard, f.Content)
+					reached, over := make(chan struct{}), make(chan struct{})
+					var once sync.Once
+					p.say(func(ctx context.Context, what string, list []chat.Upload) error {
+						if what != c.at {
+							return nil
 						}
+						// All of it arrived, and the answer never comes.
+						for _, f := range list {
+							if f.Content != nil {
+								_, _ = io.Copy(io.Discard, f.Content)
+							}
+						}
+						once.Do(func() { close(reached) })
+						if dies {
+							<-over
+							return errors.New("the server is dead")
+						}
+						<-ctx.Done()
+						return ctx.Err()
+					})
+					w.Release(w.admin, 200, task.ID, "See the files.", i, files)
+					select {
+					case <-reached:
+					case <-time.After(20 * time.Second):
+						close(over)
+						t.Fatalf("it never came to %s: %q", c.at, p.list())
 					}
-					once.Do(func() { close(reached) })
+					before := len(p.list())
 					if dies {
-						<-over
-						return errors.New("the server is dead")
+						w.Restart()
+						close(over)
+						stop()
+					} else {
+						stop()
+						w.Restart()
 					}
-					<-ctx.Done()
-					return ctx.Err()
-				})
-				w.Release(w.admin, 200, task.ID, "See the files.", 0, list)
-				select {
-				case <-reached:
-				case <-time.After(20 * time.Second):
-					t.Fatalf("it never came to %s: %q", c.at, p.list())
-				}
-				before := len(p.list())
-				if dies {
-					w.Restart()
-					close(over)
-				} else {
-					stop()
-					w.Restart()
-				}
-				w.admin = w.Admin()
-				p.say(nil)
-				w.Chat.Register(chat.Slack, on)
-				w.Work()
-				r, s := w.settled(task)
-				if s != c.states {
-					t.Errorf("after the restart it is %s, not %s", s, c.states)
-				}
-				after := p.list()[before:]
-				equal(t, "after the restart", after, c.after...)
-				if c.sent == nil {
+					p.say(nil)
+					w.Chat.Register(chat.Slack, on)
+					stop = sync.OnceFunc(w.StartJobs(context.Background()))
+					r, s := w.settled(task)
+					if s != c.states {
+						t.Errorf("%s: after the restart it is %s, not %s", c.at, s, c.states)
+					}
+					after := p.list()[before:]
+					equal(t, c.at+": after the restart", after, c.after...)
+					if c.sent != nil {
+						// A reviewer looked: it is not there.
+						w.resolve(200, task, r, "post_again")
+						if _, s := w.settled(task); s != "posted: posted posted" {
+							t.Errorf("%s: posted again it is %s", c.at, s)
+						}
+						equal(t, c.at+": posted again", p.list()[before+len(after):], c.sent...)
+					}
 					w.resolve(409, task, r, "post_again")
-					return
 				}
-				// A reviewer looked: it is not there.
-				w.resolve(200, task, r, "post_again")
-				if _, s := w.settled(task); s != "posted: posted posted" {
-					t.Errorf("posted again it is %s", s)
-				}
-				equal(t, "posted again", p.list()[before+len(after):], c.sent...)
-				w.resolve(409, task, r, "post_again")
 			})
 		}
 	}
@@ -351,8 +369,13 @@ func TestStopsWhileSharing(t *testing.T) {
 // Every answer a platform can give to a step.
 func TestAnswersToSharing(t *testing.T) {
 	t.Parallel()
+	w := setup(t)
+	p := newSharer()
+	w.Work()
+	w.manager("sarah")
+	task, list := w.given(p)
 	no := chat.PermanentError{Err: errors.New("No such files here.")}
-	for _, c := range []struct {
+	for i, c := range []struct {
 		name, text  string
 		apart       bool
 		answer      func(n int, what string, list []chat.Upload) error
@@ -408,42 +431,33 @@ func TestAnswersToSharing(t *testing.T) {
 				return errors.New("connection reset")
 			}, asked: []string{"text", "a.txt", "b.txt"}},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			w := setup(t)
-			p := newSharer()
-			if c.apart {
-				p.with, p.most = false, 1
-			}
-			w.Work()
-			w.manager("sarah")
-			task, list := w.given(p)
-			n := -1
+		t.Run(c.name, func(t *testing.T) { //nolint:paralleltest // one after the other on one task
+			p.apart(c.apart)
+			n, before := -1, len(p.list())
+			const told = `SELECT count(*) FROM notifications WHERE kind LIKE 'release!_%' ESCAPE '!'`
+			heard := w.Value(told)
 			p.say(func(_ context.Context, what string, list []chat.Upload) error {
 				n++
 				return c.answer(n, what, list)
 			})
-			w.Release(w.admin, 200, task.ID, c.text, 0, list)
+			w.Release(w.admin, 200, task.ID, c.text, i, list)
 			r, s := w.settled(task)
 			if s != c.states {
 				t.Errorf("it is %s, not %s", s, c.states)
 			}
-			equal(t, c.name, p.list(), c.asked...)
+			equal(t, c.name, p.list()[before:], c.asked...)
 			for _, f := range r.Files {
 				if f.State != "posted" && !strings.Contains(f.Reason, c.why) && !strings.Contains(f.Reason, "nobody knows") {
 					t.Errorf("the reason is %q", f.Reason)
 				}
 			}
-			var bell struct{ Items []chat.Notification }
-			w.sarah.Want(200, "GET", "/api/v1/notifications", nil, &bell)
-			told := slices.ContainsFunc(bell.Items, func(n chat.Notification) bool { return strings.HasPrefix(n.Kind, "release_") })
-			if told == (s == "posted: posted posted") {
-				t.Errorf("%s, and the managers were told: %v", s, told)
+			if (w.Value(told) == heard) != (s == "posted: posted posted") {
+				t.Errorf("%s, and the managers heard %s, before %s", s, w.Value(told), heard)
 			}
+			before = len(p.list())
 			// What is there stays, and only the rest is posted again.
 			if s == "posted: posted failed" {
 				p.say(nil)
-				before := len(p.list())
 				w.resolve(200, task, r, "post_again")
 				if _, s := w.settled(task); s != "posted: posted posted" {
 					t.Errorf("posted again it is %s", s)
@@ -451,7 +465,6 @@ func TestAnswersToSharing(t *testing.T) {
 				equal(t, "posted again", p.list()[before:], "b.txt")
 			}
 			if strings.Contains(s, "unclear") {
-				before := len(p.list())
 				w.resolve(200, task, r, "posted")
 				if _, s := w.settled(task); s != "posted: posted posted" || len(p.list()) != before {
 					t.Errorf("it is there: %s, %q", s, p.list()[before:])
@@ -483,14 +496,22 @@ func TestFilesThatCannotGoThere(t *testing.T) {
 	if old.count() != 1 {
 		t.Errorf("posted %d times", old.count())
 	}
-	// Found out only after the release.
+}
+
+// The platform forbids files only after the release.
+func TestFilesThatCannotGoThereAnyMore(t *testing.T) {
+	t.Parallel()
+	w := setup(t)
 	p := newSharer()
-	w.Chat.Register(chat.Slack, p)
+	w.Work()
+	task, list := w.given(p)
 	p.say(func(context.Context, string, []chat.Upload) error {
-		p.takes = func(f files.File) string { return "No permission." }
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.takes = func(files.File) string { return "No permission." }
 		return chat.RetryError{Err: errors.New("busy")}
 	})
-	w.Release(w.admin, 200, task.ID, "See the file.", 1, list[:1])
+	w.Release(w.admin, 200, task.ID, "See the file.", 0, list[:1])
 	apptest.Eventually(t, "the first try", func() bool { return len(p.list()) > 0 })
 	p.say(nil)
 	r, s := w.settled(task)
@@ -577,59 +598,52 @@ func TestTakenBackBeforeItWasSent(t *testing.T) {
 // the text was posted.
 func TestPlaceIsLostBetweenFiles(t *testing.T) {
 	t.Parallel()
-	for name, change := range map[string]string{
-		"another space":     `UPDATE chat_bindings SET space_id = (SELECT id FROM spaces WHERE slug = 'foreman')`,
-		"channel off":       `UPDATE chat_bindings SET enabled = 0`,
-		"no notifications":  `UPDATE chat_bindings SET notify = 0`,
-		"somewhere else":    `UPDATE invocations SET request = json_set(request, '$.to.thread_id', '9.9')`,
-		"the task is moved": `UPDATE tasks SET conversation_id = NULL`,
+	w := setup(t)
+	p := newSharer()
+	p.apart(true)
+	w.Work()
+	task, list := w.given(p)
+	conversation := w.Value(`SELECT conversation_id FROM tasks`)
+	for i, c := range []struct{ name, change, back string }{
+		{"another space", `UPDATE chat_bindings SET space_id = (SELECT id FROM spaces WHERE slug = 'foreman')`, `UPDATE chat_bindings SET space_id = (SELECT id FROM spaces WHERE slug = 'orbit')`},
+		{"channel off", `UPDATE chat_bindings SET enabled = 0`, `UPDATE chat_bindings SET enabled = 1`},
+		{"no notifications", `UPDATE chat_bindings SET notify = 0`, `UPDATE chat_bindings SET notify = 1`},
+		{"somewhere else", `UPDATE invocations SET request = json_set(request, '$.to.thread_id', '9.9')`, `UPDATE invocations SET request = json_set(request, '$.to.thread_id', '1.1')`},
+		{"the task is moved", `UPDATE tasks SET conversation_id = NULL`, `UPDATE tasks SET conversation_id = '` + conversation + `'`},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			w := setup(t)
-			p := newSharer()
-			p.with, p.most = false, 1
-			w.Work()
-			task, list := w.given(p)
-			p.say(func(_ context.Context, what string, _ []chat.Upload) error {
-				if what == "a.txt" {
-					w.exec(change)
-				}
-				return nil
-			})
-			w.Release(w.admin, 200, task.ID, "See the file.", 0, list)
-			r, s := w.settled(task)
-			if s != "posted: posted not_posted" || r.Files[1].Reason == "" {
-				t.Errorf("it is %s, %+v", s, r)
-			}
-			equal(t, name, p.list(), "text", "a.txt")
-		})
-	}
-	t.Run("the conversation is deleted", func(t *testing.T) {
-		t.Parallel()
-		w := setup(t)
-		p := newSharer()
-		p.with, p.most = false, 1
-		w.Work()
-		task, list := w.given(p)
-		goOn := make(chan struct{})
+		before := len(p.list())
 		p.say(func(_ context.Context, what string, _ []chat.Upload) error {
 			if what == "a.txt" {
-				w.exec(`DELETE FROM conversations`)
-				<-goOn
+				w.exec(c.change)
 			}
 			return nil
 		})
-		w.Release(w.admin, 200, task.ID, "See the file.", 0, list)
-		apptest.Eventually(t, "the deletion", func() bool { return w.Value(`SELECT count(*) FROM conversations`) == "0" })
-		if r, s := w.settled(task); s != "posted: unclear failed" || r.Files[0].Reason == "" {
-			t.Errorf("while it is sent it is %s, %+v", s, r)
+		w.Release(w.admin, 200, task.ID, "See the file.", i, list)
+		r, s := w.settled(task)
+		if s != "posted: posted not_posted" || r.Files[1].Reason == "" {
+			t.Errorf("%s: it is %s, %+v", c.name, s, r)
 		}
-		close(goOn)
-		apptest.Eventually(t, "the answer", func() bool { return w.Value(`SELECT count(*) FROM task_release_files WHERE state = 'posted'`) == "1" })
-		if r, s := w.settled(task); s != "posted: posted failed" || r.CanPost || r.Files[1].Reason == "" {
-			t.Errorf("it is %s, %+v", s, r)
+		equal(t, c.name, p.list()[before:], "text", "a.txt")
+		w.exec(c.back)
+	}
+	// The conversation is deleted while a file is being sent.
+	goOn := make(chan struct{})
+	p.say(func(_ context.Context, what string, _ []chat.Upload) error {
+		if what == "a.txt" {
+			w.exec(`DELETE FROM conversations`)
+			<-goOn
 		}
+		return nil
+	})
+	w.Release(w.admin, 200, task.ID, "See the file.", 5, list)
+	apptest.Eventually(t, "the deletion", func() bool { return w.Value(`SELECT count(*) FROM conversations`) == "0" })
+	if r, s := w.settled(task); s != "posted: unclear failed" || r.Files[0].Reason == "" {
+		t.Errorf("while it is sent it is %s, %+v", s, r)
+	}
+	close(goOn)
+	apptest.Eventually(t, "the answer", func() bool {
+		r, s := w.settled(task)
+		return s == "posted: posted failed" && !r.CanPost && r.Files[1].Reason != ""
 	})
 }
 
@@ -689,36 +703,34 @@ func TestStuckUpload(t *testing.T) {
 // What certainly was not posted is tried again, but not for ever.
 func TestSharingIsGivenUp(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct {
-		change, states string
-		answer         error
-		asked          []string
+	w := setup(t)
+	p := newSharer()
+	w.Work()
+	task, list := w.given(p)
+	for i, c := range []struct {
+		name, change, states string
+		answer               error
+		asked                []string
 	}{
-		"after a day": {`UPDATE outgoing_messages SET created_at = 1`, "failed: failed failed", chat.RetryError{Err: errors.New("busy")}, []string{"text+a.txt b.txt", "text+a.txt b.txt"}},
-		"after the content broke off eight times": {`UPDATE task_release_files SET attempts = 7`, "posted: posted posted", errors.New("connection reset"), []string{"text+a.txt b.txt", "text+a.txt b.txt", "text", "a.txt", "b.txt"}},
+		{"after a day", `UPDATE outgoing_messages SET created_at = 1`, "failed: failed failed", chat.RetryError{Err: errors.New("busy")}, []string{"text+a.txt b.txt", "text+a.txt b.txt"}},
+		{"after the content broke off eight times", `UPDATE task_release_files SET attempts = 7`, "posted: posted posted", errors.New("connection reset"), []string{"text+a.txt b.txt", "text+a.txt b.txt", "text", "a.txt", "b.txt"}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			w := setup(t)
-			p := newSharer()
-			w.Work()
-			task, list := w.given(p)
-			p.say(func(_ context.Context, what string, list []chat.Upload) error {
-				if what != "text+a.txt b.txt" {
-					return nil
-				}
-				_, _ = list[0].Content.Read(make([]byte, 1))
-				return c.answer
-			})
-			w.Release(w.admin, 200, task.ID, "See the file.", 0, list)
-			apptest.Eventually(t, "the first try", func() bool {
-				return w.Value(`SELECT count(*) FROM outgoing_messages WHERE state = 'pending' AND attempts = 1`) == "1"
-			})
-			w.exec(c.change)
-			if r, s := w.settled(task); s != c.states {
-				t.Errorf("it is %s, %+v", s, r)
+		before := len(p.list())
+		p.say(func(_ context.Context, what string, list []chat.Upload) error {
+			if what != "text+a.txt b.txt" {
+				return nil
 			}
-			equal(t, name, p.list(), c.asked...)
+			_, _ = list[0].Content.Read(make([]byte, 1))
+			return c.answer
 		})
+		w.Release(w.admin, 200, task.ID, "See the file.", i, list)
+		apptest.Eventually(t, "the first try", func() bool {
+			return w.Value(`SELECT count(*) FROM outgoing_messages WHERE state = 'pending' AND attempts = 1`) == "1"
+		})
+		w.exec(c.change)
+		if r, s := w.settled(task); s != c.states {
+			t.Errorf("%s: it is %s, %+v", c.name, s, r)
+		}
+		equal(t, c.name, p.list()[before:], c.asked...)
 	}
 }

@@ -72,28 +72,30 @@ func TestReleaseFiles(t *testing.T) {
 // message is not.
 func TestReleaseFilesAnswerLost(t *testing.T) {
 	t.Parallel()
+	w, d := finished(t)
+	n := 0
 	for call, want := range map[string]string{
 		"files.getUploadURLExternal":   "posted: posted posted",
 		"upload":                       "posted: posted posted",
 		"files.completeUploadExternal": "posted: unclear unclear",
 	} {
-		t.Run(call, func(t *testing.T) {
-			t.Parallel()
-			w, d := finished(t)
+		t.Run(call, func(t *testing.T) { //nolint:paralleltest // one after the other on one task
+			before := len(w.shared())
 			w.slack.Lose(call)
-			w.Release(w.admin, 200, d.ID, "See the files.", 0, d.Handed)
+			w.Release(w.admin, 200, d.ID, "See the files.", n, d.Handed)
+			n++
 			r, s := w.Settled(w.admin, d.ID)
 			if s != want {
 				t.Errorf("it is %s, not %s", s, want)
 			}
-			if got := w.shared(); !slices.Equal(got, []string{"text", "first second"}) {
+			if got := w.shared()[before:]; !slices.Equal(got, []string{"text", "first second"}) {
 				t.Errorf("posted %q", got)
 			}
 			if !strings.Contains(want, "unclear") {
 				return
 			}
 			w.Decide(w.admin, 200, d.ID, r.ID, "posted")
-			if _, s := w.Settled(w.admin, d.ID); s != "posted: posted posted" || len(w.shared()) != 2 {
+			if _, s := w.Settled(w.admin, d.ID); s != "posted: posted posted" || len(w.shared()) != before+2 {
 				t.Errorf("then it is %s, posted %q", s, w.shared())
 			}
 		})
@@ -103,6 +105,8 @@ func TestReleaseFilesAnswerLost(t *testing.T) {
 // Slack refuses files. The text is there, and each file had its chance.
 func TestReleaseFilesRefused(t *testing.T) {
 	t.Parallel()
+	w, d := finished(t)
+	n := 0
 	for reason, why := range map[string]string{
 		"missing_scope":               "files:write",
 		"file_type_not_allowed":       "files of this type",
@@ -110,21 +114,21 @@ func TestReleaseFilesRefused(t *testing.T) {
 		"file_upload_size_restricted": "larger",
 		"something_new":               "something_new",
 	} {
-		t.Run(reason, func(t *testing.T) {
-			t.Parallel()
-			w, d := finished(t)
+		t.Run(reason, func(t *testing.T) { //nolint:paralleltest // one after the other on one task
+			posts := len(w.slack.Posts())
 			call := "files.completeUploadExternal"
 			if reason == "missing_scope" {
 				call = "files.getUploadURLExternal"
 			}
 			w.slack.Fail(call, reason)
-			w.Release(w.admin, 200, d.ID, "See the files.", 0, d.Handed)
+			w.Release(w.admin, 200, d.ID, "See the files.", n, d.Handed)
+			n++
 			r, s := w.Settled(w.admin, d.ID)
 			if s != "posted: failed failed" || !strings.Contains(r.Files[0].Reason, why) {
 				t.Errorf("it is %s, %+v", s, r.Files)
 			}
-			apptest.Eventually(t, "the line", func() bool { return len(w.slack.Posts()) == before+2 })
-			if p := w.slack.Posts()[before+1]; !strings.Contains(p.Text, "2 files") || strings.Contains(p.Text, "a.txt") {
+			apptest.Eventually(t, "the line", func() bool { return len(w.slack.Posts()) == posts+2 })
+			if p := w.slack.Posts()[posts+1]; !strings.Contains(p.Text, "2 files") || strings.Contains(p.Text, "a.txt") {
 				t.Errorf("the thread hears %q", p.Text)
 			}
 			w.slack.Fail(call, "")
