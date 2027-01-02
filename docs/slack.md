@@ -29,6 +29,7 @@ connection, so it needs no public address.
 | `chat:write` | answering |
 | `commands` | `/spacemate` and the shortcut |
 | `files:read` | opening files and pictures of a request and its thread; without it all else works |
+| `files:write` | posting files that a reviewer [releases](integration-contracts.md#releases-with-files); without it the text is posted |
 | `reactions:write` | the reactions that show it is working, or that a [question waits](inquiry-role.md#while-it-waits); optional |
 | `reactions:read` | hearing a member [allow a question](#allowing-a-question) of somebody else; optional |
 
@@ -98,6 +99,6 @@ when the assistant is turned off. SpaceMate names the files of the task under it
 answer, or says how many there are. `/spacemate` cannot have files, because Slack
 does not send them with a command.
 
-An app that was installed earlier needs the permission `files:read`: add it under
-**OAuth & Permissions** and install the app again. Settings, Slack shows whether
-it is missing.
+An app that was installed earlier needs the permissions `files:read` and
+`files:write`: add them under **OAuth & Permissions** and install the app again.
+Settings, Slack shows whether one is missing.

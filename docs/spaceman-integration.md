@@ -139,7 +139,9 @@ reviewers see it, until one of them
 An agent can hand a file over for whoever asked for a task. This needs SpaceMan
 0.1.35 or later and `attachment:read_own`. SpaceMate takes in exactly those
 files; others that agents made stay in SpaceMan. Only reviewers see them, with
-their captions, on the task. SpaceMate cannot send them on yet.
+their captions, on the task, until one of them
+[releases](integration-contracts.md#releases-with-files) a file with the text for
+the requester.
 
 - It looks when it asks what became of a task: every minute while the task is
   open. After a task is done, for 30 days: every ten minutes when it has such

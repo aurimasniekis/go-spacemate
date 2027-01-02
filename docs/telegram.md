@@ -57,6 +57,10 @@ In a group with privacy mode on, Telegram only sends the picture that has the
 mention or the command, not the others of an album. Send several pictures in a
 direct message or in the web chat.
 
+A reviewer can [release files](integration-contracts.md#releases-with-files) that
+agents made. The bot needs no permission of its own for that, unless the group
+forbids its members to send files.
+
 ## When a group becomes a supergroup
 
 Telegram gives it a new ID then, and SpaceMate sees a new group. Connect it
