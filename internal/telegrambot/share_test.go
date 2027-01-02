@@ -21,6 +21,7 @@ import (
 	"github.com/aurimasniekis/go-spacemate/internal/apptest"
 	"github.com/aurimasniekis/go-spacemate/internal/board"
 	"github.com/aurimasniekis/go-spacemate/internal/spaceman/spacemantest"
+	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 )
 
 func sized(t *testing.T, width, height int) string {
@@ -204,5 +205,33 @@ func TestReleaseFilesRefused(t *testing.T) {
 	}
 	if got := w.shared(); got[len(got)-1] != "+photo" {
 		t.Errorf("posted %q", got)
+	}
+}
+
+// Telegram counts message IDs in each chat. A message elsewhere with the ID of
+// a released file is not that file.
+func TestReleasedFileIDsAreOfTheirChat(t *testing.T) {
+	t.Parallel()
+	w, _, d := finished(t, apptest.Given{Name: "a.txt", Content: strings.Repeat("x", 10)})
+	w.Release(w.admin, 200, d.ID, "See it.", 0, d.Handed)
+	w.Settled(w.admin, d.ID)
+	released, err := strconv.ParseInt(w.Value(`SELECT external_id FROM task_release_files`), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const other = group - 1
+	var foreman spaces.Space
+	w.admin.Want(201, "POST", "/api/v1/spaces", space("foreman", "FOR", "spc_01m9d27ymwed59kcc8p0yftccx"), &foreman)
+	w.admin.Want(201, "POST", "/api/v1/channels", map[string]any{"platform": "telegram", "installation": "4242", "channel_id": strconv.Itoa(other), "name": "Foreman people", "space_id": foreman.ID,
+		"enabled": true, "allow_proposals": true, "allow_foreign": false, "reply_triggers": true, "notify": true, "inquiry_access": "board_only"}, nil)
+	w.brain.Think(func(*apptest.Turn) string { return "Fine." })
+	m := w.message(user(1, "Sarah"), other, "@spacemate_bot what about this?")
+	before := w.message(user(2, "Ann"), other, "the numbers look wrong")
+	before.MessageID = released
+	m.ReplyToMessage = before
+	w.push(m)
+	w.said(other, 1)
+	if p := w.brain.Last().Prompt; !strings.Contains(p, "the numbers look wrong") {
+		t.Errorf("the message replied to is gone: %s", p)
 	}
 }

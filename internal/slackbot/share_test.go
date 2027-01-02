@@ -193,3 +193,49 @@ func TestReleaseFilesInDirectMessage(t *testing.T) {
 		t.Errorf("posted %+v", p)
 	}
 }
+
+// A slash command answers in a direct message that is known by its person until
+// something is said there. Files also go there when no text goes before them.
+func TestReleaseFilesAfterACommand(t *testing.T) {
+	t.Parallel()
+	w, up := asking(t)
+	w.brain.Think(func(t *apptest.Turn) string { return t.Propose("Fix it", "") })
+	w.slack.Slash(dev, sarah, "task Fix it")
+	w.posts(1)
+	d := w.Finish(w.admin, up, w.tasks()[0], apptest.Given{Name: "a.txt", Content: "first"})
+	w.posts(before)
+	direct := func(when string, posts int) {
+		t.Helper()
+		if p := w.slack.Posts(); len(p) != posts || len(p[posts-1].Files) != 1 || p[posts-1].Channel != "D"+strings.TrimPrefix(sarah, "U") {
+			t.Errorf("%s: posted %+v", when, p)
+		}
+	}
+	// The file is refused: the text and the line about it are there.
+	w.slack.Fail("files.completeUploadExternal", "file_type_not_allowed")
+	w.Release(w.admin, 200, d.ID, "See the file.", 0, d.Handed)
+	r, s := w.Settled(w.admin, d.ID)
+	if s != "posted: failed" {
+		t.Fatalf("it is %s, %+v", s, r)
+	}
+	w.posts(before + 2)
+	w.slack.Fail("files.completeUploadExternal", "")
+	w.Decide(w.admin, 200, d.ID, r.ID, "post_again")
+	if r, s := w.Settled(w.admin, d.ID); s != "posted: posted" {
+		t.Fatalf("posted again it is %s, %+v", s, r.Files)
+	}
+	direct("posted again", before+3)
+	// The answer to the text is lost, and a reviewer saw it there.
+	w.slack.Lose("chat.postMessage")
+	w.Release(w.admin, 200, d.ID, "Once more.", 1, d.Handed)
+	r, s = w.Settled(w.admin, d.ID)
+	if s != "unclear: failed" {
+		t.Fatalf("it is %s, %+v", s, r)
+	}
+	w.Decide(w.admin, 200, d.ID, r.ID, "posted")
+	w.Settled(w.admin, d.ID)
+	w.Decide(w.admin, 200, d.ID, r.ID, "post_again")
+	if r, s := w.Settled(w.admin, d.ID); s != "posted: posted" {
+		t.Fatalf("after the decision it is %s, %+v", s, r.Files)
+	}
+	direct("confirmed as posted", before+5)
+}

@@ -241,8 +241,12 @@ func (s *Service) stillHanded(ctx context.Context, sc spaces.Scope, ref string, 
 		}
 		return unsure("SpaceMan did not answer")
 	}
-	if item.ID != itemID || item.LinkedKind != "task" || item.LinkedID == "" {
-		return unsure("SpaceMan does not say any more which of its tasks this is")
+	if item.ID != itemID {
+		return unsure("SpaceMan does not say which item it answered about")
+	}
+	// Trying again does not help: somebody there has to link it again.
+	if item.LinkedKind != "task" || item.LinkedID == "" {
+		return wrongFile(apperr.CodeUnavailable, FileUnchecked, "nothing was released: SpaceMan no longer links this item to a task, so "+quoted(list, all)+" cannot be sent. The text can be released without files", all...)
 	}
 	if item.RequesterFiles.Unreadable {
 		return unsure("SpaceMan's list of files cannot be read")
@@ -490,18 +494,24 @@ func AboutMissing(key string) (start, end string) {
 func (s *Service) Shared(ctx context.Context, tx *sqlitedb.Tx, key string) error {
 	id, _ := posting(key)
 	var taskID string
-	var missing, unclear int
-	if err := tx.QueryRowContext(ctx, `SELECT l.task_id, count(*) FILTER (WHERE x.state IN ('failed', 'withheld', 'not_posted')), count(*) FILTER (WHERE x.state = 'unclear')
-		FROM task_releases l JOIN task_release_files x ON x.release_id = l.id WHERE l.id = ? GROUP BY l.id`, id).Scan(&taskID, &missing, &unclear); err != nil {
+	var missing, unclear, withheld int
+	if err := tx.QueryRowContext(ctx, `SELECT l.task_id, count(*) FILTER (WHERE x.state IN ('failed', 'not_posted')), count(*) FILTER (WHERE x.state = 'unclear'), count(*) FILTER (WHERE x.state = 'withheld')
+		FROM task_releases l JOIN task_release_files x ON x.release_id = l.id WHERE l.id = ? GROUP BY l.id`, id).Scan(&taskID, &missing, &unclear, &withheld); err != nil {
 		return err
 	}
-	if missing+unclear == 0 {
+	if missing+unclear+withheld == 0 {
 		return s.updated(ctx, tx, id)
 	}
 	t, err := s.Find(ctx, tx, taskID)
 	if err != nil {
 		return err
 	}
-	return s.record(ctx, tx, "release_incomplete", t, "SpaceMate", "could not post every file of what came of this; a reviewer can look at it",
-		map[string]any{"release_id": id, "not_posted": missing, "unclear": unclear})
+	// The history is read by everybody who sees the task, and only reviewers may
+	// notice a file that was withheld. Managers are told either way.
+	said := "could not post every file of what came of this; a reviewer can look at it"
+	if missing+unclear == 0 {
+		said = ""
+	}
+	return s.record(ctx, tx, "release_incomplete", t, "SpaceMate", said,
+		map[string]any{"release_id": id, "not_posted": missing + withheld, "unclear": unclear})
 }

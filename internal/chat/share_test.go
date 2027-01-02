@@ -566,6 +566,7 @@ func TestSpaceManIsAskedFirst(t *testing.T) {
 	refused("SpaceMan fails", "b.txt", board.FileUnchecked, both...)
 	w.up.Alter(func(item map[string]any) any { delete(item, "linked_id"); return item })
 	refused("the task is not linked", "a.txt", board.FileUnchecked, both...)
+	refused("the task is not linked", "no longer links this item to a task", "released without files", both...)
 	w.up.Alter(func(item map[string]any) any { item["requester_files"] = "what?"; return item })
 	refused("the list cannot be read", "a.txt", board.FileUnchecked, both...)
 	w.up.Alter(nil)
@@ -612,7 +613,11 @@ func TestTakenBackBeforeItWasSent(t *testing.T) {
 	if got := p.list(); got[len(got)-1] != "text+a.txt" {
 		t.Errorf("posted %q", got)
 	}
-	if d := w.detail(w.sarah, task.ID); len(d.Releases[0].Files) != 1 {
+	d := w.detail(w.sarah, task.ID)
+	if slices.ContainsFunc(d.History, func(e board.Entry) bool { return strings.Contains(e.Body, "every file") }) {
+		t.Errorf("the history tells of it: %+v", d.History)
+	}
+	if len(d.Releases[0].Files) != 1 {
 		t.Errorf("the requester sees %+v", d.Releases[0].Files)
 	}
 	if status, _ := body(t, w.sarah, "GET", "/tasks/"+task.ID+"/files/"+list[1].File.ID, nil); status != 404 {

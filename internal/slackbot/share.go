@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 
 	"github.com/slack-go/slack"
 
@@ -68,6 +69,11 @@ func (b *Bot) Share(ctx context.Context, to chat.Destination, _ string, list []c
 		return "", chat.PermanentError{Err: errors.New("a channel message without a thread")}
 	}
 	p := slack.CompleteUploadExternalParameters{Channel: to.ChannelID, ThreadTimestamp: to.ThreadID}
+	// A direct message that a command asked for is known by its person until
+	// something is said there. channel_id takes no person, channels does.
+	if to.Private && (strings.HasPrefix(to.ChannelID, "U") || strings.HasPrefix(to.ChannelID, "W")) {
+		p.Channel, p.Channels = "", []string{to.ChannelID}
+	}
 	for _, f := range list {
 		p.Files = append(p.Files, slack.FileSummary{ID: f.Uploaded, Title: f.Name})
 	}

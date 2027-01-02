@@ -397,6 +397,10 @@ func (s *Server) push(kind string, payload any) bool {
 	}
 }
 
+func isChannel(id string) bool {
+	return strings.HasPrefix(id, "C") || strings.HasPrefix(id, "D") || strings.HasPrefix(id, "G")
+}
+
 func (s *Server) socket(w http.ResponseWriter, r *http.Request) {
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	c, err := up.Upgrade(w, r, nil)
@@ -525,10 +529,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.uploads[id] = &File{ID: id, Name: f.Get("filename"), Size: n, URL: s.srv.URL + "/files/" + id}
 		answer(map[string]any{"ok": true, "upload_url": s.srv.URL + "/upload/" + id, "file_id": id})
 	case "files.completeUploadExternal":
-		// A direct message is addressed by its channel, not by the person.
-		if ch := f.Get("channel_id"); !strings.HasPrefix(ch, "C") && !strings.HasPrefix(ch, "D") {
+		// As documented: channel_id is a channel ID, channels are channel or
+		// user IDs, and a reply goes to one channel.
+		channel, many := f.Get("channel_id"), f.Get("channels")
+		if channel != "" && !isChannel(channel) || many != "" && (strings.Contains(many, ",") && f.Get("thread_ts") != "" || slices.ContainsFunc(strings.Split(many, ","), func(c string) bool {
+			return !isChannel(c) && !strings.HasPrefix(c, "U") && !strings.HasPrefix(c, "W")
+		})) {
 			refuse("channel_not_found")
 			return
+		}
+		if channel == "" {
+			channel, _, _ = strings.Cut(many, ",") // the bot sends one
+			if !isChannel(channel) {
+				channel = "D" + channel[min(1, len(channel)):]
+			}
 		}
 		var list []struct{ ID, Title string }
 		_ = json.Unmarshal([]byte(f.Get("files")), &list)
@@ -545,8 +559,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.n++
 		ts := fmt.Sprintf("%d.%06d", time.Now().Unix(), s.n)
-		s.posts = append(s.posts, Post{Method: method, Channel: f.Get("channel_id"), Text: f.Get("initial_comment"), Thread: f.Get("thread_ts"), TS: ts, Files: shown})
-		s.channels[f.Get("channel_id")] = append(s.channels[f.Get("channel_id")], Msg{User: Bot, BotID: "BBOT", TS: ts, Thread: f.Get("thread_ts"), Files: shown})
+		s.posts = append(s.posts, Post{Method: method, Channel: channel, Text: f.Get("initial_comment"), Thread: f.Get("thread_ts"), TS: ts, Files: shown})
+		s.channels[channel] = append(s.channels[channel], Msg{User: Bot, BotID: "BBOT", TS: ts, Thread: f.Get("thread_ts"), Files: shown})
 		answer(map[string]any{"ok": true, "files": list})
 	case "auth.test":
 		w.Header().Set("X-OAuth-Scopes", s.Scopes)
