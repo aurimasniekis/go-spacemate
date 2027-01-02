@@ -4,6 +4,8 @@ This project follows [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.4.0 - 2027-01-02
+
 - Files that an agent hands over in SpaceMan for the requester are on the task,
   for reviewers only. This needs SpaceMan 0.1.35 or later; with an older one
   nothing changes, and Settings, SpaceMan says so. One that is taken back there
