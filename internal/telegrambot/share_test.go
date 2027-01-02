@@ -1,0 +1,203 @@
+package telegrambot_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/aurimasniekis/go-x/telegram/bot"
+	"github.com/aurimasniekis/go-x/telegram/bot/bottest"
+
+	"github.com/aurimasniekis/go-spacemate/internal/apptest"
+	"github.com/aurimasniekis/go-spacemate/internal/board"
+	"github.com/aurimasniekis/go-spacemate/internal/spaceman/spacemantest"
+)
+
+func sized(t *testing.T, width, height int) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, width, height))); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+// losing stands before the Bot API and loses the answer to a method once.
+type losing struct {
+	mu     sync.Mutex
+	method string
+}
+
+func (l *losing) lose(method string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.method = method
+}
+
+func (l *losing) start(t *testing.T) func(*bottest.Server) string {
+	return func(s *bottest.Server) string {
+		to, err := url.Parse(s.URL())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := httputil.NewSingleHostReverseProxy(to)
+		p.ModifyResponse = func(r *http.Response) error {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if l.method != "" && strings.HasSuffix(r.Request.URL.Path, "/"+l.method) {
+				l.method = ""
+				panic(http.ErrAbortHandler)
+			}
+			return nil
+		}
+		srv := httptest.NewServer(p)
+		t.Cleanup(srv.Close)
+		return srv.URL
+	}
+}
+
+func finished(t *testing.T, list ...apptest.Given) (*world, *losing, board.Detail) {
+	t.Helper()
+	l := &losing{}
+	w := setup(t, nil, l.start(t))
+	up := spacemantest.New(spacemantest.Space{ID: "spc_01m9d27ymwed59kcc8p0yftccw", Slug: "orbit", Name: "Orbit", State: "active"})
+	w.admin.Put(200, "/api/v1/settings/spaceman", map[string]any{"url": up.Serve(t), "read_token": spacemantest.ReadToken, "inbox_token": spacemantest.InboxToken}, nil)
+	w.brain.Think(func(t *apptest.Turn) string { return t.Propose("Fix it", "") })
+	w.push(w.message(user(1, "Sarah"), group, "@spacemate_bot make a task of this"))
+	w.said(group, 1)
+	d := w.Finish(w.admin, up, w.tasks()[0], list...)
+	w.said(group, 3) // the answer, and that it was approved and is done
+	return w, l, d
+}
+
+// shared are the messages that were posted for a release, such as
+// "photo photo" for an album; with a caption it starts with "+".
+func (w *world) shared() (out []string) {
+	for _, c := range w.tg.Calls("sendMessage", "sendPhoto", "sendDocument", "sendMediaGroup") {
+		if c.Status != http.StatusOK || c.Params["chat_id"] != strconv.Itoa(group) {
+			continue
+		}
+		plus := ""
+		if strings.Contains(c.Params["caption"]+c.Params["media"], "What came of") {
+			plus = "+"
+		}
+		switch c.Method {
+		case "sendMessage":
+			out = append(out, "text")
+		case "sendPhoto":
+			out = append(out, plus+"photo")
+		case "sendDocument":
+			out = append(out, plus+"document")
+		default:
+			var list []struct{ Type string }
+			_ = json.Unmarshal([]byte(c.Params["media"]), &list)
+			types := []string{}
+			for _, m := range list {
+				types = append(types, m.Type)
+			}
+			out = append(out, plus+strings.Join(types, " "))
+		}
+	}
+	return out[3:] // without those before the release
+}
+
+func TestReleaseFiles(t *testing.T) {
+	t.Parallel()
+	shot, wide := sized(t, 40, 30), sized(t, 420, 20)
+	for _, c := range []struct {
+		name string
+		text string
+		list []apptest.Given
+		want []string
+	}{
+		{"a photo", "See it.", []apptest.Given{{Name: "a.png", Content: shot}}, []string{"+photo"}},
+		{"a document", "See it.", []apptest.Given{{Name: "a.txt", Content: "first"}}, []string{"+document"}},
+		{"a picture that is no photo for Telegram", "See it.", []apptest.Given{{Name: "a.png", Content: wide}}, []string{"+document"}},
+		{"both", "See it.", []apptest.Given{{Name: "a.png", Content: shot}, {Name: "b.png", Content: shot}, {Name: "c.txt", Content: "x"}, {Name: "d.txt", Content: "y"}}, []string{"+photo photo", "document document"}},
+		{"a long text", strings.Repeat("It works. ", 120), []apptest.Given{{Name: "a.png", Content: shot}}, []string{"text", "photo"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w, _, d := finished(t, c.list...)
+			w.Release(w.admin, 200, d.ID, c.text, 0, d.Handed)
+			if _, s := w.Settled(w.admin, d.ID); strings.Count(s, "posted") != 1+len(c.list) {
+				t.Errorf("it is %s", s)
+			}
+			if got := w.shared(); !slices.Equal(got, c.want) {
+				t.Errorf("posted %q, not %q", got, c.want)
+			}
+			for _, call := range w.tg.Calls("sendPhoto", "sendDocument") {
+				for _, b := range call.Files {
+					if string(b) != c.list[0].Content {
+						t.Error("another content was sent")
+					}
+				}
+			}
+			m := w.said(group, 4)
+			text, entities := m.Caption, m.CaptionEntities
+			if c.want[0] == "text" {
+				text, entities = m.Text, m.Entities
+			}
+			if !strings.HasPrefix(text, "Sarah: What came of ORB-1") || !slices.ContainsFunc(entities, func(e bot.MessageEntity) bool { return e.Type == "text_mention" && e.User.ID == 1 }) {
+				t.Errorf("it says %q with %+v", text, entities)
+			}
+		})
+	}
+}
+
+func TestReleaseFilesAnswerLost(t *testing.T) {
+	t.Parallel()
+	w, l, d := finished(t, apptest.Given{Name: "a.txt", Content: "first"}, apptest.Given{Name: "b.txt", Content: "second"})
+	l.lose("sendMediaGroup")
+	w.Release(w.admin, 200, d.ID, "See it.", 0, d.Handed)
+	r, s := w.Settled(w.admin, d.ID)
+	if s != "unclear: unclear unclear" || !slices.Equal(w.shared(), []string{"+document document"}) {
+		t.Errorf("it is %s, posted %q", s, w.shared())
+	}
+	w.Decide(w.admin, 200, d.ID, r.ID, "post_again")
+	if _, s := w.Settled(w.admin, d.ID); s != "posted: posted posted" || len(w.shared()) != 2 {
+		t.Errorf("posted again it is %s, %q", s, w.shared())
+	}
+}
+
+// A picture that Telegram does not take as a photo goes as a document.
+func TestReleaseFilesRefused(t *testing.T) {
+	t.Parallel()
+	w, _, d := finished(t, apptest.Given{Name: "a.png", Content: sized(t, 40, 30)})
+	w.tg.FailNext("sendPhoto", 400, "Bad Request: PHOTO_INVALID_DIMENSIONS", 0)
+	w.Release(w.admin, 200, d.ID, "See it.", 0, d.Handed)
+	if _, s := w.Settled(w.admin, d.ID); s != "posted: posted" || !slices.Equal(w.shared(), []string{"text", "document"}) {
+		t.Errorf("it is %s, posted %q", s, w.shared())
+	}
+	// The group allows no files at all.
+	for _, m := range []string{"sendPhoto", "sendDocument"} {
+		w.tg.FailNext(m, 400, "Bad Request: not enough rights to send documents to the chat", 0)
+	}
+	w.Release(w.admin, 200, d.ID, "See this picture.", 1, d.Handed)
+	r, s := w.Settled(w.admin, d.ID)
+	if s != "posted: failed" || !strings.Contains(r.Files[0].Reason, "not enough rights") {
+		t.Errorf("it is %s, %+v", s, r)
+	}
+	if got := w.said(group, 7); !strings.HasSuffix(got.Text, ": A file that belongs to this could not be added here.") {
+		t.Errorf("the group hears %q", got.Text)
+	}
+	// Too early is no refusal.
+	w.tg.FailNext("sendPhoto", 429, "Too Many Requests: retry after 1", 1)
+	w.Release(w.admin, 200, d.ID, "Once more.", 2, d.Handed)
+	if _, s := w.Settled(w.admin, d.ID); s != "posted: posted" {
+		t.Errorf("it is %s", s)
+	}
+	if got := w.shared(); got[len(got)-1] != "+photo" {
+		t.Errorf("posted %q", got)
+	}
+}
