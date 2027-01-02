@@ -346,34 +346,20 @@ func (b *Bot) Working(ctx context.Context, in chat.Incoming) {
 // Send posts Markdown as text with entities, in as many messages as it needs.
 // In a group it answers the request, or else names the person it is for.
 func (b *Bot) Send(ctx context.Context, to chat.Destination, text string) (string, error) {
-	api, me, err := b.current()
+	api, channel, err := b.at(to)
 	if err != nil {
-		return "", chat.RetryError{Err: err} // nothing was sent
+		return "", err
 	}
-	if to.Installation != strconv.FormatInt(me.ID, 10) {
-		return "", chat.PermanentError{Err: errors.New("the bot is not the connected one")}
-	}
-	channel, err1 := strconv.ParseInt(to.ChannelID, 10, 64)
 	topic, _ := strconv.ParseInt(to.TopicID, 10, 64)
 	reply, _ := strconv.ParseInt(to.ReplyTo, 10, 64)
-	user, _ := strconv.ParseInt(to.MentionID, 10, 64)
-	if err1 != nil {
-		return "", chat.PermanentError{Err: err1}
-	}
 	msg := markdown.Parse(text).Render(markdown.Options{MaxParts: maxParts, Limit: markdown.MessageLimit - 200})
 	first := ""
 	for i, part := range msg.Parts {
 		p := &bot.SendMessageParams{ChatID: channel, MessageThreadID: topic, Text: part.Text, Entities: part.Entities, LinkPreviewOptions: &bot.LinkPreviewOptions{IsDisabled: true}}
 		if i == 0 && reply != 0 {
 			p.ReplyParameters = &bot.ReplyParameters{MessageID: reply, AllowSendingWithoutReply: true}
-		} else if i == 0 && !to.Private && user != 0 {
-			who := to.MentionName
-			shift := markdown.UTF16Len(who + ": ")
-			for j := range p.Entities {
-				p.Entities[j].Offset += shift
-			}
-			p.Text = who + ": " + p.Text
-			p.Entities = append([]bot.MessageEntity{{Type: "text_mention", Offset: 0, Length: markdown.UTF16Len(who), User: &bot.User{ID: user, FirstName: who}}}, p.Entities...)
+		} else if i == 0 {
+			mention(p, to)
 		}
 		if i == len(msg.Parts)-1 && to.Private && len(to.Choices) > 0 {
 			keys := bot.InlineKeyboardMarkup{}
@@ -401,6 +387,38 @@ func (b *Bot) Send(ctx context.Context, to chat.Destination, text string) (strin
 		}
 	}
 	return first, nil
+}
+
+// at is the connection and the chat of a destination.
+func (b *Bot) at(to chat.Destination) (*bot.Client, int64, error) {
+	api, me, err := b.current()
+	if err != nil {
+		return nil, 0, chat.RetryError{Err: err} // nothing was sent
+	}
+	if to.Installation != strconv.FormatInt(me.ID, 10) {
+		return nil, 0, chat.PermanentError{Err: errors.New("the bot is not the connected one")}
+	}
+	channel, err := strconv.ParseInt(to.ChannelID, 10, 64)
+	if err != nil {
+		return nil, 0, chat.PermanentError{Err: err}
+	}
+	return api, channel, nil
+}
+
+// mention starts a text in a group with the name of the person it is for, which
+// notifies them.
+func mention(p *bot.SendMessageParams, to chat.Destination) {
+	user, _ := strconv.ParseInt(to.MentionID, 10, 64)
+	if to.Private || user == 0 {
+		return
+	}
+	who := to.MentionName
+	shift := markdown.UTF16Len(who + ": ")
+	for j := range p.Entities {
+		p.Entities[j].Offset += shift
+	}
+	p.Text = who + ": " + p.Text
+	p.Entities = append([]bot.MessageEntity{{Type: "text_mention", Offset: 0, Length: markdown.UTF16Len(who), User: &bot.User{ID: user, FirstName: who}}}, p.Entities...)
 }
 
 func failure(err error) error {

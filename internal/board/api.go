@@ -57,7 +57,7 @@ func (s *Service) Module() modules.Module {
 		},
 		Routes:  []modules.Route{{Pattern: "GET /tasks/{id}/files/{file}", Rule: httpapi.Can(identity.TasksRead), Handler: http.HandlerFunc(s.download)}},
 		Jobs:    []scheduler.Job{{Name: "follow-tasks", Description: "Asks SpaceMan what became of delivered tasks.", Every: time.Minute, Run: s.Follow}},
-		Workers: []func(context.Context){s.Deliver},
+		Workers: []func(context.Context){s.Deliver, s.Fetch},
 	}
 }
 
@@ -79,13 +79,21 @@ func (s *Service) locate(ctx context.Context, ref string) (spaces.Scope, error) 
 func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 	ctx, ref := r.Context(), r.PathValue("id")
 	sc, err := s.locate(ctx, ref)
-	var t Task
+	var v view
 	if err == nil {
-		t, err = s.Get(ctx, sc, ref)
+		v, err = s.open(ctx, s.st.Read(), sc, ref)
 	}
 	var f files.File
 	if err == nil {
-		f, err = s.files.InTask(ctx, t.ID, r.PathValue("file"))
+		f, err = s.files.InTask(ctx, v.ID, r.PathValue("file"))
+		if apperr.CodeOf(err) == apperr.CodeNotFound {
+			f, err = s.files.Released(ctx, v.ID, r.PathValue("file"))
+		}
+		// What was handed over in SpaceMan is for reviewers; to anybody else
+		// there is no such file.
+		if apperr.CodeOf(err) == apperr.CodeNotFound && v.reviewer(sc) == nil {
+			f, err = s.files.HandedOver(ctx, v.ID, r.PathValue("file"))
+		}
 	}
 	if err != nil {
 		_ = apperr.WriteProblem(w, r, err)
@@ -417,11 +425,11 @@ func (s *Service) operations(ops *httpapi.Operations) {
 			return httpapi.VersionedOf(at(ctx, s, in.ID, func(sc spaces.Scope) (Task, error) { return s.Resolve(ctx, sc, in.ID, in.Body) }))
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "preview-release", Method: http.MethodGet, Path: "/tasks/{id}/releases", Summary: "Where a release would be posted", Tags: reviews, Extensions: spaces.ByHand()}, review,
-		func(ctx context.Context, in *httpapi.ByID) (*httpapi.Body[Place], error) {
-			return httpapi.BodyOf(at(ctx, s, in.ID, func(sc spaces.Scope) (Place, error) { return s.ReleasePlace(ctx, sc, in.ID) }))
+		func(ctx context.Context, in *httpapi.ByID) (*httpapi.Body[ReleasePreview], error) {
+			return httpapi.BodyOf(at(ctx, s, in.ID, func(sc spaces.Scope) (ReleasePreview, error) { return s.ReleasePlace(ctx, sc, in.ID) }))
 		})
 	httpapi.Add(ops, huma.Operation{OperationID: "release-result", Method: http.MethodPost, Path: "/tasks/{id}/releases", Summary: "Tell the requester what came of a task",
-		Description: "Only a signed-in reviewer can. The text is shown on the task and posted where it was asked for.", Tags: reviews, Extensions: spaces.ByHand()}, review,
+		Description: "Only a signed-in reviewer can. The text, and the files chosen of what an agent handed over, are shown on the task and posted where it was asked for.", Tags: reviews, Extensions: spaces.ByHand()}, review,
 		func(ctx context.Context, in *struct {
 			httpapi.ByID
 			Body ReleaseInput

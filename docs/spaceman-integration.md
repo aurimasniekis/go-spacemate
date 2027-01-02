@@ -11,17 +11,20 @@ one is optional.
 | Token | Role | Narrowed to | Used for |
 | ----- | ---- | ----------- | -------- |
 | Reading | viewer | `space:read`, `memory:read` | listing spaces, and the documents you select |
-| Inbox | operator | `inbox:write`, `inbox:read_own`, `queue:read_own`, `attachment:write` | approved tasks with their files, and what became of them |
+| Inbox | operator | `inbox:write`, `inbox:read_own`, `queue:read_own`, `attachment:write`, `attachment:read_own` | approved tasks with their files, what became of them, and [files handed over for the requester](#files-for-the-requester) |
 | Asking, optional | operator | `inquiry:ask`, `inquiry:read_own` | [asking a project's space](inquiry-role.md#asking-the-project-s-space) |
 
 They must be different. What answers questions reads with the first one, and can
 only ask with the third, so it could not file work even if everything else
 failed. The page checks them, but not whether the inbox token has
-`attachment:write`: only a file can show that.
+`attachment:write` or `attachment:read_own`: only a file can show that. Do not
+add `queue:read` or `attachment:read`, which open the whole space.
 
-If SpaceMan lets you add a permission to the token you have, do that. A new token
-cannot see the items the old one made, so the progress of their tasks becomes
-unknown. When you must replace it, do it while few tasks are open.
+SpaceMan cannot add a permission to a token that exists, so a new permission
+needs a new token. A new token cannot see the items the old one made: the
+progress of their tasks becomes unknown, and no file handed over for them arrives
+any more. Files that are already here stay. Replace the token while few tasks are
+open, and let those finish first if you can.
 
 ## The token for asking
 
@@ -129,8 +132,58 @@ nobody knows that it was.
 
 SpaceMate also reads the result the agents wrote at the end of the task. Only
 reviewers see it, until one of them
-[tells the requester](task-lifecycle.md#what-came-of-it). Files that agents made
-stay in SpaceMan.
+[tells the requester](task-lifecycle.md#what-came-of-it).
+
+## Files for the requester
+
+An agent can hand a file over for whoever asked for a task. This needs SpaceMan
+0.1.35 or later and `attachment:read_own`. SpaceMate takes in exactly those
+files; others that agents made stay in SpaceMan. Only reviewers see them, with
+their captions, on the task, until one of them
+[releases](integration-contracts.md#releases-with-files) a file with the text for
+the requester.
+
+- It looks when it asks what became of a task: every minute while the task is
+  open. After a task is done, for 30 days: every ten minutes when it has such
+  files, every hour when it has none. Later only tasks with files are looked at,
+  every 12 hours, until 180 days after the delivery.
+- Each file is fetched once and checked against the size and hash SpaceMan gave.
+  The limits under Settings, Files hold as for uploads. The files that a space
+  hands over in 24 hours count against the limit for one person, and those of one
+  task against the limit for a task.
+- A SpaceMan after 0.1.35 also lists what was taken back. SpaceMate deletes its
+  copy of such a file at its next look, if the list of files in the same answer
+  can be read too. It forgets that a file was taken back
+  after about a day, if nothing else uses it: after more than 30 days, when a
+  task is only looked at every 12 hours, one that is missed stays as below.
+- A file that SpaceMan only no longer lists is hidden at the next look, kept for
+  7 days, and then deleted. It returns if it is listed again in that time.
+  SpaceMan keeps a file for at least 30 days after the hand-over, so later than
+  that a missing file changes nothing here.
+- A file that was released stays with its task, whatever is taken back later. It
+  leaves the list of files to release.
+- Before a release, SpaceMate asks again. A file that is not listed then is not
+  released. When SpaceMan cannot be asked, or no longer links the item to a task,
+  nothing with that file is released; the text can go without it.
+- An answer that cannot say what is there changes nothing: a list that cannot be
+  read, an older SpaceMan, or a task that is no longer linked to the one the file
+  was handed over for.
+- A download that does not fit is tried three more times, after a minute, ten
+  minutes and an hour. A file handed over again is fetched again, unless the same
+  content is still here.
+- The content is kept as long as that of other task files.
+
+| What happens | What SpaceMate does |
+| ------------ | ------------------- |
+| SpaceMan is older than 0.1.35 | nothing; Settings, SpaceMan says so |
+| `attachment:read_own` is missing | the task names the file and the permission, and SpaceMate tries again about every hour |
+| SpaceMan says that a listed file is not there | the same: the next try waits until SpaceMan lists it again |
+| SpaceMan cannot be reached | tries again, at most an hour apart |
+| A file is over a limit, or there is no room | the task names the file and the reason, and it is tried again every hour |
+| What arrives is not what was announced | tried again, then not taken |
+
+A file that could not be fetched for 30 days is given up. While SpaceMan still
+lists it, or when it lists it again, it has one more try, at most once a day.
 
 ## When SpaceMan is down
 

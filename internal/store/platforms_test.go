@@ -200,7 +200,7 @@ func TestMigrationToPlatforms(t *testing.T) {
 			// so before any later migration.
 			if _, err := s.Write().ExecContext(t.Context(), `DELETE FROM app_migrations WHERE version >= 5;
 				ALTER TABLE webhooks DROP COLUMN created_by_id; ALTER TABLE webhooks DROP COLUMN created_by_name;
-				DROP TRIGGER conversations_forget_questions; DROP TABLE space_questions; DROP INDEX outgoing_messages_external; ALTER TABLE invocations DROP COLUMN about_space;
+				DROP TRIGGER conversations_forget_questions; DROP TABLE space_questions; DROP TABLE task_release_files; DROP TABLE task_handovers; DROP INDEX outgoing_messages_external; ALTER TABLE invocations DROP COLUMN about_space;
 				DROP INDEX notifications_conversation; ALTER TABLE notifications DROP COLUMN conversation_id;
 				DROP INDEX conversations_thread; ALTER TABLE conversations DROP COLUMN shared; ALTER TABLE conversations DROP COLUMN checked`); err != nil {
 				t.Fatal(err)

@@ -149,12 +149,21 @@ func New(st *store.Store, dir string) *Service {
 // before the first is read, and until the file is stored. So a reader that is
 // slow keeps the others out: give it one that is not, or set a deadline for it.
 func (s *Service) Save(ctx context.Context, by, name string, size int64, r io.Reader) (f File, err error) {
-	return s.keep(ctx, "", by, name, size, r)
+	return s.keep(ctx, origin{}, by, name, size, r)
 }
 
-// keep stores content as a new file, or as the file waiting, which a chat
-// platform announced.
-func (s *Service) keep(ctx context.Context, waiting, by, name string, size int64, r io.Reader) (f File, err error) {
+// origin is where content that is not uploaded comes from.
+type origin struct {
+	waiting string // the file that a chat platform announced
+	// source and use are set for a file of another system: use hangs it on
+	// what keeps it, in the transaction that stores it.
+	source string
+	use    func(tx *sqlitedb.Tx, id string) error
+}
+
+// keep stores content as a new file, or as the file that a chat platform
+// announced.
+func (s *Service) keep(ctx context.Context, from origin, by, name string, size int64, r io.Reader) (f File, err error) {
 	cfg, err := settings.Files.Get(ctx, s.st.Read())
 	if err != nil {
 		return f, err
@@ -176,7 +185,7 @@ func (s *Service) keep(ctx context.Context, waiting, by, name string, size int64
 		s.used(held)
 		s.reading.Release(held)
 	}()
-	return s.save(ctx, cfg, waiting, by, name, size, r)
+	return s.save(ctx, cfg, from, by, name, size, r)
 }
 
 // used says that n bytes are not needed any more. The garbage collector would
@@ -203,7 +212,7 @@ func tooLarge(cfg settings.FilesValues) error {
 }
 
 // save reads, checks and stores a file of at most size bytes.
-func (s *Service) save(ctx context.Context, cfg settings.FilesValues, waiting, by, name string, size int64, r io.Reader) (f File, err error) {
+func (s *Service) save(ctx context.Context, cfg settings.FilesValues, from origin, by, name string, size int64, r io.Reader) (f File, err error) {
 	// The buffer has its full size at once: growing would need up to three
 	// times as much. ReadFrom wants some room even at the end.
 	buf := bytes.NewBuffer(make([]byte, 0, size+1+max(slack, bytes.MinRead)))
@@ -247,8 +256,12 @@ func (s *Service) save(ctx context.Context, cfg settings.FilesValues, waiting, b
 		if err := room(ctx, tx, cfg, by, int64(len(c.content)), int64(len(c.preview)), tx.Now()); err != nil {
 			return err
 		}
-		if waiting != "" {
-			id = waiting
+		source, expires := "web", any(tx.Now().Add(unusedFor).UnixMilli())
+		if from.use != nil {
+			source, expires = from.source, nil
+		}
+		if from.waiting != "" {
+			id = from.waiting
 			ok, err := store.Changed(ctx, tx, `UPDATE files SET media_type = ?, kind = ?, size = ?, preview_size = ?, sha256 = ?, width = ?, height = ?, state = 'stored', reason = ?, checked = ?, secrets_removed = ?,
 				source_ref = '' WHERE id = ? AND state = 'waiting'`, c.mediaType, c.kind, len(c.content), len(c.preview), hex.EncodeToString(sum[:]), c.width, c.height, c.reason, c.clean, c.secrets, id)
 			if err != nil {
@@ -258,8 +271,8 @@ func (s *Service) save(ctx context.Context, cfg settings.FilesValues, waiting, b
 				return errNoFile
 			}
 		} else if _, err := tx.ExecContext(ctx, `INSERT INTO files (id, name, media_type, kind, size, preview_size, sha256, width, height, state, reason, checked, secrets_removed, source, added_by, created_at, expires_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'stored', ?, ?, ?, 'web', ?, ?, ?)`, id, cleanName(name), c.mediaType, c.kind, len(c.content), len(c.preview), hex.EncodeToString(sum[:]),
-			c.width, c.height, c.reason, c.clean, c.secrets, by, tx.NowMillis(), tx.Now().Add(unusedFor).UnixMilli()); err != nil {
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'stored', ?, ?, ?, ?, ?, ?, ?)`, id, cleanName(name), c.mediaType, c.kind, len(c.content), len(c.preview), hex.EncodeToString(sum[:]),
+			c.width, c.height, c.reason, c.clean, c.secrets, source, by, tx.NowMillis(), expires); err != nil {
 			return err
 		}
 		if c.content == nil {
@@ -267,6 +280,11 @@ func (s *Service) save(ctx context.Context, cfg settings.FilesValues, waiting, b
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO file_contents (file_id, preview, content) VALUES (?, ?, ?)`, id, c.preview, c.content); err != nil {
 			return err
+		}
+		if from.use != nil {
+			if err := from.use(tx, id); err != nil {
+				return err
+			}
 		}
 		f, err = get(ctx, tx, id)
 		return err
@@ -337,6 +355,22 @@ func (s *Service) InTask(ctx context.Context, task, id string) (File, error) {
 	return s.in(ctx, id, `EXISTS (SELECT 1 FROM task_files tf WHERE tf.file_id = files.id AND tf.task_id = ?)`, task)
 }
 
+// HandedOver returns a file that was fetched for a task from what an agent
+// handed over for its requester. Only a reviewer may see it.
+func (s *Service) HandedOver(ctx context.Context, task, id string) (File, error) {
+	return s.in(ctx, id, `EXISTS (SELECT 1 FROM task_handovers h WHERE h.file_id = files.id AND h.task_id = ? AND h.gone_at IS NULL)`, task)
+}
+
+// Released returns a file that a reviewer released to the requester of a task.
+// Who may see the task may see it.
+func (s *Service) Released(ctx context.Context, task, id string) (File, error) {
+	return s.in(ctx, id, `EXISTS (SELECT 1 FROM task_release_files x JOIN task_releases l ON l.id = x.release_id WHERE x.file_id = files.id AND x.state <> 'withheld' AND l.task_id = ?)`, task)
+}
+
+// Get returns a file by its ID, whatever it hangs on. The caller has checked
+// who asks.
+func Get(ctx context.Context, q settings.Querier, id string) (File, error) { return get(ctx, q, id) }
+
 func (s *Service) in(ctx context.Context, id, where, of string) (File, error) {
 	f, err := scan(s.st.Read().QueryRowContext(ctx, `SELECT `+columns+` WHERE id = ? AND `+where, id, of).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -364,6 +398,17 @@ func OfConversation(ctx context.Context, q settings.Querier, conversation string
 		return struct{}{}, err
 	})
 	return out, err
+}
+
+// Show hangs files that are stored already on a message of SpaceMate, in this
+// order. The caller has checked that who reads the message may have them.
+func Show(ctx context.Context, tx *sqlitedb.Tx, message int64, ids []string) error {
+	for i, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO message_files (message, file_id, position) VALUES (?, ?, ?)`, message, id, i); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ToMessage hangs uploads on a new message, in this order. by is who writes it:
@@ -519,7 +564,7 @@ func scanID(r *sql.Rows) (id string, err error) { err = r.Scan(&id); return id, 
 // schema.
 //
 //nolint:gochecknoglobals // read-only
-var references = []string{"message_files", "task_files", "delivery_files"}
+var references = []string{"message_files", "task_files", "delivery_files", "task_handovers", "task_release_files"}
 
 // batch is how many files one transaction deletes, so that others can write in
 // between.
@@ -551,8 +596,15 @@ func (s *Service) Retain(ctx context.Context, days int) error {
 	var err error
 	if days > 0 {
 		// A file that a message shows stays as long as the message.
-		_, err = s.remove(ctx, "files.retain", `EXISTS (SELECT 1 FROM task_files r WHERE r.file_id = files.id) AND NOT EXISTS (SELECT 1 FROM message_files r WHERE r.file_id = files.id)
-			AND NOT EXISTS (SELECT 1 FROM task_files r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND (t.closed_at IS NULL OR t.closed_at >= ?)) AND `+sent, time.Now().AddDate(0, 0, -days).UnixMilli())
+		// One handed over or released long after its task was closed counts from
+		// then.
+		before := time.Now().AddDate(0, 0, -days).UnixMilli()
+		_, err = s.remove(ctx, "files.retain", `(EXISTS (SELECT 1 FROM task_files r WHERE r.file_id = files.id) OR EXISTS (SELECT 1 FROM task_handovers r WHERE r.file_id = files.id) OR EXISTS (SELECT 1 FROM task_release_files r WHERE r.file_id = files.id))
+			AND NOT EXISTS (SELECT 1 FROM message_files r WHERE r.file_id = files.id)
+			AND NOT EXISTS (SELECT 1 FROM task_files r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND (t.closed_at IS NULL OR t.closed_at >= ?))
+			AND NOT EXISTS (SELECT 1 FROM task_handovers r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND (t.closed_at IS NULL OR t.closed_at >= ? OR files.created_at >= ?))
+			AND NOT EXISTS (SELECT 1 FROM task_release_files r JOIN task_releases l ON l.id = r.release_id JOIN tasks t ON t.id = l.task_id WHERE r.file_id = files.id AND (t.closed_at IS NULL OR t.closed_at >= ? OR l.created_at >= ?)) AND `+sent,
+			before, before, before, before, before)
 	}
 	for {
 		var n int64
@@ -567,10 +619,14 @@ func (s *Service) Retain(ctx context.Context, days int) error {
 }
 
 const (
-	// sent: no delivery to SpaceMan still needs the file.
-	sent = `NOT EXISTS (SELECT 1 FROM delivery_files r JOIN deliveries d ON d.id = r.delivery_id WHERE r.file_id = files.id AND d.state <> 'delivered')`
+	// sent: no delivery to SpaceMan and no release on its way still needs the file.
+	sent = `NOT EXISTS (SELECT 1 FROM delivery_files r JOIN deliveries d ON d.id = r.delivery_id WHERE r.file_id = files.id AND d.state <> 'delivered')
+		AND NOT EXISTS (SELECT 1 FROM task_release_files r JOIN task_releases l ON l.id = r.release_id JOIN outgoing_messages o ON o.dedupe_key = 'share:' || l.id || ':' || l.posts
+			WHERE r.file_id = files.id AND r.state IN ('waiting', 'sending') AND o.state IN ('pending', 'sending'))`
 	// cleanable is what an administrator may remove.
-	cleanable = `created_at < ? AND expires_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_files r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND t.closed_at IS NULL) AND ` + sent
+	cleanable = `created_at < ? AND expires_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_files r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND t.closed_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM task_handovers r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND t.closed_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM task_release_files r JOIN task_releases l ON l.id = r.release_id JOIN tasks t ON t.id = l.task_id WHERE r.file_id = files.id AND t.closed_at IS NULL) AND ` + sent
 )
 
 // remove deletes the content of the stored files that fit the condition where,

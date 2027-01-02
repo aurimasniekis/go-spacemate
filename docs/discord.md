@@ -63,8 +63,10 @@ there is nothing to turn on.
 | Read Message History | reading the thread of a mention, and [going on without one](#without-a-mention) |
 | Create Public Threads | starting a thread for an answer |
 | Send Messages in Threads | answering |
+| Attach Files | posting files that a reviewer [releases](integration-contracts.md#releases-with-files); without it the text is posted |
 
-The invitation link asks for exactly these. The bot needs no administrator rights
+The invitation link asks for exactly these. A bot that was invited earlier keeps
+what it had: give its role **Attach Files**, or invite it again. The bot needs no administrator rights
 and cannot mention everybody. To show that a
 [question waits](inquiry-role.md#while-it-waits) it reacts with ⏳, which needs
 **Add Reactions**; everybody on a server has it unless somebody took it away.
@@ -150,6 +152,9 @@ link are not fetched. What is not taken is named under the answer. The
 
 `/spacemate` cannot have files. Send them with a mention.
 
+A reviewer can [release files](task-lifecycle.md#files) that agents made. Discord
+takes at most 20 MB for one file from a bot. The bot needs **Attach Files**.
+
 ## When the connection ends
 
 Discord ends connections regularly. SpaceMate connects again and gets what came
@@ -171,5 +176,6 @@ SpaceMate stops before that and says when it goes on.
 
 ## What it cannot do
 
-It does not listen in voice channels, send files, or offer buttons. Discord does
+It does not listen in voice channels or offer buttons. It sends only files that a
+reviewer releases. Discord does
 not tell bots e-mail addresses, so people can only be linked with a code.

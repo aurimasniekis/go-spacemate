@@ -46,14 +46,11 @@ func (b *Bot) Send(ctx context.Context, to chat.Destination, markdown string) (s
 		to.Private, to.ChannelID = true, to.MentionID
 	}
 	if to.Private {
-		if to.ChannelID == to.MentionID { // a person and not yet a conversation
-			ch, err := c.api.Direct(ctx, to.MentionID)
-			if err != nil {
-				return "", failure(err)
-			}
-			to.ChannelID = ch.ID
+		channel, err := c.direct(ctx, to)
+		if err != nil {
+			return "", failure(err)
 		}
-		return c.post(ctx, to, to.ChannelID, parts)
+		return c.post(ctx, to, channel, parts)
 	}
 	if to.ThreadID == "" {
 		return "", chat.PermanentError{Err: errors.New("a channel message without a thread")}
@@ -61,18 +58,35 @@ func (b *Bot) Send(ctx context.Context, to chat.Destination, markdown string) (s
 	parts[0] = mention(to.MentionID, parts[0])
 	id, err := c.post(ctx, to, to.ThreadID, parts)
 	if id == "" && discord.Is(err, discord.UnknownChannel) { // there is no thread yet, or not any more
-		name := cmp.Or(to.Title, untitled)
-		refused := c.api.StartThread(ctx, to.ChannelID, to.ThreadID, name)
-		// The name is made of what somebody wrote, and Discord may not take it.
-		if name != untitled && discord.Status(refused) == http.StatusBadRequest && !discord.Is(refused, discord.ThreadExists) {
-			refused = c.api.StartThread(ctx, to.ChannelID, to.ThreadID, untitled)
-		}
-		if refused != nil && !discord.Is(refused, discord.ThreadExists) {
+		if refused := c.startThread(ctx, to); refused != nil {
 			return "", c.explain(ctx, to, failure(refused), "Create Public Threads")
 		}
 		id, err = c.post(ctx, to, to.ThreadID, parts)
 	}
 	return id, c.explain(ctx, to, err, "Send Messages in Threads")
+}
+
+// direct returns the channel of a direct message.
+func (c *connected) direct(ctx context.Context, to chat.Destination) (string, error) {
+	if to.ChannelID != to.MentionID {
+		return to.ChannelID, nil
+	}
+	ch, err := c.api.Direct(ctx, to.MentionID) // a person and not yet a conversation
+	return ch.ID, err
+}
+
+// startThread starts the thread a message belongs into, unless it is there.
+func (c *connected) startThread(ctx context.Context, to chat.Destination) error {
+	name := cmp.Or(to.Title, untitled)
+	err := c.api.StartThread(ctx, to.ChannelID, to.ThreadID, name)
+	// The name is made of what somebody wrote, and Discord may not take it.
+	if name != untitled && discord.Status(err) == http.StatusBadRequest && !discord.Is(err, discord.ThreadExists) {
+		err = c.api.StartThread(ctx, to.ChannelID, to.ThreadID, untitled)
+	}
+	if discord.Is(err, discord.ThreadExists) {
+		return nil
+	}
+	return err
 }
 
 // post sends the parts and returns the ID of the first. Each has a mark that

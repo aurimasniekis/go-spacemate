@@ -9,8 +9,8 @@ import { ConnectionState } from '@/chat/state'
 
 export const Route = createFileRoute('/_app/settings/discord')({ component: DiscordPage })
 
-/** View Channels, Send Messages, Read Message History, Create Public Threads and Send Messages in Threads. */
-const permissions = '309237713920'
+/** View Channels, Send Messages, Read Message History, Create Public Threads, Send Messages in Threads and Attach Files. */
+const permissions = '309237746688'
 
 function DiscordPage() {
   const settings = useSettings<Schemas['SettingsDiscordValues']>('discord')

@@ -2054,7 +2054,7 @@ export interface paths {
         put?: never;
         /**
          * Tell the requester what came of a task
-         * @description Only a signed-in reviewer can. The text is shown on the task and posted where it was asked for.
+         * @description Only a signed-in reviewer can. The text, and the files chosen of what an agent handed over, are shown on the task and posted where it was asked for.
          *
          *     Requires `tasks:review`.
          */
@@ -2468,6 +2468,12 @@ export interface components {
              */
             version: number;
         };
+        BoardChosenFile: {
+            /** @description The id of the file in handed_files */
+            id: string;
+            /** @description Its sha256 there */
+            sha256: string;
+        };
         BoardCommentInput: {
             /** @description Markdown */
             body: string;
@@ -2536,6 +2542,8 @@ export interface components {
             /** Format: int64 */
             file_count: number;
             files: components["schemas"]["FilesFile"][] | null;
+            /** @description Files an agent handed over in SpaceMan for the requester. Only reviewers in the web application get them. */
+            handed_files?: components["schemas"]["BoardHanded"][] | null;
             history: components["schemas"]["BoardEntry"][] | null;
             id: string;
             key: string;
@@ -2623,6 +2631,22 @@ export interface components {
             /** @enum {string} */
             kind: "comment" | "question" | "activity";
         };
+        BoardHanded: {
+            caption: string;
+            file?: components["schemas"]["FilesFile"];
+            /** Format: date-time */
+            handed_over_at: string;
+            name: string;
+            /** @description Why it is not here */
+            reason: string;
+            /** Format: int64 */
+            size: number;
+            /**
+             * @description waiting: not fetched yet; stored: here; refused: not taken
+             * @enum {string}
+             */
+            state: "waiting" | "stored" | "refused";
+        };
         BoardInput: {
             acceptance_criteria?: string[] | null;
             /** @description Markdown */
@@ -2676,14 +2700,6 @@ export interface components {
             upstream_space: string;
             urgency: string;
         };
-        BoardPlace: {
-            /** @description Names this place; send it back with what is to be posted there. Empty: nowhere */
-            id: string;
-            /** @description Why nothing can be posted there */
-            reason: string;
-            /** @description In words, with who can read it; empty: nowhere */
-            where: string;
-        };
         BoardProposalInput: {
             acceptance_criteria?: string[] | null;
             /** @description Markdown */
@@ -2713,22 +2729,29 @@ export interface components {
             status: string;
             title: string;
         };
+        BoardReleasableFile: {
+            id: string;
+            /** @description Why it cannot go where the text goes; empty: it can, as far as SpaceMate knows */
+            reason: string;
+        };
         BoardRelease: {
             /** @description For reviewers: there is a conversation that it could be posted to again */
             can_post: boolean;
             /** Format: date-time */
             created_at: string;
+            /** @description What was released with it */
+            files: components["schemas"]["BoardReleasedFile"][] | null;
             id: string;
             /** @description For reviewers: why it was not posted */
             reason: string;
             released_by: string;
-            /** @description For reviewers. waiting: on its way; posted; unclear: it may have been posted; failed, not_posted: it was not */
+            /** @description Of the text, for reviewers. waiting: on its way; posted; unclear: it may have been posted; failed, not_posted: it was not */
             state: string;
             text: string;
         };
         BoardReleaseDecision: {
             /**
-             * @description posted: it is there; post_again: it is not, post it
+             * @description posted: what is unclear is there; post_again: what is not posted, or unclear, is not there, post it. What was posted is not repeated.
              * @enum {string}
              */
             action: "posted" | "post_again";
@@ -2741,10 +2764,29 @@ export interface components {
              * @description How many releases the task had when you wrote this
              */
             after: number;
+            /** @description Files of handed_files that go with it, in this order. SpaceMan is asked first whether each is still handed over; if one cannot go, nothing is released and the error names it in body.files[i] */
+            files?: components["schemas"]["BoardChosenFile"][] | null;
             /** @description The id of the place you were shown. Empty: you were shown that it is not posted anywhere */
             place: string;
             /** @description Markdown. Credentials are taken out. */
             text: string;
+        };
+        BoardReleasePreview: {
+            /** @description Of handed_files, those that are here */
+            files: components["schemas"]["BoardReleasableFile"][] | null;
+            /** @description Names this place; send it back with what is to be posted there. Empty: nowhere */
+            id: string;
+            /** @description Why nothing can be posted there */
+            reason: string;
+            /** @description In words, with who can read it; empty: nowhere */
+            where: string;
+        };
+        BoardReleasedFile: {
+            file: components["schemas"]["FilesFile"];
+            /** @description For reviewers: why it was not posted */
+            reason: string;
+            /** @description For reviewers. waiting: on its way; posted; unclear: it may have been posted; failed: it was not; withheld: taken back in SpaceMan before it was sent, and shown to nobody else; not_posted: the release is not posted anywhere */
+            state: string;
         };
         BoardResolution: {
             /**
@@ -3830,7 +3872,7 @@ export interface components {
             readonly has_inbox_token?: boolean;
             readonly has_inquiry_token?: boolean;
             readonly has_read_token?: boolean;
-            /** @description API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one */
+            /** @description API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own, attachment:write and attachment:read_own; leave out to keep the stored one */
             inbox_token?: string;
             /** @description API token for questions to a project's space: an operator grant narrowed to inquiry:ask and inquiry:read_own. Without one the assistant cannot ask. Leave out to keep the stored one */
             inquiry_token?: string;
@@ -3942,6 +3984,8 @@ export interface components {
         };
         SpacesConnectionStatus: {
             configured: boolean;
+            /** @description Why this SpaceMan hands over no files for requesters; empty: nothing known */
+            files_note: string;
             /** @description Empty: SpaceMan accepts the token for approved tasks */
             inbox_error: string;
             /** @description Empty: discovery and knowledge work */
@@ -8202,7 +8246,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BoardPlace"];
+                    "application/json": components["schemas"]["BoardReleasePreview"];
                 };
             };
             /** @description Error */

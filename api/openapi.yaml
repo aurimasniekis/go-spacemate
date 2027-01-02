@@ -154,6 +154,20 @@ components:
         - revision
         - version
       type: object
+    BoardChosenFile:
+      additionalProperties: false
+      properties:
+        id:
+          description: The id of the file in handed_files
+          type: string
+        sha256:
+          description: Its sha256 there
+          pattern: ^[0-9a-f]{64}$
+          type: string
+      required:
+        - id
+        - sha256
+      type: object
     BoardCommentInput:
       additionalProperties: false
       properties:
@@ -300,6 +314,13 @@ components:
         files:
           items:
             $ref: "#/components/schemas/FilesFile"
+          type:
+            - array
+            - "null"
+        handed_files:
+          description: Files an agent handed over in SpaceMan for the requester. Only reviewers in the web application get them.
+          items:
+            $ref: "#/components/schemas/BoardHanded"
           type:
             - array
             - "null"
@@ -563,6 +584,39 @@ components:
         - body
         - created_at
       type: object
+    BoardHanded:
+      additionalProperties: false
+      properties:
+        caption:
+          type: string
+        file:
+          $ref: "#/components/schemas/FilesFile"
+        handed_over_at:
+          format: date-time
+          type: string
+        name:
+          type: string
+        reason:
+          description: Why it is not here
+          type: string
+        size:
+          format: int64
+          type: integer
+        state:
+          description: "waiting: not fetched yet; stored: here; refused: not taken"
+          enum:
+            - waiting
+            - stored
+            - refused
+          type: string
+      required:
+        - name
+        - caption
+        - size
+        - handed_over_at
+        - state
+        - reason
+      type: object
     BoardInput:
       additionalProperties: false
       properties:
@@ -711,23 +765,6 @@ components:
         - urgency
         - files
       type: object
-    BoardPlace:
-      additionalProperties: false
-      properties:
-        id:
-          description: "Names this place; send it back with what is to be posted there. Empty: nowhere"
-          type: string
-        reason:
-          description: Why nothing can be posted there
-          type: string
-        where:
-          description: "In words, with who can read it; empty: nowhere"
-          type: string
-      required:
-        - id
-        - where
-        - reason
-      type: object
     BoardProposalInput:
       additionalProperties: false
       properties:
@@ -812,6 +849,18 @@ components:
         - status
         - checked_at
       type: object
+    BoardReleasableFile:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        reason:
+          description: "Why it cannot go where the text goes; empty: it can, as far as SpaceMate knows"
+          type: string
+      required:
+        - id
+        - reason
+      type: object
     BoardRelease:
       additionalProperties: false
       properties:
@@ -821,6 +870,13 @@ components:
         created_at:
           format: date-time
           type: string
+        files:
+          description: What was released with it
+          items:
+            $ref: "#/components/schemas/BoardReleasedFile"
+          type:
+            - array
+            - "null"
         id:
           type: string
         reason:
@@ -829,7 +885,7 @@ components:
         released_by:
           type: string
         state:
-          description: "For reviewers. waiting: on its way; posted; unclear: it may have been posted; failed, not_posted: it was not"
+          description: "Of the text, for reviewers. waiting: on its way; posted; unclear: it may have been posted; failed, not_posted: it was not"
           type: string
         text:
           type: string
@@ -841,12 +897,13 @@ components:
         - state
         - can_post
         - reason
+        - files
       type: object
     BoardReleaseDecision:
       additionalProperties: false
       properties:
         action:
-          description: "posted: it is there; post_again: it is not, post it"
+          description: "posted: what is unclear is there; post_again: what is not posted, or unclear, is not there, post it. What was posted is not repeated."
           enum:
             - posted
             - post_again
@@ -865,6 +922,14 @@ components:
           format: int64
           minimum: 0
           type: integer
+        files:
+          description: Files of handed_files that go with it, in this order. SpaceMan is asked first whether each is still handed over; if one cannot go, nothing is released and the error names it in body.files[i]
+          items:
+            $ref: "#/components/schemas/BoardChosenFile"
+          maxItems: 20
+          type:
+            - array
+            - "null"
         place:
           description: "The id of the place you were shown. Empty: you were shown that it is not posted anywhere"
           type: string
@@ -877,6 +942,47 @@ components:
         - text
         - after
         - place
+      type: object
+    BoardReleasePreview:
+      additionalProperties: false
+      properties:
+        files:
+          description: Of handed_files, those that are here
+          items:
+            $ref: "#/components/schemas/BoardReleasableFile"
+          type:
+            - array
+            - "null"
+        id:
+          description: "Names this place; send it back with what is to be posted there. Empty: nowhere"
+          type: string
+        reason:
+          description: Why nothing can be posted there
+          type: string
+        where:
+          description: "In words, with who can read it; empty: nowhere"
+          type: string
+      required:
+        - files
+        - id
+        - where
+        - reason
+      type: object
+    BoardReleasedFile:
+      additionalProperties: false
+      properties:
+        file:
+          $ref: "#/components/schemas/FilesFile"
+        reason:
+          description: "For reviewers: why it was not posted"
+          type: string
+        state:
+          description: "For reviewers. waiting: on its way; posted; unclear: it may have been posted; failed: it was not; withheld: taken back in SpaceMan before it was sent, and shown to nobody else; not_posted: the release is not posted anywhere"
+          type: string
+      required:
+        - file
+        - state
+        - reason
       type: object
     BoardResolution:
       additionalProperties: false
@@ -3438,7 +3544,7 @@ components:
           readOnly: true
           type: boolean
         inbox_token:
-          description: "API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one"
+          description: "API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own, attachment:write and attachment:read_own; leave out to keep the stored one"
           maxLength: 500
           type: string
           writeOnly: true
@@ -3703,6 +3809,9 @@ components:
       properties:
         configured:
           type: boolean
+        files_note:
+          description: "Why this SpaceMan hands over no files for requesters; empty: nothing known"
+          type: string
         inbox_error:
           description: "Empty: SpaceMan accepts the token for approved tasks"
           type: string
@@ -3713,6 +3822,7 @@ components:
         - configured
         - read_error
         - inbox_error
+        - files_note
       type: object
     SpacesDiscovered:
       additionalProperties: false
@@ -8639,7 +8749,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/BoardPlace"
+                $ref: "#/components/schemas/BoardReleasePreview"
           description: OK
         default:
           content:
@@ -8657,7 +8767,7 @@ paths:
       x-mcp-permission: tasks:review
     post:
       description: |-
-        Only a signed-in reviewer can. The text is shown on the task and posted where it was asked for.
+        Only a signed-in reviewer can. The text, and the files chosen of what an agent handed over, are shown on the task and posted where it was asked for.
 
         Requires `tasks:review`.
       operationId: release-result

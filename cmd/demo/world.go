@@ -98,6 +98,12 @@ func answer(t *apptest.Turn) string {
 		}
 		t.Call("ask_project", map[string]any{"question": question})
 		return "The documents I may read do not say."
+	case has("print") && has("propose"):
+		key := t.Propose("Print a list", "Somebody wants a list on paper, to take along.\n\n**Wanted**\n\n- Print in the menu of a list")
+		if strings.HasPrefix(key, "error") {
+			return "I could not propose it: " + key
+		}
+		return "I proposed **" + key + ": Print a list**. A reviewer looks at it next."
 	case has("csv") && has("propose", "task", "write"):
 		key := t.Propose("Export items as CSV", "People want to open their items in a spreadsheet. Today Orbit only exports JSON.\n\n**Wanted**\n\n- A choice between JSON and CSV when exporting\n- One row for each item, labels in a column of their own\n\n**Open question**\n\nWhich separator do people with a comma as decimal sign expect?")
 		if strings.HasPrefix(key, "error") {

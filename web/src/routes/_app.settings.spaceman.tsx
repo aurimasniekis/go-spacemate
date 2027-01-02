@@ -34,6 +34,11 @@ function SpaceMan() {
             {[...new Set([s.read_error, s.inbox_error].filter(Boolean))].join('. ')}. Check the address and the tokens below; the server log says more.
           </Notice>
         )}
+        {s?.files_note && (
+          <Notice tone="warning" icon title="No files for requesters yet">
+            {s.files_note}
+          </Notice>
+        )}
       </SettingsSection>
       <SettingsSection title="Asking a project's space" description="The assistant can ask a space in SpaceMan what the board and the documents do not answer.">
         {a && !a.configured && <Text tone="secondary">Not set up. Store a token for asking below to let the assistant ask.</Text>}
@@ -51,7 +56,7 @@ function SpaceMan() {
         <SectionForm settings={settings} noun="The SpaceMan connection" secrets={['read_token', 'inbox_token', 'inquiry_token']} invalidate={[['settings', 'spaceman-status'], ['settings', 'spaceman-asking'], ['spaces']]}>
           <SettingsTextField name="url" label="Address" placeholder="https://spaceman.example.com" type="url" />
           <SettingsSecretField name="read_token" label="Token for reading" hint={<>A viewer grant narrowed to <Code>space:read</Code> and <Code>memory:read</Code>.</>} />
-          <SettingsSecretField name="inbox_token" label="Token for the inbox" hint={<>An operator grant narrowed to <Code>inbox:write</Code>, <Code>inbox:read_own</Code>, <Code>queue:read_own</Code> and <Code>attachment:write</Code>, which files of tasks need. The assistant never gets it.</>} />
+          <SettingsSecretField name="inbox_token" label="Token for the inbox" hint={<>An operator grant narrowed to <Code>inbox:write</Code>, <Code>inbox:read_own</Code>, <Code>queue:read_own</Code>, <Code>attachment:write</Code> (files of tasks) and <Code>attachment:read_own</Code> (files that agents hand over for the requester). The assistant never gets it.</>} />
           {!!a?.open && (
             <Notice tone="warning" icon title={a.open === 1 ? '1 question waits for an answer' : `${a.open} questions wait for an answer`}>
               Another token for asking cannot read {a.open === 1 ? 'that answer, and it is' : 'those answers, and they are'} lost. Let {a.open === 1 ? 'it' : 'them'} finish first.

@@ -4,6 +4,28 @@ This project follows [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+## 0.4.0 - 2027-01-02
+
+- Files that an agent hands over in SpaceMan for the requester are on the task,
+  for reviewers only. This needs SpaceMan 0.1.35 or later; with an older one
+  nothing changes, and Settings, SpaceMan says so. One that is taken back there
+  is hidden here and deleted a week later; with a SpaceMan after 0.1.35, which
+  says what was taken back, it is deleted at once
+- A reviewer can release them with the text for the requester, in **Tell the
+  requester** or over the API. They are then on the task for everybody who can
+  see it, and are posted where the text is: in Slack, Discord, Telegram or the
+  web chat. Nothing is posted twice; what may or may not be there is for a
+  reviewer to say. The thread hears how many files could not be posted
+- Slack needs the new permission `files:write` for that, and Discord **Attach
+  Files**: add it and install the app again, or give it to the role of the bot.
+  Without it the text is posted, and the task says that the file was not
+- The inbox token needs `attachment:read_own` for them. SpaceMan cannot add a
+  permission to a token, so make a new one: a new token does not see the items the
+  old one filed, so the progress of tasks already in SpaceMan becomes unknown.
+  Replace it while few tasks are open
+- The upgrade changes the database (migration 0010), after a snapshot into the
+  data directory. 0.3.0 can't open it afterwards
+
 ## 0.3.0 - 2026-12-31
 
 - In a Slack or Discord thread that SpaceMate takes part in, the only person

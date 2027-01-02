@@ -74,7 +74,43 @@ func (s *Service) aboutSpace(ctx context.Context, inv invocation, space string, 
 	if err != nil {
 		return nil, err
 	}
+	// A file of a release is a post of its own, and the platform may only tell
+	// the ID of the file.
+	with := map[string][]string{}
+	shared := []string{}
+	for _, m := range list {
+		shared = append(shared, m.ID)
+		for _, f := range m.Attached {
+			with[m.ID], shared = append(with[m.ID], f.ID), append(shared, f.ID)
+		}
+	}
+	b, err := json.Marshal(shared)
+	if err != nil {
+		return nil, err
+	}
+	// Telegram counts message IDs in each chat; Slack's file IDs are its own.
+	rows, err = s.st.Read().QueryContext(ctx, `SELECT x.external_id, t.space_id FROM task_release_files x JOIN task_releases l ON l.id = x.release_id JOIN tasks t ON t.id = l.task_id
+		JOIN outgoing_messages o ON o.dedupe_key = 'share:' || l.id || ':' || l.posts
+		WHERE x.external_id <> '' AND x.external_id IN (SELECT value FROM json_each(?1)) AND o.platform = ?2 AND json_extract(o.destination, '$.installation') = ?3
+		AND (o.platform <> 'telegram' OR json_extract(o.destination, '$.channel_id') IN (?4, ?5))`, string(b), in.Platform, in.Installation, in.ChannelID, in.Person.ExternalID)
+	sent := map[string]string{}
+	_, err = store.Collect(rows, err, func(r *sql.Rows) (struct{}, error) {
+		var id, of string
+		err := r.Scan(&id, &of)
+		sent[id] = of
+		return struct{}{}, err
+	})
+	if err != nil {
+		return nil, err
+	}
 	about := map[string]string{}
+	for _, m := range list {
+		for _, id := range append(with[m.ID], m.ID) {
+			if of := sent[id]; of != "" {
+				about[m.ID] = of
+			}
+		}
+	}
 	for _, p := range posts {
 		about[p.id], about[p.key] = p.space, p.space
 		if p.answer {

@@ -14,7 +14,7 @@ test('the page about Discord', async ({ page }, info) => {
 
   await page.route('**/api/v1/chat-connections', (route) => route.fulfill(connection({})))
   await page.goto('/settings/discord')
-  await expect(page.getByRole('link', { name: 'Invite the bot to a server' })).toHaveAttribute('href', `https://discord.com/oauth2/authorize?client_id=${application}&scope=bot&permissions=309237713920`)
+  await expect(page.getByRole('link', { name: 'Invite the bot to a server' })).toHaveAttribute('href', `https://discord.com/oauth2/authorize?client_id=${application}&scope=bot&permissions=309237746688`)
   await expect(page.getByText(application)).toBeVisible()
   await goodPage(page)
   await picture(page, `discord-${info.project.name}-connected`)

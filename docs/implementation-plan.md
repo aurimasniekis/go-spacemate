@@ -4,8 +4,9 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 
 ## Not there yet
 
-- **Files that agents made** stay in SpaceMan. Only the text of a result can be
-  released to the requester.
+- **Files that agents hand over** for the requester are tested against
+  imitations. A real SpaceMan has not handed one over to SpaceMate yet, and no
+  file was posted to a real Slack, Discord or Telegram.
 - **What the assistant can open** are pictures and plain text. It cannot look into
   PDFs, office documents, audio or video.
 - **Files of real workspaces.** Taking files from Slack, Telegram and Discord is
@@ -14,7 +15,7 @@ SpaceMate does what these pages describe. This page is honest about the rest.
   possible.
 - **Slack over HTTP.** Only Socket Mode, and one workspace.
 - **Telegram supergroups.** A group that becomes one must be connected again.
-- **Discord.** One bot, without buttons, sending files or voice. What is written
+- **Discord.** One bot, without buttons or voice. What is written
   while SpaceMate is off for longer than a few minutes gets no answer.
 - **Compressing proxies.** Saving fails behind them, see
   [Installation](installation.md#behind-a-proxy). The fix belongs in go-x's
@@ -54,4 +55,9 @@ with a real server:
 - an invisible character keeps `@everyone` from looking like a mention; that it
   notifies nobody does not depend on it
 - how long a session and the address of a file live
+- that the protection against a second message holds for one with files; SpaceMate
+  does not rely on it
+
+For Slack: that files that were uploaded show up at once in the thread, also in a
+direct message and in a channel shared with another company.
 - what a bot token looks like, and the names of the pages in the developer portal

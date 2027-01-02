@@ -211,10 +211,13 @@ const BotMark = () => (
 )
 
 function Message({ m, conversation, links, external, request }: { m: NonNullable<Thread['messages']>[number]; conversation: string; links: boolean; external: boolean; request?: NonNullable<Thread['requests']>[number] }) {
+  const files = <ShownFiles of={links ? `/conversations/${encodeURIComponent(conversation)}` : undefined} files={m.files ?? []} />
+  // A release is a notice, and brings its files.
   if (m.role === 'notice')
     return (
       <li className="rounded-md border border-subtle px-3 py-2 text-secondary">
         <Markdown source={m.text} />
+        {files}
       </li>
     )
   const answer = m.role === 'answer'
@@ -233,7 +236,7 @@ function Message({ m, conversation, links, external, request }: { m: NonNullable
           {context && <Badge>Read along</Badge>}
         </div>
         <Markdown source={m.text} className={context ? 'text-secondary' : undefined} />
-        <ShownFiles of={links ? `/conversations/${encodeURIComponent(conversation)}` : undefined} files={m.files ?? []} />
+        {files}
         {request && (request.tools?.length || request.history_note) ? (
           <Collapsible title={<Text as="span" size="meta" tone="secondary">How it was answered</Text>} className="mt-1">
             <Text size="meta" tone="secondary">

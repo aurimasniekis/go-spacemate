@@ -2,6 +2,7 @@ package spaces
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -61,6 +62,29 @@ type ConnectionStatus struct {
 	Configured bool   `json:"configured"`
 	ReadError  string `json:"read_error" doc:"Empty: discovery and knowledge work"`
 	InboxError string `json:"inbox_error" doc:"Empty: SpaceMan accepts the token for approved tasks"`
+	FilesNote  string `json:"files_note" doc:"Why this SpaceMan hands over no files for requesters; empty: nothing known"`
+}
+
+// handsOver is the first version of SpaceMan in which agents hand files over.
+var handsOver = [3]int{0, 1, 35} //nolint:gochecknoglobals // read-only
+
+// HandsOver reports whether version is certainly one in which agents hand files
+// over.
+func HandsOver(version string) bool {
+	_, ok := parse(version)
+	return ok && !older(version, handsOver)
+}
+
+func parse(version string) (got [3]int, ok bool) {
+	core, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), "-")
+	n, err := fmt.Sscanf(core, "%d.%d.%d", &got[0], &got[1], &got[2])
+	return got, n == 3 && err == nil
+}
+
+// older reports whether version is certainly before want.
+func older(version string, want [3]int) bool {
+	got, ok := parse(version)
+	return ok && slices.Compare(got[:], want[:]) < 0
 }
 
 // Discover lists SpaceMan's spaces.
@@ -113,6 +137,9 @@ func (s *Service) Status(ctx context.Context) (ConnectionStatus, error) {
 	if err != nil {
 		out.InboxError = say(err)
 		return out, nil
+	}
+	if v, err := c.Version(ctx); err == nil && older(v, handsOver) {
+		out.FilesNote = "This SpaceMan is version " + strings.TrimPrefix(v, "v") + ". Agents can hand files to requesters from 0.1.35 on; everything else works."
 	}
 	here, err := s.All(ctx)
 	if err != nil {

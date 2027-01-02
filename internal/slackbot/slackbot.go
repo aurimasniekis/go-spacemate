@@ -49,7 +49,7 @@ const (
 // it is working on an answer, or hear a member allow a question.
 //
 //nolint:gochecknoglobals // read-only
-var Scopes = []string{"app_mentions:read", "channels:history", "groups:history", "im:history", "channels:read", "groups:read", "users:read", "chat:write", "commands", FilesScope, "reactions:write", ReactionsScope}
+var Scopes = []string{"app_mentions:read", "channels:history", "groups:history", "im:history", "channels:read", "groups:read", "users:read", "chat:write", "commands", FilesScope, ShareScope, "reactions:write", ReactionsScope}
 
 // EmailScope is only needed to link people by their e-mail address.
 const EmailScope = "users:read.email"
@@ -70,7 +70,10 @@ type Bot struct {
 }
 
 type connected struct {
-	api                               *slack.Client
+	api *slack.Client
+	// uploads has no time limit of its own: a large file may take longer, and
+	// each has a deadline.
+	uploads                           *slack.Client
 	team, enterprise, user, bot, base string
 	emails                            bool // link people by their address
 
@@ -137,11 +140,13 @@ func (b *Bot) connect(ctx context.Context) error {
 		opts = append(opts, slack.OptionAPIURL(b.url))
 	}
 	api := slack.New(bot, opts...)
+	// The address of an upload has Slack's host; a redirect could name another.
+	slow := slack.OptionHTTPClient(&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 	who, err := api.AuthTestContext(ctx)
 	if err != nil {
 		return fmt.Errorf("sign in to Slack: %w", err)
 	}
-	c := &connected{api: api, team: who.TeamID, enterprise: who.EnterpriseID, user: who.UserID, bot: who.BotID, base: strings.TrimRight(who.URL, "/"), emails: cfg.MatchEmail,
+	c := &connected{api: api, uploads: slack.New(bot, append(slices.Clone(opts), slow)...), team: who.TeamID, enterprise: who.EnterpriseID, user: who.UserID, bot: who.BotID, base: strings.TrimRight(who.URL, "/"), emails: cfg.MatchEmail,
 		missing: missing(who.Header.Get("X-OAuth-Scopes"), cfg.MatchEmail)}
 	host := fileHost
 	if u, err := url.Parse(b.url); err == nil && b.url != "" {
@@ -667,15 +672,22 @@ func (b *Bot) Working(ctx context.Context, in chat.Incoming) {
 // mention of the person it is for, and mentions nobody else: everything a
 // mention could be made of is escaped.
 func (b *Bot) Send(ctx context.Context, to chat.Destination, markdown string) (string, error) {
+	id, _, err := b.SendTo(ctx, to, markdown)
+	return id, err
+}
+
+// SendTo is Send, and says which channel it went to. That of a direct message is
+// not known before, and files need it.
+func (b *Bot) SendTo(ctx context.Context, to chat.Destination, markdown string) (id, channel string, err error) {
 	c, err := b.current()
 	if err != nil {
-		return "", chat.RetryError{Err: err} // nothing was sent
+		return "", "", chat.RetryError{Err: err} // nothing was sent
 	}
 	if to.Installation != c.team {
-		return "", chat.PermanentError{Err: errors.New("the workspace is not the connected one")}
+		return "", "", chat.PermanentError{Err: errors.New("the workspace is not the connected one")}
 	}
 	if !to.Private && !to.Ephemeral && to.ThreadID == "" {
-		return "", chat.PermanentError{Err: errors.New("a channel message without a thread")}
+		return "", "", chat.PermanentError{Err: errors.New("a channel message without a thread")}
 	}
 	text := format(markdown)
 	if r := []rune(text); len(r) > longest {
@@ -689,15 +701,15 @@ func (b *Bot) Send(ctx context.Context, to chat.Destination, markdown string) (s
 		_, err := c.api.PostEphemeralContext(ctx, to.ChannelID, to.MentionID, opts...)
 		var refused slack.SlackErrorResponse
 		if !errors.As(err, &refused) || refused.Err != "channel_not_found" && refused.Err != "not_in_channel" {
-			return "", failure(err)
+			return "", "", failure(err)
 		}
 		// The bot is not in the channel: say it in a direct message.
 		to.ChannelID = to.MentionID
 	} else if to.ThreadID != "" {
 		opts = append(opts, slack.MsgOptionTS(to.ThreadID)) // never broadcast to the channel
 	}
-	_, ts, err := c.api.PostMessageContext(ctx, to.ChannelID, opts...)
-	return ts, failure(err)
+	channel, id, err = c.api.PostMessageContext(ctx, to.ChannelID, opts...)
+	return id, channel, failure(err)
 }
 
 func failure(err error) error {

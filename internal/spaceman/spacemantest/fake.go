@@ -44,7 +44,11 @@ type Item struct {
 	// AttachmentIDs are what was sent, Attachments what the answer lists.
 	AttachmentIDs []string     `json:"attachment_ids,omitempty"`
 	Attachments   []Attachment `json:"attachments,omitempty"`
-	token         string
+	// RequesterFiles are what was handed over for the linked task, in the
+	// answer for one item only.
+	RequesterFiles any `json:"requester_files,omitempty"`
+	TakenBack      any `json:"requester_files_taken_back,omitempty"`
+	token          string
 }
 
 // Attachment is a file it holds.
@@ -93,12 +97,13 @@ type Fake struct {
 	// is not stored yet.
 	fault     func(w http.ResponseWriter, before bool) bool
 	inquiries inquiries
+	handOvers
 }
 
 // New returns a stand-in with the given spaces.
 func New(spaces ...Space) *Fake {
 	return &Fake{spaces: spaces, inquiries: newInquiries(), keys: map[string]string{}, bodies: map[string]string{}, tasks: map[string]map[string]string{}, files: map[string]string{},
-		uploads: map[string]Attachment{}, uploadKeys: map[string]Attachment{}}
+		uploads: map[string]Attachment{}, uploadKeys: map[string]Attachment{}, handOvers: newHandOvers()}
 }
 
 // Serve starts it for a test and returns its address.
@@ -207,6 +212,17 @@ func (f *Fake) Triage(correlation, status, reason, task string) {
 	}
 }
 
+// Unlink takes the task from an item, so that Triage links another one.
+func (f *Fake) Unlink(correlation string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, i := range f.items {
+		if i.CorrelationID == correlation {
+			i.LinkedKind, i.LinkedID = "", ""
+		}
+	}
+}
+
 // Result writes the result of the task that Triage linked to an item.
 func (f *Fake) Result(correlation, result string) {
 	f.mu.Lock()
@@ -273,6 +289,7 @@ func (f *Fake) Handler() http.Handler {
 		problem(w, 404, "not_found", "no such file")
 	}))
 	f.handleInquiries(mux, p)
+	f.handleHandOvers(mux, p, both)
 	mux.HandleFunc("POST "+p+"/{space}/inbox", both(f.create))
 	mux.HandleFunc("POST "+p+"/{space}/attachments", both(f.upload))
 	mux.HandleFunc("GET "+p+"/{space}/inbox", both(func(w http.ResponseWriter, r *http.Request) {
@@ -294,7 +311,9 @@ func (f *Fake) Handler() http.Handler {
 	mux.HandleFunc("GET "+p+"/{space}/inbox/{item}", both(func(w http.ResponseWriter, r *http.Request) {
 		for _, i := range f.items {
 			if i.ID == r.PathValue("item") && i.SpaceID == r.PathValue("space") && i.token == bearer(r) {
-				answer(w, 200, i)
+				one := *i
+				f.says(&one)
+				f.answerItem(w, one)
 				return
 			}
 		}
