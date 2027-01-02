@@ -6,6 +6,7 @@ package slacktest
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -62,6 +63,8 @@ type content struct {
 type Post struct {
 	Method, Channel, User, Text, Thread, Broadcast string
 	TS                                             string // of the message in Slack
+	// Files are what it shows, with their content by ID in Content.
+	Files []File
 }
 
 type email struct {
@@ -98,6 +101,10 @@ type Server struct {
 	Scopes   string
 	contents map[string]*content
 	fetched  map[string]int
+	// uploads are the files the bot began to upload, and lost what answers get
+	// lost after the call was done.
+	uploads map[string]*File
+	lost    map[string]int
 }
 
 // New starts it for a test.
@@ -111,8 +118,8 @@ func New(tb testing.TB) *Server {
 // Start starts it for whoever closes it, such as the demo.
 func Start() *Server {
 	s := &Server{acks: map[string]chan bool{}, channels: map[string][]Msg{}, names: map[string]string{}, foreign: map[string]bool{}, robots: map[string]bool{}, emails: map[string]email{}, calls: map[string]int{}, reactions: map[string][]string{}, PageSize: 200,
-		fail: map[string]string{}, slow: map[string]time.Duration{}, held: map[string]chan struct{}{}, limit: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{},
-		Scopes: "app_mentions:read,chat:write,users:read,channels:history,files:read,reactions:read"}
+		fail: map[string]string{}, slow: map[string]time.Duration{}, held: map[string]chan struct{}{}, limit: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{}, uploads: map[string]*File{}, lost: map[string]int{},
+		Scopes: "app_mentions:read,chat:write,users:read,channels:history,files:read,files:write,reactions:read"}
 	s.srv = httptest.NewServer(s)
 	return s
 }
@@ -248,6 +255,24 @@ func (s *Server) Fail(method, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fail[method] = reason
+}
+
+// Lose does the next call of a method and breaks the connection before the
+// answer. The method "upload" is the upload of a content.
+func (s *Server) Lose(method string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lost[method]++
+}
+
+// Content is what the bot uploaded as a file.
+func (s *Server) Content(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.contents[id]; c != nil {
+		return string(c.b)
+	}
+	return ""
 }
 
 // Limit makes the next call of a method answer 429.
@@ -413,7 +438,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	method := strings.TrimPrefix(r.URL.Path, "/api/")
-	_ = r.ParseForm()
+	uploaded, isUpload := strings.CutPrefix(r.URL.Path, "/upload/")
+	if isUpload {
+		method = "upload"
+	} else {
+		_ = r.ParseForm()
+	}
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if token == "" {
 		token = r.Form.Get("token")
@@ -439,6 +469,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	s.calls[method]++
 	answer := func(v map[string]any) {
+		if s.lost[method] > 0 {
+			s.lost[method]--
+			panic(http.ErrAbortHandler)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(v)
 	}
@@ -463,6 +497,57 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f := r.Form
 	switch method {
+	case "upload":
+		in, _, err := r.FormFile("filename")
+		if err != nil {
+			in, _, err = r.FormFile("file")
+		}
+		x := s.uploads[uploaded]
+		if err != nil || x == nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		b, _ := io.ReadAll(in)
+		if len(b) != x.Size {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		s.contents[uploaded] = &content{b: b}
+		answer(map[string]any{"ok": true})
+	case "files.getUploadURLExternal":
+		n, _ := strconv.Atoi(f.Get("length"))
+		if n < 1 {
+			refuse("missing_argument")
+			return
+		}
+		s.n++
+		id := fmt.Sprint("FUP", s.n)
+		s.uploads[id] = &File{ID: id, Name: f.Get("filename"), Size: n, URL: s.srv.URL + "/files/" + id}
+		answer(map[string]any{"ok": true, "upload_url": s.srv.URL + "/upload/" + id, "file_id": id})
+	case "files.completeUploadExternal":
+		// A direct message is addressed by its channel, not by the person.
+		if ch := f.Get("channel_id"); !strings.HasPrefix(ch, "C") && !strings.HasPrefix(ch, "D") {
+			refuse("channel_not_found")
+			return
+		}
+		var list []struct{ ID, Title string }
+		_ = json.Unmarshal([]byte(f.Get("files")), &list)
+		shown := []File{}
+		for _, x := range list {
+			if s.uploads[x.ID] == nil || s.contents[x.ID] == nil {
+				refuse("file_not_found")
+				return
+			}
+			shown = append(shown, *s.uploads[x.ID])
+		}
+		for _, x := range shown {
+			delete(s.uploads, x.ID) // it "can only be called once"
+		}
+		s.n++
+		ts := fmt.Sprintf("%d.%06d", time.Now().Unix(), s.n)
+		s.posts = append(s.posts, Post{Method: method, Channel: f.Get("channel_id"), Text: f.Get("initial_comment"), Thread: f.Get("thread_ts"), TS: ts, Files: shown})
+		s.channels[f.Get("channel_id")] = append(s.channels[f.Get("channel_id")], Msg{User: Bot, BotID: "BBOT", TS: ts, Thread: f.Get("thread_ts"), Files: shown})
+		answer(map[string]any{"ok": true, "files": list})
 	case "auth.test":
 		w.Header().Set("X-OAuth-Scopes", s.Scopes)
 		answer(map[string]any{"ok": true, "url": "https://example.slack.com/", "team": "Example", "user": "spacemate", "team_id": Team, "user_id": Bot, "bot_id": "BBOT"})
@@ -501,11 +586,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "chat.postMessage", "chat.postEphemeral":
 		s.n++
 		ts := fmt.Sprintf("%d.%06d", time.Now().Unix(), s.n)
-		s.posts = append(s.posts, Post{method, f.Get("channel"), f.Get("user"), f.Get("text"), f.Get("thread_ts"), f.Get("reply_broadcast"), ts})
+		s.posts = append(s.posts, Post{Method: method, Channel: f.Get("channel"), User: f.Get("user"), Text: f.Get("text"), Thread: f.Get("thread_ts"), Broadcast: f.Get("reply_broadcast"), TS: ts})
 		if method == "chat.postMessage" {
 			s.channels[f.Get("channel")] = append(s.channels[f.Get("channel")], Msg{User: Bot, BotID: "BBOT", Text: f.Get("text"), TS: ts, Thread: f.Get("thread_ts")})
 		}
-		answer(map[string]any{"ok": true, "channel": f.Get("channel"), "ts": ts, "message_ts": ts})
+		channel := f.Get("channel")
+		if person, ok := strings.CutPrefix(channel, "U"); ok {
+			channel = "D" + person
+		}
+		answer(map[string]any{"ok": true, "channel": channel, "ts": ts, "message_ts": ts})
 	case "files.info":
 		id := f.Get("file")
 		c := s.contents[id]
