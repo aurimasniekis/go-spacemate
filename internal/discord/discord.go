@@ -15,7 +15,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
@@ -34,6 +36,8 @@ const (
 type Client struct {
 	token, base, agent string
 	http               *http.Client
+	// slow is for uploads, which may take longer and have a deadline each.
+	slow *http.Client
 }
 
 // New returns a client. agent names the program, as Discord asks every bot to:
@@ -43,21 +47,24 @@ func New(token, base, agent string) *Client {
 	if base == "" {
 		base = api
 	}
-	return &Client{token: token, base: strings.TrimRight(base, "/"), agent: agent, http: &http.Client{Timeout: 30 * time.Second,
-		// The API does not redirect, and the token must not follow.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	// The API does not redirect, and the token must not follow.
+	stay := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Client{token: token, base: strings.TrimRight(base, "/"), agent: agent, http: &http.Client{Timeout: 30 * time.Second, CheckRedirect: stay}, slow: &http.Client{CheckRedirect: stay}}
 }
 
 // Codes of errors that say more than the status.
 const (
 	UnknownChannel  = 10003
 	UnknownMessage  = 10008
+	TooLarge        = 40005
 	MissingAccess   = 50001
 	CannotMessage   = 50007
 	NoPermission    = 50013
 	WrongChannel    = 50024
+	FileTooLarge    = 50045
 	ThreadExists    = 160004
 	TooManyThreads  = 160006
+	NoUploads       = 400001
 	unknownInternal = 0
 )
 
@@ -109,8 +116,13 @@ func (c *Client) do(ctx context.Context, method, path string, authorized bool, i
 			return err
 		}
 	}
+	return patiently(ctx, func() error { return c.once(ctx, method, path, authorized, body, out) })
+}
+
+// patiently repeats a call that Discord refused because it was too early.
+func patiently(ctx context.Context, call func() error) error {
 	for try := 1; ; try++ {
-		err := c.once(ctx, method, path, authorized, body, out)
+		err := call()
 		var e *Error
 		if !errors.As(err, &e) || e.Status != http.StatusTooManyRequests || e.After > patience || try >= maxRetries {
 			return err
@@ -129,14 +141,18 @@ func (c *Client) once(ctx context.Context, method, path string, authorized bool,
 	if err != nil {
 		return errors.New("the request to Discord is malformed") // the error has the address
 	}
-	req.Header.Set("User-Agent", c.agent)
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if authorized {
 		req.Header.Set("Authorization", "Bot "+c.token)
 	}
-	res, err := c.http.Do(req)
+	return c.send(c.http, req, out)
+}
+
+func (c *Client) send(with *http.Client, req *http.Request, out any) error {
+	req.Header.Set("User-Agent", c.agent)
+	res, err := with.Do(req)
 	if err != nil {
 		var at *url.Error
 		if errors.As(err, &at) {
@@ -235,6 +251,57 @@ func (c *Client) Message(ctx context.Context, channel, id string) (m Message, er
 // Post sends a message to a channel, thread or direct message.
 func (c *Client) Post(ctx context.Context, channel string, p Post) (m Message, err error) {
 	return m, c.do(ctx, http.MethodPost, "/channels/"+url.PathEscape(channel)+"/messages", true, p, &m)
+}
+
+// PostFiles is Post with files. It reads each from its start.
+func (c *Client) PostFiles(ctx context.Context, channel string, p Post, list []File) (m Message, err error) {
+	p.Attachments = []NewAttachment{}
+	for i, f := range list {
+		p.Attachments = append(p.Attachments, NewAttachment{ID: i, Name: f.Name})
+	}
+	said, err := json.Marshal(p)
+	if err != nil {
+		return m, err
+	}
+	return m, patiently(ctx, func() error {
+		for _, f := range list {
+			if _, err := f.Content.Seek(0, io.SeekStart); err != nil {
+				return err
+			}
+		}
+		body, in := io.Pipe()
+		form := multipart.NewWriter(in)
+		written := make(chan struct{})
+		go func() {
+			defer close(written)
+			_ = in.CloseWithError(writeFiles(form, said, list))
+		}()
+		// The files are the caller's again only when nothing reads them any more.
+		defer func() { _ = body.Close(); <-written }()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/channels/"+url.PathEscape(channel)+"/messages", body)
+		if err != nil {
+			return errors.New("the request to Discord is malformed") // the error has the address
+		}
+		req.Header.Set("Content-Type", form.FormDataContentType())
+		req.Header.Set("Authorization", "Bot "+c.token)
+		return c.send(c.slow, req, &m)
+	})
+}
+
+func writeFiles(form *multipart.Writer, said []byte, list []File) error {
+	part, err := form.CreatePart(textproto.MIMEHeader{"Content-Disposition": {`form-data; name="payload_json"`}, "Content-Type": {"application/json"}})
+	if err == nil {
+		_, err = part.Write(said)
+	}
+	for i, f := range list {
+		if err != nil {
+			return err
+		}
+		if part, err = form.CreateFormFile("files["+strconv.Itoa(i)+"]", f.Name); err == nil {
+			_, err = io.Copy(part, struct{ io.Reader }{f.Content})
+		}
+	}
+	return errors.Join(err, form.Close())
 }
 
 // StartThread starts a thread from a message. The thread has the ID of the

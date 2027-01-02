@@ -2,6 +2,7 @@ package discord
 
 import (
 	"cmp"
+	"io"
 	"strconv"
 	"time"
 )
@@ -265,6 +266,20 @@ type Post struct {
 	Nonce   string   `json:"nonce,omitempty"`
 	Enforce bool     `json:"enforce_nonce,omitempty"`
 	Reply   *ReplyTo `json:"message_reference,omitempty"`
+	// Attachments name what PostFiles sends; it sets them.
+	Attachments []NewAttachment `json:"attachments,omitempty"`
+}
+
+// NewAttachment describes a file of a Post. ID is its place among them.
+type NewAttachment struct {
+	ID   int    `json:"id"`
+	Name string `json:"filename"`
+}
+
+// File is a file to send.
+type File struct {
+	Name    string
+	Content io.ReadSeeker
 }
 
 // epoch is the first moment of an ID, in Unix milliseconds.

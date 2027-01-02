@@ -5,7 +5,9 @@ package discordtest
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -37,6 +39,8 @@ type Sent struct {
 	// Via is "post", "answer" or "follow"; the last two answer a command.
 	Via, Channel, ID string
 	discord.Post
+	// Files are the contents that came with it.
+	Files []string
 }
 
 type refusal struct {
@@ -91,6 +95,8 @@ type Server struct {
 	slow      chan struct{}
 	lag       map[string]time.Duration
 	held      map[string]chan struct{}
+	lost      map[string]int
+	noFiles   [2]int // the status and code that refuse files
 	contents  map[string]*content
 	fetched   map[string]int
 	leaked    []string
@@ -108,7 +114,7 @@ type Server struct {
 func New(tb testing.TB) *Server {
 	tb.Helper()
 	s := &Server{tb: tb, guilds: map[string]discord.Guild{}, channels: map[string]discord.Channel{}, messages: map[string][]discord.Message{}, reactions: map[string][]string{}, nonces: map[string]string{}, reads: true, left: 1000, reset: time.Hour,
-		refusals: map[string]*refusal{}, lag: map[string]time.Duration{}, held: map[string]chan struct{}{}, calls: map[string]int{}, pending: map[string]bool{}, flags: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{}, sessions: map[string]*session{}, beats: 40 * time.Second}
+		refusals: map[string]*refusal{}, lag: map[string]time.Duration{}, held: map[string]chan struct{}{}, lost: map[string]int{}, calls: map[string]int{}, pending: map[string]bool{}, flags: map[string]int{}, contents: map[string]*content{}, fetched: map[string]int{}, sessions: map[string]*session{}, beats: 40 * time.Second}
 	s.srv = httptest.NewServer(s)
 	tb.Cleanup(func() { s.Drop(0); s.srv.Close() })
 	return s
@@ -184,6 +190,13 @@ func (s *Server) Slow(call string, d time.Duration) {
 	defer s.lock()()
 	s.lag[call] = d
 }
+
+// FailFiles makes every message with files fail.
+func (s *Server) FailFiles(status, code int) { defer s.lock()(); s.noFiles = [2]int{status, code} }
+
+// Lose does the next such call, as in Fail, and breaks the connection before the
+// answer.
+func (s *Server) Lose(call string) { defer s.lock()(); s.lost[call]++ }
 
 // HoldCalls makes calls wait until release is called: a method and the end of
 // a path, as in Fail.
@@ -532,10 +545,14 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 type answer struct {
-	w http.ResponseWriter
+	w    http.ResponseWriter
+	lost bool
 }
 
 func (a answer) ok(v any) {
+	if a.lost {
+		panic(http.ErrAbortHandler)
+	}
 	a.w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(a.w).Encode(v)
 }
@@ -606,7 +623,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.lock()()
 	s.calls[call]++
-	a := answer{w}
+	a := answer{w: w}
+	for pattern := range s.lost {
+		if s.lost[pattern] > 0 && matches(call, pattern) {
+			s.lost[pattern]--
+			a.lost = true
+		}
+	}
 	if !strings.HasPrefix(r.Header.Get("User-Agent"), "DiscordBot (") {
 		s.tb.Errorf("%s without the name of the bot", r.Method)
 	}
@@ -682,6 +705,48 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+var errTooLarge = errors.New("too large") //nolint:gochecknoglobals // sentinel
+
+// body reads a new message and the contents of its files.
+func body(r *http.Request, post *discord.Post) (with []string, err error) {
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		return nil, json.NewDecoder(r.Body).Decode(post)
+	}
+	const most = 25 << 20
+	if err := r.ParseMultipartForm(most); err != nil { //nolint:gosec // only tests call this
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(r.FormValue("payload_json")), post); err != nil {
+		return nil, err
+	}
+	size := 0
+	for _, a := range post.Attachments {
+		f, h, err := r.FormFile(fmt.Sprintf("files[%d]", a.ID))
+		if err != nil || h.Filename != a.Name {
+			return nil, errors.Join(err, errors.New("a file without a name or a content"))
+		}
+		b, err := io.ReadAll(f)
+		if err != nil {
+			return nil, err
+		}
+		if size += len(b); len(b) > 20<<20 || size > most {
+			return nil, errTooLarge
+		}
+		with = append(with, string(b))
+	}
+	if len(with) > 10 {
+		return nil, errors.New("too many files")
+	}
+	return with, nil
+}
+
+func attached(url string, list []discord.NewAttachment) (out []discord.Attachment) {
+	for _, a := range list {
+		out = append(out, discord.Attachment{ID: fmt.Sprint(a.ID), Name: a.Name, URL: url + "/attachments/none"})
+	}
+	return out
+}
+
 // Direct is the channel of the direct messages with a user.
 func Direct(user string) string { return "9" + user }
 
@@ -755,7 +820,16 @@ func (s *Server) inChannel(a answer, r *http.Request, p []string) {
 		a.ok(s.channels[m.ID])
 	case r.Method == "POST" && p[2] == "messages":
 		var post discord.Post
-		if err := json.NewDecoder(r.Body).Decode(&post); err != nil || post.Content == "" || len([]rune(post.Content)) > 2000 || len(post.Nonce) > 25 {
+		with, err := body(r, &post)
+		if errors.Is(err, errTooLarge) {
+			a.refuse(http.StatusRequestEntityTooLarge, discord.TooLarge, 0)
+			return
+		}
+		if len(with) > 0 && s.noFiles[0] != 0 {
+			a.refuse(s.noFiles[0], s.noFiles[1], 0)
+			return
+		}
+		if err != nil || post.Content == "" && len(with) == 0 || len([]rune(post.Content)) > 2000 || len(post.Nonce) > 25 {
 			a.refuse(http.StatusBadRequest, 50035, 0)
 			return
 		}
@@ -770,11 +844,11 @@ func (s *Server) inChannel(a answer, r *http.Request, p []string) {
 			a.ok(m)
 			return
 		}
-		m := s.say(ch.ID, discord.Message{Author: discord.User{ID: Bot, Username: "spacemate", Bot: true}, Content: post.Content})
+		m := s.say(ch.ID, discord.Message{Author: discord.User{ID: Bot, Username: "spacemate", Bot: true}, Content: post.Content, Attachments: attached(s.srv.URL, post.Attachments)})
 		if post.Enforce {
 			s.nonces[post.Nonce] = m.ID
 		}
-		s.sent = append(s.sent, Sent{"post", ch.ID, m.ID, post})
+		s.sent = append(s.sent, Sent{"post", ch.ID, m.ID, post, with})
 		s.dispatch("MESSAGE_CREATE", s.seen(m, true)) // the bot hears itself too
 		a.ok(m)
 	default:
