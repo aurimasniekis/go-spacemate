@@ -1,10 +1,11 @@
 import * as React from 'react'
-import { Badge, Button, Card, Dialog, Field, Notice, RelativeTime, Skeleton, Text, Textarea } from '@aurimasniekis/ts-x-ui'
+import { Badge, Button, Card, Dialog, Field, Notice, RelativeTime, Skeleton, Text, Textarea, formatBytes } from '@aurimasniekis/ts-x-ui'
 import { errorMessage } from '@aurimasniekis/ts-x-ui/api'
 import { Markdown } from '@aurimasniekis/ts-x-ui/markdown'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Lock } from 'lucide-react'
 import { api, type Schemas } from '@/api'
+import { ShownFiles } from '@/files'
 import { changed, type TaskDetail } from './queries'
 import { OffBecause } from './task-form'
 import { useSenderMutation } from '@/sender'
@@ -24,7 +25,8 @@ function usePlace(task: TaskDetail, enabled = true) {
 export function Outcome({ task }: { task: TaskDetail }) {
   const [telling, setTelling] = React.useState(false)
   const releases = task.releases ?? []
-  if (!task.result && !releases.length) return null
+  const handed = task.handed_files ?? []
+  if (!task.result && !releases.length && !handed.length) return null
   return (
     <>
       {!!releases.length && (
@@ -67,8 +69,50 @@ export function Outcome({ task }: { task: TaskDetail }) {
           </div>
         </Card>
       )}
+      {!!handed.length && <HandedOver task={task} />}
       {telling && <ReleaseDialog task={task} onClose={() => setTelling(false)} />}
     </>
+  )
+}
+
+/** What an agent handed over for the requester. Only reviewers get it. */
+function HandedOver({ task }: { task: TaskDetail }) {
+  return (
+    <Card
+      title="Files from SpaceMan"
+      level={3}
+      actions={
+        <Badge>
+          <Lock className="size-3" aria-hidden="true" /> Only reviewers
+        </Badge>
+      }
+    >
+      <div className="grid grid-cols-1 gap-3">
+        <Text size="meta" tone="secondary">
+          The agents handed these over for the requester. The requester does not see them, and SpaceMate cannot send them on yet.
+        </Text>
+        <ul aria-label="Files from SpaceMan" className="grid grid-cols-1 gap-3">
+          {(task.handed_files ?? []).map((h, i) => (
+            <li key={h.file?.id ?? i} className="grid grid-cols-1 gap-1">
+              {/* Both are an agent's words, shown as plain text. */}
+              {h.caption && <Text className="wrap-anywhere">{h.caption}</Text>}
+              {h.file ? (
+                <ShownFiles of={`/tasks/${task.id}`} files={[h.file]} marked />
+              ) : (
+                <Text size="meta" className="wrap-anywhere">
+                  {h.name}, {formatBytes(h.size)}
+                </Text>
+              )}
+              {!h.file && (
+                <Text size="meta" tone="secondary">
+                  {h.state === 'refused' ? 'Not taken.' : 'Not fetched yet.'} {h.reason}
+                </Text>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
   )
 }
 

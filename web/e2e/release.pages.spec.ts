@@ -25,6 +25,7 @@ test('a reviewer releases a result, and only then the requester reads of it', as
   await expect(requester.getByText('Discussion and history')).toBeVisible()
   await expect(requester.getByText('capture.recent_labels')).toHaveCount(0)
   await expect(requester.getByText('Result from SpaceMan')).toHaveCount(0)
+  await expect(requester.getByText('Files from SpaceMan')).toHaveCount(0)
 
   await signIn(page, demo('mara'))
   await page.goto('/spaces/orbit/tasks/ORB-1')
@@ -33,6 +34,13 @@ test('a reviewer releases a result, and only then the requester reads of it', as
   await result.scrollIntoViewIfNeeded()
   await goodPage(page)
   await picture(page, `release-result-${info.project.name}`)
+  // What the agents handed over is there for reviewers, with its caption.
+  const handed = page.getByRole('list', { name: 'Files from SpaceMan' })
+  await expect(handed.getByText('The capture sheet with the last labels offered')).toBeVisible()
+  await handed.scrollIntoViewIfNeeded()
+  await expect(handed.getByRole('img', { name: 'labels in the sheet.png' })).toHaveJSProperty('complete', true)
+  await goodPage(page)
+  await picture(page, `release-handed-${info.project.name}`)
   await page.getByRole('button', { name: 'Tell the requester' }).click()
   const dialog = page.getByRole('dialog', { name: 'Tell the requester of ORB-1' })
   await expect(dialog.getByText('The task was not asked for in a chat.')).toBeVisible()

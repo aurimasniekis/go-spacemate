@@ -303,6 +303,13 @@ components:
           type:
             - array
             - "null"
+        handed_files:
+          description: Files an agent handed over in SpaceMan for the requester. Only reviewers in the web application get them.
+          items:
+            $ref: "#/components/schemas/BoardHanded"
+          type:
+            - array
+            - "null"
         history:
           items:
             $ref: "#/components/schemas/BoardEntry"
@@ -562,6 +569,39 @@ components:
         - author
         - body
         - created_at
+      type: object
+    BoardHanded:
+      additionalProperties: false
+      properties:
+        caption:
+          type: string
+        file:
+          $ref: "#/components/schemas/FilesFile"
+        handed_over_at:
+          format: date-time
+          type: string
+        name:
+          type: string
+        reason:
+          description: Why it is not here
+          type: string
+        size:
+          format: int64
+          type: integer
+        state:
+          description: "waiting: not fetched yet; stored: here; refused: not taken"
+          enum:
+            - waiting
+            - stored
+            - refused
+          type: string
+      required:
+        - name
+        - caption
+        - size
+        - handed_over_at
+        - state
+        - reason
       type: object
     BoardInput:
       additionalProperties: false
@@ -3438,7 +3478,7 @@ components:
           readOnly: true
           type: boolean
         inbox_token:
-          description: "API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one"
+          description: "API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own, attachment:write and attachment:read_own; leave out to keep the stored one"
           maxLength: 500
           type: string
           writeOnly: true
@@ -3703,6 +3743,9 @@ components:
       properties:
         configured:
           type: boolean
+        files_note:
+          description: "Why this SpaceMan hands over no files for requesters; empty: nothing known"
+          type: string
         inbox_error:
           description: "Empty: SpaceMan accepts the token for approved tasks"
           type: string
@@ -3713,6 +3756,7 @@ components:
         - configured
         - read_error
         - inbox_error
+        - files_note
       type: object
     SpacesDiscovered:
       additionalProperties: false

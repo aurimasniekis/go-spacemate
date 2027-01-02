@@ -17,7 +17,7 @@ type SpaceManValues struct {
 	ReadToken       string `json:"read_token,omitempty" writeOnly:"true" maxLength:"500" doc:"API token for discovery and knowledge: a viewer grant narrowed to space:read and memory:read; leave out to keep the stored one"`
 	ClearReadToken  bool   `json:"clear_read_token,omitempty" writeOnly:"true"`
 	HasReadToken    bool   `json:"has_read_token" required:"false" readOnly:"true"`
-	InboxToken      string `json:"inbox_token,omitempty" writeOnly:"true" maxLength:"500" doc:"API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one"`
+	InboxToken      string `json:"inbox_token,omitempty" writeOnly:"true" maxLength:"500" doc:"API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own, attachment:write and attachment:read_own; leave out to keep the stored one"`
 	ClearInboxToken bool   `json:"clear_inbox_token,omitempty" writeOnly:"true"`
 	HasInboxToken   bool   `json:"has_inbox_token" required:"false" readOnly:"true"`
 

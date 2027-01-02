@@ -66,6 +66,10 @@ A release is posted once. When SpaceMate cannot know whether it was, for example
 because the server stopped in the middle, it does not post again by itself. The
 managers of the space are notified, and a reviewer looks and decides.
 
+Agents can also hand files over for the requester. Reviewers find them on the
+task, and nobody else does: see
+[files for the requester](spaceman-integration.md#files-for-the-requester).
+
 ## Files
 
 The content of a task's files goes 90 days after the task was closed, or as set

@@ -173,11 +173,12 @@ type Service struct {
 	url    func() string // where the web application is
 	places Places
 	wake   chan struct{}
+	fetch  chan struct{} // wakes the fetching of handed-over files
 }
 
 // New returns the service. url gives the address of the web application.
 func New(st *store.Store, sp *spaces.Service, fl *files.Service, log *slog.Logger, url func() string) *Service {
-	return &Service{st: st, spaces: sp, files: fl, log: log, url: url, wake: make(chan struct{}, 1)}
+	return &Service{st: st, spaces: sp, files: fl, log: log, url: url, wake: make(chan struct{}, 1), fetch: make(chan struct{}, 1)}
 }
 
 // Link is the address of a task in the web application.
@@ -720,6 +721,8 @@ type Detail struct {
 	Submitted *DeliveryInfo `json:"submitted,omitempty"`
 	Result    *Result       `json:"result,omitempty" doc:"What the agents wrote at the end. Only reviewers in the web application get it, until they release something."`
 	Releases  []Release     `json:"releases" doc:"What the requester was told came of it"`
+	// Handed is left out for everybody but a reviewer, also when there is nothing.
+	Handed []Handed `json:"handed_files,omitempty" doc:"Files an agent handed over in SpaceMan for the requester. Only reviewers in the web application get them."`
 }
 
 // Detail returns a task with its history.
@@ -762,6 +765,9 @@ func (s *Service) Detail(ctx context.Context, sc spaces.Scope, ref string) (d De
 	}
 	if v.reviewer(sc) == nil {
 		if d.Result, err = result(ctx, q, v.ID); err != nil {
+			return d, err
+		}
+		if d.Handed, err = handed(ctx, q, v.ID); err != nil {
 			return d, err
 		}
 	}

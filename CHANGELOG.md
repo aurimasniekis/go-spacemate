@@ -4,6 +4,17 @@ This project follows [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+- Files that an agent hands over in SpaceMan for the requester are on the task,
+  for reviewers only. They cannot be sent to the requester yet. This needs
+  SpaceMan 0.1.35 or later; with an older one nothing changes, and Settings,
+  SpaceMan says so
+- The inbox token needs `attachment:read_own` for them. SpaceMan cannot add a
+  permission to a token, so make a new one: a new token does not see the items the
+  old one filed, so the progress of tasks already in SpaceMan becomes unknown.
+  Replace it while few tasks are open
+- The upgrade changes the database (migration 0010), after a snapshot into the
+  data directory. 0.3.0 can't open it afterwards
+
 ## 0.3.0 - 2026-12-31
 
 - In a Slack or Discord thread that SpaceMate takes part in, the only person

@@ -230,6 +230,59 @@ type InboxItem struct {
 	LinkedID      string    `json:"linked_id"`
 	CorrelationID string    `json:"correlation_id"`
 	ReceivedAt    time.Time `json:"received_at"`
+	// RequesterFiles are what an agent handed over for the linked task. Only
+	// InboxItem has them, from SpaceMan 0.1.35 on, and leaves out an empty list.
+	RequesterFiles []RequesterFile `json:"requester_files"`
+}
+
+// RequesterFile is a file handed over for whoever asked. Its name and caption
+// are untrusted.
+type RequesterFile struct {
+	AttachmentID string    `json:"attachment_id"`
+	Name         string    `json:"name"`
+	Size         int64     `json:"size"`
+	SHA256       string    `json:"sha256"`
+	Caption      string    `json:"caption"`
+	HandedOverAt time.Time `json:"handed_over_at"`
+}
+
+// Download writes the content of an attachment to w. A token with
+// attachment:read_own gets those handed over for its own items; 404 says that it
+// was taken back, or that the token may not. The address is made from the
+// settings and the IDs only, no redirect is followed, and ctx bounds the time.
+func (c *Client) Download(ctx context.Context, space, id string, w io.Writer) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/spaces/"+url.PathEscape(space)+"/attachments/"+url.PathEscape(id)+"/content", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	// As stored, or its size and hash would not be the announced ones.
+	req.Header.Set("Accept-Encoding", "identity")
+	slow := *c.http
+	slow.Timeout = 0
+	res, err := slow.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		e := &Error{Status: res.StatusCode}
+		if s, perr := time.ParseDuration(res.Header.Get("Retry-After") + "s"); perr == nil {
+			e.RetryAfter = s
+		}
+		return e
+	}
+	_, err = io.Copy(w, res.Body)
+	return err
+}
+
+// Version is the version of SpaceMan.
+func (c *Client) Version(ctx context.Context) (string, error) {
+	var out struct {
+		Version string `json:"version"`
+	}
+	err := c.do(ctx, http.MethodGet, "/system/info", nil, nil, nil, &out)
+	return out.Version, err
 }
 
 // NewInboxItem is what CreateInboxItem sends.

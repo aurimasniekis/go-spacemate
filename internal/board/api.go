@@ -57,7 +57,7 @@ func (s *Service) Module() modules.Module {
 		},
 		Routes:  []modules.Route{{Pattern: "GET /tasks/{id}/files/{file}", Rule: httpapi.Can(identity.TasksRead), Handler: http.HandlerFunc(s.download)}},
 		Jobs:    []scheduler.Job{{Name: "follow-tasks", Description: "Asks SpaceMan what became of delivered tasks.", Every: time.Minute, Run: s.Follow}},
-		Workers: []func(context.Context){s.Deliver},
+		Workers: []func(context.Context){s.Deliver, s.Fetch},
 	}
 }
 
@@ -79,13 +79,18 @@ func (s *Service) locate(ctx context.Context, ref string) (spaces.Scope, error) 
 func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 	ctx, ref := r.Context(), r.PathValue("id")
 	sc, err := s.locate(ctx, ref)
-	var t Task
+	var v view
 	if err == nil {
-		t, err = s.Get(ctx, sc, ref)
+		v, err = s.open(ctx, s.st.Read(), sc, ref)
 	}
 	var f files.File
 	if err == nil {
-		f, err = s.files.InTask(ctx, t.ID, r.PathValue("file"))
+		f, err = s.files.InTask(ctx, v.ID, r.PathValue("file"))
+		// What was handed over in SpaceMan is for reviewers; to anybody else
+		// there is no such file.
+		if apperr.CodeOf(err) == apperr.CodeNotFound && v.reviewer(sc) == nil {
+			f, err = s.files.HandedOver(ctx, v.ID, r.PathValue("file"))
+		}
 	}
 	if err != nil {
 		_ = apperr.WriteProblem(w, r, err)

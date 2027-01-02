@@ -4,8 +4,9 @@ SpaceMate does what these pages describe. This page is honest about the rest.
 
 ## Not there yet
 
-- **Files that agents made** stay in SpaceMan. Only the text of a result can be
-  released to the requester.
+- **Files that agents hand over** for the requester are shown to reviewers. They
+  cannot be released yet: only the text of a result can. A real SpaceMan has not
+  handed one over to SpaceMate yet.
 - **What the assistant can open** are pictures and plain text. It cannot look into
   PDFs, office documents, audio or video.
 - **Files of real workspaces.** Taking files from Slack, Telegram and Discord is

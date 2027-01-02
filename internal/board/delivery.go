@@ -593,6 +593,11 @@ func (s *Service) Follow(ctx context.Context) error {
 	}
 	for _, o := range list {
 		item, err := c.InboxItem(ctx, o.space, o.item)
+		if err == nil {
+			if err := s.listed(ctx, o.taskID, item.RequesterFiles); err != nil {
+				return err
+			}
+		}
 		var task *spaceman.Task
 		if err == nil && item.LinkedKind == "task" && item.LinkedID != "" {
 			var got spaceman.Task
@@ -613,7 +618,7 @@ func (s *Service) Follow(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return s.followClosed(ctx, c)
 }
 
 func (s *Service) followed(ctx context.Context, id, taskID string, item spaceman.InboxItem, task *spaceman.Task, state, why string, changed bool) error {

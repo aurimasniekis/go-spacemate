@@ -11,17 +11,20 @@ one is optional.
 | Token | Role | Narrowed to | Used for |
 | ----- | ---- | ----------- | -------- |
 | Reading | viewer | `space:read`, `memory:read` | listing spaces, and the documents you select |
-| Inbox | operator | `inbox:write`, `inbox:read_own`, `queue:read_own`, `attachment:write` | approved tasks with their files, and what became of them |
+| Inbox | operator | `inbox:write`, `inbox:read_own`, `queue:read_own`, `attachment:write`, `attachment:read_own` | approved tasks with their files, what became of them, and [files handed over for the requester](#files-for-the-requester) |
 | Asking, optional | operator | `inquiry:ask`, `inquiry:read_own` | [asking a project's space](inquiry-role.md#asking-the-project-s-space) |
 
 They must be different. What answers questions reads with the first one, and can
 only ask with the third, so it could not file work even if everything else
 failed. The page checks them, but not whether the inbox token has
-`attachment:write`: only a file can show that.
+`attachment:write` or `attachment:read_own`: only a file can show that. Do not
+add `queue:read` or `attachment:read`, which open the whole space.
 
-If SpaceMan lets you add a permission to the token you have, do that. A new token
-cannot see the items the old one made, so the progress of their tasks becomes
-unknown. When you must replace it, do it while few tasks are open.
+SpaceMan cannot add a permission to a token that exists, so a new permission
+needs a new token. A new token cannot see the items the old one made: the
+progress of their tasks becomes unknown, and no file handed over for them arrives
+any more. Files that are already here stay. Replace the token while few tasks are
+open, and let those finish first if you can.
 
 ## The token for asking
 
@@ -129,8 +132,35 @@ nobody knows that it was.
 
 SpaceMate also reads the result the agents wrote at the end of the task. Only
 reviewers see it, until one of them
-[tells the requester](task-lifecycle.md#what-came-of-it). Files that agents made
-stay in SpaceMan.
+[tells the requester](task-lifecycle.md#what-came-of-it).
+
+## Files for the requester
+
+An agent can hand a file over for whoever asked for a task. This needs SpaceMan
+0.1.35 or later and `attachment:read_own`. SpaceMate takes in exactly those
+files; others that agents made stay in SpaceMan. Only reviewers see them, with
+their captions, on the task. SpaceMate cannot send them on yet.
+
+- It looks when it asks what became of a task: every minute while the task is
+  open. After a task is done, for 30 days: every ten minutes when it has such
+  files, every hour when it has none. Later only tasks with files are looked at,
+  once a day, until 180 days after the delivery.
+- Each file is fetched once and checked against the size and hash SpaceMan gave.
+  The limits under Settings, Files hold as for uploads. The files that a space
+  hands over in 24 hours count against the limit for one person, and those of one
+  task against the limit for a task.
+- A file that SpaceMan takes back is deleted here too, when SpaceMate next looks.
+- The content is kept as long as that of other task files.
+
+| What happens | What SpaceMate does |
+| ------------ | ------------------- |
+| SpaceMan is older than 0.1.35 | nothing; Settings, SpaceMan says so |
+| `attachment:read_own` is missing | the task names the file and the permission, and SpaceMate tries again every hour |
+| SpaceMan cannot be reached | tries again, at most an hour apart |
+| A file is over a limit, or there is no room | the task names the file and the reason, and it is tried again every hour |
+| What arrives is not what was announced | not taken |
+
+A file that could not be fetched for 30 days is given up.
 
 ## When SpaceMan is down
 

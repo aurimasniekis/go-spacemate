@@ -2,6 +2,8 @@ package files
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"time"
@@ -225,6 +227,68 @@ func (s *Service) take(ctx context.Context, id string, get func(ctx context.Cont
 	if _, err := body.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	_, err = s.keep(ctx, id, by, name, n, body)
+	_, err = s.keep(ctx, origin{waiting: id}, by, name, n, body)
 	return err
 }
+
+// Import is a file that another system has, as it describes it.
+type Import struct {
+	Source string // which system
+	By     string // who pays for it with their limit
+	Name   string
+	Size   int64
+	SHA256 string
+}
+
+// ErrNotAsSaid says that what came is not what was described.
+var ErrNotAsSaid = errors.New("the content is not what was announced")
+
+// Import fetches a file with get, which writes its content, and stores it
+// under the same limits as an upload. use hangs it on what keeps it, in the same
+// transaction. ctx must have a deadline. The error is a *Refused when a limit
+// does not allow the file, and then get may not have been called.
+func (s *Service) Import(ctx context.Context, in Import, get func(ctx context.Context, w io.Writer) error, use func(tx *sqlitedb.Tx, id string) error) error {
+	cfg, err := settings.Files.Get(ctx, s.st.Read())
+	if err != nil {
+		return err
+	}
+	if in.Size > int64(cfg.FileMB)*mb {
+		return tooLarge(cfg)
+	}
+	// Asked first, so that nothing is fetched that could not be stored.
+	if err := room(ctx, s.st.Read(), cfg, in.By, in.Size, 0, time.Now()); err != nil {
+		return err
+	}
+	free, err := s.uploads.wait(ctx, in.Source, max(in.Size, mb))
+	if err != nil {
+		return err
+	}
+	defer free()
+	body, err := s.temporary()
+	if err != nil {
+		return err
+	}
+	defer discard(body)
+	sum := sha256.New()
+	w := &capped{w: io.MultiWriter(body, sum), left: in.Size}
+	err = get(ctx, w)
+	switch {
+	case w.over:
+		return ErrNotAsSaid
+	case err != nil:
+		return err
+	case w.left != 0 || hex.EncodeToString(sum.Sum(nil)) != in.SHA256:
+		return ErrNotAsSaid
+	}
+	if _, err := body.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	_, err = s.keep(ctx, origin{source: in.Source, use: use}, in.By, in.Name, in.Size, body)
+	return err
+}
+
+// TransferTime is how long fetching a file of size bytes may take.
+func TransferTime(size int64) time.Duration { return transferTime(size) }
+
+// CleanName makes a name that somebody else chose safe to show and to store.
+func CleanName(name string) string { return cleanName(name) }

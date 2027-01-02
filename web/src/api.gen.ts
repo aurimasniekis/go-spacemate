@@ -2536,6 +2536,8 @@ export interface components {
             /** Format: int64 */
             file_count: number;
             files: components["schemas"]["FilesFile"][] | null;
+            /** @description Files an agent handed over in SpaceMan for the requester. Only reviewers in the web application get them. */
+            handed_files?: components["schemas"]["BoardHanded"][] | null;
             history: components["schemas"]["BoardEntry"][] | null;
             id: string;
             key: string;
@@ -2622,6 +2624,22 @@ export interface components {
             id: string;
             /** @enum {string} */
             kind: "comment" | "question" | "activity";
+        };
+        BoardHanded: {
+            caption: string;
+            file?: components["schemas"]["FilesFile"];
+            /** Format: date-time */
+            handed_over_at: string;
+            name: string;
+            /** @description Why it is not here */
+            reason: string;
+            /** Format: int64 */
+            size: number;
+            /**
+             * @description waiting: not fetched yet; stored: here; refused: not taken
+             * @enum {string}
+             */
+            state: "waiting" | "stored" | "refused";
         };
         BoardInput: {
             acceptance_criteria?: string[] | null;
@@ -3830,7 +3848,7 @@ export interface components {
             readonly has_inbox_token?: boolean;
             readonly has_inquiry_token?: boolean;
             readonly has_read_token?: boolean;
-            /** @description API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own and attachment:write; leave out to keep the stored one */
+            /** @description API token for approved tasks: an operator grant narrowed to inbox:write, inbox:read_own, queue:read_own, attachment:write and attachment:read_own; leave out to keep the stored one */
             inbox_token?: string;
             /** @description API token for questions to a project's space: an operator grant narrowed to inquiry:ask and inquiry:read_own. Without one the assistant cannot ask. Leave out to keep the stored one */
             inquiry_token?: string;
@@ -3942,6 +3960,8 @@ export interface components {
         };
         SpacesConnectionStatus: {
             configured: boolean;
+            /** @description Why this SpaceMan hands over no files for requesters; empty: nothing known */
+            files_note: string;
             /** @description Empty: SpaceMan accepts the token for approved tasks */
             inbox_error: string;
             /** @description Empty: discovery and knowledge work */
