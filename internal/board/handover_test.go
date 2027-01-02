@@ -343,3 +343,37 @@ func TestHandedOverFilesAreCleanedUp(t *testing.T) {
 		t.Errorf("%+v", h)
 	}
 }
+
+// A task that nobody asked for in a chat has its files released on the task
+// only. Another revision of what was seen is not released.
+func TestReleaseFilesWithoutAChat(t *testing.T) {
+	w, correlation := working(t)
+	id := w.up.Hand(correlation, "a.txt", "first", "")
+	w.up.Triage(correlation, "done", "", "done")
+	w.follow()
+	w.fetch()
+	h := w.handed()["a.txt"]
+	other := w.user("vera", "viewer", w.orbit, "viewer")
+	if status, _ := w.content(other, h); status != 404 {
+		t.Errorf("before: %d", status)
+	}
+	task := w.get(w.admin, "ORB-1").ID
+	w.Release(w.admin, 409, task, "See the file.", 1, []board.Handed{h})
+	w.Release(w.admin, 200, task, "See the file.", 0, []board.Handed{h})
+	w.Release(w.admin, 409, task, "See the file.", 0, []board.Handed{h})
+	r := w.get(w.admin, "ORB-1").Releases[0]
+	if r.State != "not_posted" || len(r.Files) != 1 || r.Files[0].State != "not_posted" || r.Files[0].Reason == "" {
+		t.Errorf("released %+v", r)
+	}
+	if status, got := w.content(other, h); status != 200 || got != "first" {
+		t.Errorf("after: %d %q", status, got)
+	}
+	// Released, it stays although it is taken back.
+	w.up.TakeBack(id)
+	w.follow()
+	w.exec(`UPDATE task_handovers SET gone_at = 1`)
+	w.fetch()
+	if status, _ := w.content(other, h); status != 200 {
+		t.Errorf("taken back: %d", status)
+	}
+}

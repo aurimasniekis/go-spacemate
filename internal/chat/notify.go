@@ -16,6 +16,7 @@ import (
 	"github.com/aurimasniekis/go-x/ulid"
 
 	"github.com/aurimasniekis/go-spacemate/internal/board"
+	"github.com/aurimasniekis/go-spacemate/internal/files"
 	"github.com/aurimasniekis/go-spacemate/internal/settings"
 	"github.com/aurimasniekis/go-spacemate/internal/spaces"
 	"github.com/aurimasniekis/go-spacemate/internal/store"
@@ -45,7 +46,7 @@ func (s *Service) recorded(ctx context.Context, tx *sqlitedb.Tx, c store.Change)
 	switch c.Action {
 	case "create":
 		toReviewers = true
-	case "delivery_failed", "release_failed":
+	case "delivery_failed", "release_failed", "release_incomplete":
 		toReviewers = true
 	case "released": // the thread hears it from Post
 		toRequester = true
@@ -131,6 +132,8 @@ func (s *Service) words(ctx context.Context, tx *sqlitedb.Tx, action string, t b
 		return "SpaceMan may not have got " + name + ". Please look at it.", nil
 	case "release_failed":
 		return "The requester may not have been told what came of " + name + ". Please look at it.", nil
+	case "release_incomplete":
+		return "Not every file of what came of " + name + " could be posted. Please look at it.", nil
 	case "released":
 		return "There is a result of " + name, nil
 	case "information_requested":
@@ -322,10 +325,11 @@ func (s *Service) Place(ctx context.Context, q settings.Querier, t board.Task) (
 
 // releaseKey is how the keys of releases start. Such a message is never sent
 // again by itself when it may have been posted.
-const releaseKey = "release:"
+const releaseKey = board.ReleaseKey
 
-// Post says what came of a task where it was requested.
-func (s *Service) Post(ctx context.Context, tx *sqlitedb.Tx, t board.Task, key, markdown string) (done bool, err error) {
+// Post says what came of a task where it was requested. With files the key is a
+// board.ShareKey, and ShareAll sends it.
+func (s *Service) Post(ctx context.Context, tx *sqlitedb.Tx, t board.Task, key, markdown string, fileIDs []string) (done bool, err error) {
 	sp, err := s.spaces.Get(ctx, tx, t.SpaceID)
 	if err != nil {
 		return false, err
@@ -340,6 +344,15 @@ func (s *Service) Post(ctx context.Context, tx *sqlitedb.Tx, t board.Task, key, 
 	}
 	if err := saveMessage(ctx, tx, t.ConversationID(), "notice", Message{ID: key, AuthorName: "SpaceMate", Kind: Assistant, Text: body, At: tx.Now()}); err != nil {
 		return false, err
+	}
+	if len(fileIDs) > 0 {
+		var seq int64
+		if err := tx.QueryRowContext(ctx, `SELECT seq FROM conversation_messages WHERE conversation_id = ? AND external_id = ?`, t.ConversationID(), key).Scan(&seq); err != nil {
+			return false, err
+		}
+		if err := files.Show(ctx, tx, seq, fileIDs); err != nil {
+			return false, err
+		}
 	}
 	return true, s.st.Notify(ctx, tx, store.Change{Kind: "conversation", Action: "update", ID: t.ConversationID()})
 }

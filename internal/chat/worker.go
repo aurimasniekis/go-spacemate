@@ -629,7 +629,10 @@ func (s *Service) enqueue(ctx context.Context, tx *sqlitedb.Tx, o outgoing) erro
 	_, err = tx.ExecContext(ctx, `INSERT INTO outgoing_messages (id, seq, dedupe_key, platform, kind, conversation_id, task_id, destination, body, state, next_attempt_at, created_at)
 		VALUES (?, (SELECT coalesce(max(seq), 0) + 1 FROM outgoing_messages), ?, ?, ?, nullif(?, ''), nullif(?, ''), ?, ?, 'pending', ?, ?) ON CONFLICT (dedupe_key) DO NOTHING`,
 		id, o.Key, o.Platform, o.Kind, o.Conversation, o.TaskID, string(to), o.Body, tx.NowMillis(), tx.NowMillis())
-	tx.AfterCommit(func() { kick(s.wakeSender) })
+	tx.AfterCommit(func() {
+		kick(s.wakeSender)
+		kick(s.wakeShares)
+	})
 	return err
 }
 
@@ -653,7 +656,7 @@ func (s *Service) SendAll(ctx context.Context) {
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE outgoing_messages SET state = 'pending' WHERE state = 'sending'`)
+		_, err = tx.ExecContext(ctx, `UPDATE outgoing_messages SET state = 'pending' WHERE state = 'sending' AND dedupe_key NOT LIKE 'share:%'`)
 		return err
 	}); err != nil && ctx.Err() == nil {
 		s.log.Error("recover messages", "error", err)
@@ -677,20 +680,20 @@ func (s *Service) SendAll(ctx context.Context) {
 // nextSend is how long until a message is due again.
 func (s *Service) nextSend(ctx context.Context) time.Duration {
 	var at sql.NullInt64
-	if err := s.st.Read().QueryRowContext(ctx, `SELECT min(next_attempt_at) FROM outgoing_messages WHERE state = 'pending'`).Scan(&at); err != nil || !at.Valid {
+	if err := s.st.Read().QueryRowContext(ctx, `SELECT min(next_attempt_at) FROM outgoing_messages WHERE state = 'pending' AND dedupe_key NOT LIKE 'share:%'`).Scan(&at); err != nil || !at.Valid {
 		return idle
 	}
 	return min(idle, max(100*time.Millisecond, time.Until(sqlitedb.FromMillis(at.Int64))))
 }
 
 // SendNext sends the message that is due longest and reports whether there
-// was one.
+// was one. Releases with files are for ShareAll.
 func (s *Service) SendNext(ctx context.Context) (bool, error) {
 	var id, platform, to, body, conversation, key string
 	var attempts int
 	var created int64
 	err := s.st.Tx(ctx, "chat.take", func(tx *sqlitedb.Tx) error {
-		return tx.QueryRowContext(ctx, `UPDATE outgoing_messages SET state = 'sending', attempts = attempts + 1 WHERE id = (SELECT id FROM outgoing_messages WHERE state = 'pending' AND next_attempt_at <= ?
+		return tx.QueryRowContext(ctx, `UPDATE outgoing_messages SET state = 'sending', attempts = attempts + 1 WHERE id = (SELECT id FROM outgoing_messages WHERE state = 'pending' AND next_attempt_at <= ? AND dedupe_key NOT LIKE 'share:%'
 			ORDER BY seq LIMIT 1) RETURNING id, platform, destination, body, coalesce(conversation_id, ''), dedupe_key, attempts, created_at`, tx.NowMillis()).
 			Scan(&id, &platform, &to, &body, &conversation, &key, &attempts, &created)
 	})

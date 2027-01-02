@@ -361,6 +361,12 @@ func (s *Service) HandedOver(ctx context.Context, task, id string) (File, error)
 	return s.in(ctx, id, `EXISTS (SELECT 1 FROM task_handovers h WHERE h.file_id = files.id AND h.task_id = ? AND h.gone_at IS NULL)`, task)
 }
 
+// Released returns a file that a reviewer released to the requester of a task.
+// Who may see the task may see it.
+func (s *Service) Released(ctx context.Context, task, id string) (File, error) {
+	return s.in(ctx, id, `EXISTS (SELECT 1 FROM task_release_files x JOIN task_releases l ON l.id = x.release_id WHERE x.file_id = files.id AND x.state <> 'withheld' AND l.task_id = ?)`, task)
+}
+
 // Get returns a file by its ID, whatever it hangs on. The caller has checked
 // who asks.
 func Get(ctx context.Context, q settings.Querier, id string) (File, error) { return get(ctx, q, id) }
@@ -392,6 +398,17 @@ func OfConversation(ctx context.Context, q settings.Querier, conversation string
 		return struct{}{}, err
 	})
 	return out, err
+}
+
+// Show hangs files that are stored already on a message of SpaceMate, in this
+// order. The caller has checked that who reads the message may have them.
+func Show(ctx context.Context, tx *sqlitedb.Tx, message int64, ids []string) error {
+	for i, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO message_files (message, file_id, position) VALUES (?, ?, ?)`, message, id, i); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ToMessage hangs uploads on a new message, in this order. by is who writes it:
@@ -547,7 +564,7 @@ func scanID(r *sql.Rows) (id string, err error) { err = r.Scan(&id); return id, 
 // schema.
 //
 //nolint:gochecknoglobals // read-only
-var references = []string{"message_files", "task_files", "delivery_files", "task_handovers"}
+var references = []string{"message_files", "task_files", "delivery_files", "task_handovers", "task_release_files"}
 
 // batch is how many files one transaction deletes, so that others can write in
 // between.
@@ -579,12 +596,15 @@ func (s *Service) Retain(ctx context.Context, days int) error {
 	var err error
 	if days > 0 {
 		// A file that a message shows stays as long as the message.
-		// One handed over long after its task was closed counts from when it came.
+		// One handed over or released long after its task was closed counts from
+		// then.
 		before := time.Now().AddDate(0, 0, -days).UnixMilli()
-		_, err = s.remove(ctx, "files.retain", `(EXISTS (SELECT 1 FROM task_files r WHERE r.file_id = files.id) OR EXISTS (SELECT 1 FROM task_handovers r WHERE r.file_id = files.id))
+		_, err = s.remove(ctx, "files.retain", `(EXISTS (SELECT 1 FROM task_files r WHERE r.file_id = files.id) OR EXISTS (SELECT 1 FROM task_handovers r WHERE r.file_id = files.id) OR EXISTS (SELECT 1 FROM task_release_files r WHERE r.file_id = files.id))
 			AND NOT EXISTS (SELECT 1 FROM message_files r WHERE r.file_id = files.id)
 			AND NOT EXISTS (SELECT 1 FROM task_files r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND (t.closed_at IS NULL OR t.closed_at >= ?))
-			AND NOT EXISTS (SELECT 1 FROM task_handovers r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND (t.closed_at IS NULL OR t.closed_at >= ? OR files.created_at >= ?)) AND `+sent, before, before, before)
+			AND NOT EXISTS (SELECT 1 FROM task_handovers r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND (t.closed_at IS NULL OR t.closed_at >= ? OR files.created_at >= ?))
+			AND NOT EXISTS (SELECT 1 FROM task_release_files r JOIN task_releases l ON l.id = r.release_id JOIN tasks t ON t.id = l.task_id WHERE r.file_id = files.id AND (t.closed_at IS NULL OR t.closed_at >= ? OR l.created_at >= ?)) AND `+sent,
+			before, before, before, before, before)
 	}
 	for {
 		var n int64
@@ -599,11 +619,14 @@ func (s *Service) Retain(ctx context.Context, days int) error {
 }
 
 const (
-	// sent: no delivery to SpaceMan still needs the file.
-	sent = `NOT EXISTS (SELECT 1 FROM delivery_files r JOIN deliveries d ON d.id = r.delivery_id WHERE r.file_id = files.id AND d.state <> 'delivered')`
+	// sent: no delivery to SpaceMan and no release on its way still needs the file.
+	sent = `NOT EXISTS (SELECT 1 FROM delivery_files r JOIN deliveries d ON d.id = r.delivery_id WHERE r.file_id = files.id AND d.state <> 'delivered')
+		AND NOT EXISTS (SELECT 1 FROM task_release_files r JOIN task_releases l ON l.id = r.release_id JOIN outgoing_messages o ON o.dedupe_key = 'share:' || l.id || ':' || l.posts
+			WHERE r.file_id = files.id AND r.state IN ('waiting', 'sending') AND o.state IN ('pending', 'sending'))`
 	// cleanable is what an administrator may remove.
 	cleanable = `created_at < ? AND expires_at IS NULL AND NOT EXISTS (SELECT 1 FROM task_files r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND t.closed_at IS NULL)
-		AND NOT EXISTS (SELECT 1 FROM task_handovers r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND t.closed_at IS NULL) AND ` + sent
+		AND NOT EXISTS (SELECT 1 FROM task_handovers r JOIN tasks t ON t.id = r.task_id WHERE r.file_id = files.id AND t.closed_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM task_release_files r JOIN task_releases l ON l.id = r.release_id JOIN tasks t ON t.id = l.task_id WHERE r.file_id = files.id AND t.closed_at IS NULL) AND ` + sent
 )
 
 // remove deletes the content of the stored files that fit the condition where,

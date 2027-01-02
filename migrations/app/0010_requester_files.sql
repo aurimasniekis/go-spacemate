@@ -31,3 +31,28 @@ CREATE TABLE task_handovers (
 ) STRICT;
 CREATE INDEX task_handovers_file ON task_handovers (file_id);
 CREATE INDEX task_handovers_due ON task_handovers (state, next_attempt_at);
+
+-- The files a reviewer released to the requester, fixed by our ID and hash. Who
+-- may see the task sees them from then on, but not one that is withheld.
+--
+-- A release with files that is on its way is in outgoing_messages as
+-- share:<id>:<posts>. waiting: still to be posted; sending: in the request being
+-- made, so after a stop nobody knows; unclear: it may have been posted, and a
+-- person decides; failed: it was not; withheld: taken back in SpaceMan before it
+-- was sent; not_posted: there is no place for it. alone: it was refused together
+-- with others or with the text, and goes by itself. external_id is the ID the
+-- platform gave it: of an upload that is not shown yet, or of its message.
+CREATE TABLE task_release_files (
+    release_id  TEXT NOT NULL REFERENCES task_releases (id) ON DELETE CASCADE,
+    file_id     TEXT NOT NULL REFERENCES files (id),
+    position    INTEGER NOT NULL,
+    sha256      TEXT NOT NULL,
+    state       TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'posted', 'unclear', 'failed', 'withheld', 'not_posted')),
+    reason      TEXT NOT NULL DEFAULT '',
+    alone       INTEGER NOT NULL DEFAULT 0 CHECK (alone IN (0, 1)),
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    external_id TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (release_id, file_id)
+) STRICT;
+CREATE INDEX task_release_files_file ON task_release_files (file_id);
+CREATE INDEX task_release_files_external ON task_release_files (external_id) WHERE external_id <> '';
