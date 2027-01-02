@@ -34,7 +34,7 @@ function pictures(theme: string) {
     await page.getByRole('button', { name: 'Tell the requester' }).click()
     await expect(page.getByRole('dialog').getByText('The task was not asked for in a chat.')).toBeVisible()
     await shot(page, 'release')
-    await page.goto('/review?task=ORB-10')
+    await page.goto('/review?task=ORB-11')
     await expect(page.getByText('Which separator').first()).toBeVisible()
     await shot(page, 'review')
     await page.getByRole('button', { name: 'Approve and send' }).click()

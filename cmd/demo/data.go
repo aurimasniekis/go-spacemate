@@ -109,7 +109,7 @@ func fill(ctx context.Context, w *world, url, origin, hooks string) error {
 	if err := cmp.Or(admin.err, mara.err, tomas.err); err != nil {
 		return err
 	}
-	if err := talk(ctx, w, admin, tomas, orb); err != nil {
+	if err := talk(ctx, w, admin, mara, tomas, orb); err != nil {
 		return err
 	}
 
@@ -148,6 +148,11 @@ type task struct {
 func (p *person) propose(ctx context.Context, w *world, reviewer *person, space string, t proposal) error {
 	var out task
 	p.post("/spaces/"+space+"/tasks", object{"title": t.title, "description": t.text, "type": t.kind, "priority": t.priority, "labels": append([]string{}, t.labels...), "acceptance_criteria": append([]string{}, t.done...), "file_ids": p.attach(t.files...)}, &out)
+	return p.take(ctx, w, reviewer, out, t)
+}
+
+// take lets the reviewer take a proposed task as far as the demo wants it.
+func (p *person) take(ctx context.Context, w *world, reviewer *person, out task, t proposal) error {
 	seen := object{"revision": out.Revision, "version": out.Version, "comment": t.said}
 	path := "/tasks/" + out.ID
 	switch t.become {
@@ -200,7 +205,7 @@ func (p *person) propose(ctx context.Context, w *world, reviewer *person, space 
 }
 
 // talk has conversations on the web and one in a Slack channel.
-func talk(ctx context.Context, w *world, admin, tomas *person, orb string) error {
+func talk(ctx context.Context, w *world, admin, mara, tomas *person, orb string) error {
 	// Two questions to the project's space: one with its answer, and one that
 	// still waits. Before the other conversation, which stays the newest.
 	var answered, waiting struct{ ID string }
@@ -220,6 +225,39 @@ func talk(ctx context.Context, w *world, admin, tomas *person, orb string) error
 	tomas.post("/conversations", object{"space_id": orb, "text": "Ask the space whether we can schedule an export."}, &waiting)
 	if err := cmp.Or(tomas.err, tomas.answered(ctx, waiting.ID)); err != nil {
 		return err
+	}
+
+	// A task asked for in the web chat, done, with files to release into it.
+	// Finished before the next conversation, so that its notices do not make this
+	// the newest.
+	var printed struct{ ID string }
+	tomas.post("/conversations", object{"space_id": orb, "text": "Please propose a task: I want to print a list."}, &printed)
+	if err := cmp.Or(tomas.err, tomas.answered(ctx, printed.ID)); err != nil {
+		return err
+	}
+	var found struct{ Items []task }
+	mara.get("/tasks?q=Print+a+list", &found)
+	if mara.err != nil || len(found.Items) != 1 {
+		return cmp.Or(mara.err, errors.New("the task of the web chat was not proposed"))
+	}
+	var print task
+	mara.get("/tasks/"+found.Items[0].ID, &print)
+	if err := tomas.take(ctx, w, mara, print, proposal{become: "done", priority: "normal", result: "A list can be printed from its menu.", handed: []handed{
+		{attachment{"printed list.png", listPicture(5)}, "A list as it comes out of the printer"},
+		{attachment{"how to print.txt", []byte("1. Open the list.\n2. Choose Print in its menu.\n")}, "Steps to print one"},
+	}}); err != nil {
+		return err
+	}
+	admin.post("/jobs/follow-tasks/run", nil, nil)
+	if err := eventually(ctx, "the files of the task of the web chat", func() bool {
+		var got struct {
+			State  string
+			Handed []struct{ State string } `json:"handed_files"`
+		}
+		mara.get("/tasks/"+print.ID, &got)
+		return mara.err != nil || got.State == "done" && len(got.Handed) == 2 && got.Handed[0].State == "stored" && got.Handed[1].State == "stored"
+	}); err != nil {
+		return cmp.Or(mara.err, err)
 	}
 
 	var chat struct{ ID string }

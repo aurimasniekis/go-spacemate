@@ -53,6 +53,9 @@ const (
 	// keptHidden is how long the content of a file that was taken back stays, in
 	// case the answer that left it out was wrong.
 	keptHidden = 7 * 24 * time.Hour
+	// newRound is how long a file that was given up rests before it may be tried
+	// again.
+	newRound = 24 * time.Hour
 	// notNow is how long to wait when trying again at once cannot help.
 	notNow = time.Hour
 	// maxListed bounds what one answer can add; SpaceMan hands over 20 at most.
@@ -158,6 +161,8 @@ type handRow struct {
 	at, size                     int64
 	task, caption, sha256, state string
 	gone, here, missed, released bool
+	// again: it was given up after giveUp, and may have a new round of tries.
+	again bool
 }
 
 // changes compares the rows of a task with what SpaceMan lists for the task
@@ -167,12 +172,14 @@ type handRow struct {
 // its task.
 func changes(ctx context.Context, q querier, taskID, linked string, now map[string]spaceman.RequesterFile, takenBack map[spaceman.TakenBackFile]bool, complete bool) ([]handChange, error) {
 	rows, err := q.QueryContext(ctx, `SELECT h.attachment_id, h.handed_over_at, h.size, h.caption, h.sha256, h.state, h.gone_at IS NOT NULL, coalesce(f.state = 'stored', 0), h.upstream_task, h.missed,
-		EXISTS (SELECT 1 FROM task_release_files x WHERE x.file_id = h.file_id)
-		FROM task_handovers h LEFT JOIN files f ON f.id = h.file_id WHERE h.task_id = ?`, taskID)
+		EXISTS (SELECT 1 FROM task_release_files x WHERE x.file_id = h.file_id),
+		h.state = 'refused' AND h.attempts > 0 AND h.wrong <= ? AND h.seen_at <= ? AND h.next_attempt_at <= ?
+		FROM task_handovers h LEFT JOIN files f ON f.id = h.file_id WHERE h.task_id = ?`,
+		len(wrongWaits), time.Now().Add(-giveUp).UnixMilli(), time.Now().UnixMilli(), taskID)
 	had := map[string]handRow{}
 	ids, err := store.Collect(rows, err, func(r *sql.Rows) (id string, err error) {
 		var h handRow
-		err = r.Scan(&id, &h.at, &h.size, &h.caption, &h.sha256, &h.state, &h.gone, &h.here, &h.task, &h.missed, &h.released)
+		err = r.Scan(&id, &h.at, &h.size, &h.caption, &h.sha256, &h.state, &h.gone, &h.here, &h.task, &h.missed, &h.released, &h.again)
 		had[id] = h
 		return id, err
 	})
@@ -189,7 +196,7 @@ func changes(ctx context.Context, q querier, taskID, linked string, now map[stri
 		case said && (!h.gone || !h.released):
 			out = append(out, handChange{id: id, had: &h, takenBack: true})
 		case said:
-		case ok && (f.HandedOverAt.UnixMilli() > h.at || plain(f.Caption) != h.caption || f.TaskID != h.task || h.gone || h.missed):
+		case ok && (f.HandedOverAt.UnixMilli() > h.at || plain(f.Caption) != h.caption || f.TaskID != h.task || h.gone || h.missed || h.again):
 			out = append(out, handChange{id: id, is: &f, had: &h})
 		// After keptThere SpaceMan may have cleaned up: that it does not list a
 		// file then says nothing, and ours stays under our own retention.
@@ -227,9 +234,13 @@ func (s *Service) listed(ctx context.Context, l *look, taskID, itemID string, it
 			complete, unreadable = false, true
 		}
 	}
+	// What was taken back deletes, so only an answer whose list of files reads too
+	// is believed.
 	takenBack := map[spaceman.TakenBackFile]bool{}
-	for _, f := range item.TakenBack.Entries {
-		takenBack[f] = true
+	if list.Sent && !unreadable {
+		for _, f := range item.TakenBack.Entries {
+			takenBack[f] = true
+		}
 	}
 	// Nothing of the list is said: not even which task has one.
 	if unreadable && !l.warned {
@@ -283,6 +294,9 @@ func apply(ctx context.Context, tx *sqlitedb.Tx, taskID string, c handChange) er
 	if c.had != nil && (!anew || c.had.state == handStored && c.had.here && c.had.sha256 == f.SHA256 && c.had.size == f.Size) {
 		_, err := tx.ExecContext(ctx, `UPDATE task_handovers SET upstream_task = ?, caption = ?, handed_over_at = max(handed_over_at, ?), gone_at = NULL, missed = 0,
 			next_attempt_at = CASE WHEN gone_at IS NULL THEN next_attempt_at ELSE 0 END WHERE task_id = ? AND attachment_id = ?`, f.TaskID, plain(f.Caption), f.HandedOverAt.UnixMilli(), taskID, c.id)
+		if err == nil && c.had.again {
+			_, err = tx.ExecContext(ctx, `UPDATE task_handovers SET state = 'waiting', reason = '', next_attempt_at = 0 WHERE task_id = ? AND attachment_id = ?`, taskID, c.id)
+		}
 		return err
 	}
 	state, why, size := handWaiting, "", f.Size
@@ -452,7 +466,8 @@ func (s *Service) FetchNext(ctx context.Context) (bool, error) {
 	// Nothing there: only the next look can say whether it still is to be had.
 	missed := spaceman.Status(err) == http.StatusNotFound
 	if state == handWaiting && time.Since(w.seen) > giveUp {
-		state = handRefused
+		// If SpaceMan still lists it, it has one more try, but not before then.
+		state, wait = handRefused, newRound
 	}
 	// A file that was handed over anew meanwhile starts afresh: what failed was
 	// the download before that.

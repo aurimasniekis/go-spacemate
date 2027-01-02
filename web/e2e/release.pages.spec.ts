@@ -239,3 +239,77 @@ test('what became of each file is said to reviewers', async ({ page }, info) => 
   await goodPage(page)
   await picture(page, `release-states-${info.project.name}`)
 })
+
+test('after a refusal, what is ticked goes, without the refused file', async ({ page }, info) => {
+  await signIn(page, demo('mara'))
+  const { items } = (await (await page.request.get('/api/v1/tasks?q=ORB-1')).json()) as { items: { id: string; key: string }[] }
+  const { id } = items.find((t) => t.key === 'ORB-1')!
+  const task = (await (await page.request.get(`/api/v1/tasks/${id}`)).json()) as { handed_files: { file: { id: string; name: string } }[] }
+  const fileOf = (name: string) => task.handed_files.find((h) => h.file.name === name)!.file.id
+  const steps = fileOf('how to try it.txt')
+  const sent: { files: { id: string }[] }[] = []
+  await page.route(`**/api/v1/tasks/${id}/releases`, async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { id: 'thread', where: 'The thread in #orbit-dev in Slack.', reason: '', files: [] } })
+    const body = route.request().postDataJSON() as (typeof sent)[number]
+    sent.push(body)
+    if (sent.length > 1) return route.fulfill({ json: {} })
+    return route.fulfill({
+      status: 409,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({ title: 'Conflict', status: 409, code: 'conflict', detail: 'nothing was released: SpaceMan does not hand over “how to try it.txt” any more. Release without it', errors: [{ field: `body.files[${body.files.findIndex((f) => f.id === steps)}]`, message: 'taken_back' }] }),
+    })
+  })
+  await page.goto('/spaces/orbit/tasks/ORB-1')
+  await page.getByRole('button', { name: /^Tell the requester( more)?$/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Tell the requester of ORB-1' })
+  await expect(dialog.getByText('The thread in #orbit-dev in Slack.')).toBeVisible()
+  await dialog.getByLabel('What the requester reads').fill('It works now.')
+  const shot = dialog.getByRole('checkbox', { name: /labels in the sheet/ })
+  await shot.check()
+  await dialog.getByRole('checkbox', { name: /how to try it/ }).check()
+  await dialog.getByRole('checkbox', { name: /one page summary/ }).scrollIntoViewIfNeeded()
+  await dialog.getByRole('button', { name: 'Release', exact: true }).click()
+  // The refusal is brought into sight, and has the focus.
+  await expect(dialog.locator(':focus')).toContainText('It was not released')
+  await expect(dialog.getByText('It was not released')).toBeInViewport()
+  await goodPage(page)
+  await picture(page, `release-refusal-focus-${info.project.name}`)
+  await shot.uncheck()
+  await dialog.getByRole('checkbox', { name: /one page summary/ }).check()
+  await dialog.getByRole('button', { name: 'Release without it' }).click()
+  await expect(dialog).toBeHidden()
+  expect(sent[1]!.files.map((f) => f.id)).toEqual([fileOf('one page summary.pdf')])
+})
+
+test('a release for a task asked for in the web chat shows its files there', async ({ page, browser, baseURL }, info) => {
+  const other = await browser.newContext({ baseURL, reducedMotion: 'reduce', viewport: page.viewportSize() })
+  const requester = await other.newPage()
+  await signIn(requester, demo('tomas'))
+  await requester.goto('/conversations')
+  await requester.getByText(/I want to print a list/).first().click()
+  const talk = requester.getByRole('log', { name: 'Discussion' })
+  await expect(talk.getByText('A task was proposed here')).toBeVisible()
+  await expect(talk.getByRole('link', { name: 'how to print.txt' })).toHaveCount(0)
+
+  await signIn(page, demo('mara'))
+  await page.goto('/spaces/orbit/tasks/ORB-10')
+  await page.getByRole('button', { name: 'Tell the requester' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Tell the requester of ORB-10' })
+  await dialog.getByRole('checkbox', { name: /printed list/ }).check()
+  await dialog.getByRole('checkbox', { name: /how to print/ }).check()
+  await dialog.getByRole('button', { name: 'Release', exact: true }).click()
+  await expect(dialog).toBeHidden()
+
+  // The conversation is open all the while: it is not loaded again.
+  const picked = talk.getByRole('img', { name: 'printed list.png' })
+  await expect(picked).toHaveJSProperty('complete', true)
+  await expect(talk.getByRole('link', { name: 'how to print.txt' })).toBeVisible()
+  const download = requester.waitForEvent('download')
+  await talk.getByRole('link', { name: 'how to print.txt' }).click()
+  expect((await download).suggestedFilename()).toBe('how to print.txt')
+  await talk.getByRole('link', { name: 'how to print.txt' }).scrollIntoViewIfNeeded()
+  await goodPage(requester)
+  await picture(requester, `release-webchat-${info.project.name}`)
+  await lightToo(requester, `release-webchat-light-${info.project.name}`)
+  await other.close()
+})

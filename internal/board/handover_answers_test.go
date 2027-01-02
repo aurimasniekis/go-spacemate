@@ -344,3 +344,74 @@ func TestHandedOverFilesSmallPoints(t *testing.T) {
 		t.Errorf("handed over anew: %+v", h)
 	}
 }
+
+// A list of what was taken back deletes only beside a list of files that reads:
+// an answer that is half there is not believed.
+func TestTakenBackBesideNoListOfFiles(t *testing.T) {
+	for name, change := range map[string]func(map[string]any) any{
+		"missing":     without,
+		"null":        func(item map[string]any) any { item["requester_files"] = nil; return item },
+		"unreadable":  func(item map[string]any) any { item["requester_files"] = map[string]any{}; return item },
+		"a bad entry": func(item map[string]any) any { item["requester_files"] = []any{7}; return item },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, correlation := working(t)
+			w.up.SetVersion("0.1.36")
+			id := w.up.Hand(correlation, "a.bin", "a", "")
+			w.follow()
+			w.fetch()
+			h := w.handed()["a.bin"]
+			w.up.TakeBack(id)
+			w.up.Alter(change)
+			w.follow()
+			if w.gone(h.File.ID) {
+				t.Fatal("deleted")
+			}
+			w.up.Alter(nil)
+			w.follow()
+			if !w.gone(h.File.ID) {
+				t.Error("still here after a whole answer")
+			}
+		})
+	}
+}
+
+// A file that was given up has another try when SpaceMan lists it, at most once
+// a day.
+func TestGivenUpFileIsTriedAgain(t *testing.T) {
+	w, correlation := working(t)
+	w.up.GrantFiled(false)
+	w.up.Hand(correlation, "late.bin", "late", "")
+	w.follow()
+	w.fetch()
+	w.exec(`UPDATE task_handovers SET seen_at = seen_at - 31 * 86400000`)
+	w.follow()
+	w.retry()
+	refused := func(downloads int) {
+		t.Helper()
+		if h := w.handed()["late.bin"]; h.State != "refused" || w.up.Downloads() != downloads {
+			t.Fatalf("%+v, %d downloads, want %d", h, w.up.Downloads(), downloads)
+		}
+	}
+	refused(2)
+	// Listed all the time: nothing more until a day has passed.
+	for range 3 {
+		w.follow()
+		w.fetch()
+	}
+	refused(2)
+	day := func() { w.exec(`UPDATE task_handovers SET next_attempt_at = next_attempt_at - 86400000`) }
+	day()
+	for range 3 {
+		w.follow()
+		w.fetch()
+	}
+	refused(3)
+	day()
+	w.up.GrantFiled(true)
+	w.follow()
+	w.fetch()
+	if h := w.handed()["late.bin"]; h.State != "stored" || h.Reason != "" {
+		t.Errorf("after the permission: %+v", h)
+	}
+}

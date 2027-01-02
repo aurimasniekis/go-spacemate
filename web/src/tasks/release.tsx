@@ -230,7 +230,6 @@ function ReleaseDialog({ task, onClose }: { task: TaskDetail; onClose: () => voi
   const chosen = here.flatMap(({ file }) => (picked[file.id] ? [{ id: file.id, sha256: picked[file.id]!.sha256 }] : []))
   const lost = Object.entries(picked).filter(([id]) => !here.some((h) => h.file.id === id))
   const reasons = new Map(place.data?.files?.map((f) => [f.id, f.reason]))
-  const unfit = here.find((h) => picked[h.file.id] && reasons.get(h.file.id))
   const toggle = (id: string, to?: { name: string; sha256: string }) =>
     setPicked((now) => {
       const next = { ...now }
@@ -246,26 +245,33 @@ function ReleaseDialog({ task, onClose }: { task: TaskDetail; onClose: () => voi
     onError: () => void reload(),
   })
   const length = [...text.trim()].length
-  const off =
-    (task.releases?.length ?? 0) !== after
-      ? 'Somebody released something meanwhile. Copy your text if you need it, close this and read that first.'
-      : length > longest
-        ? `The text is too long: ${length.toLocaleString('en')} of ${longest.toLocaleString('en')} characters.`
-        : lost[0]
-          ? `“${lost[0][1].name}” is not there any more. Take it out of your choice.`
-          : unfit
-            ? `“${unfit.file.name}” cannot go there. Take it out of your choice.`
-            : ''
+  // Why the present choice, without these files, cannot be released.
+  const why = (without: string[]) => {
+    if ((task.releases?.length ?? 0) !== after) return 'Somebody released something meanwhile. Copy your text if you need it, close this and read that first.'
+    if (length > longest) return `The text is too long: ${length.toLocaleString('en')} of ${longest.toLocaleString('en')} characters.`
+    const gone = lost.find(([id]) => !without.includes(id))
+    if (gone) return `“${gone[1].name}” is not there any more. Take it out of your choice.`
+    const unfit = here.find((h) => picked[h.file.id] && !without.includes(h.file.id) && reasons.get(h.file.id))
+    return unfit ? `“${unfit.file.name}” cannot go there. Take it out of your choice.` : ''
+  }
+  const off = why([])
   // The files a refusal is about, named by their place in what was sent.
   const about = release.error instanceof ApiError ? release.error.fields.filter((f) => /^body\.files\[\d+\]$/.test(f.field)) : []
   const refused = about.flatMap((f) => release.variables?.[Number(f.field.slice('body.files['.length, -1))]?.id ?? [])
   const unchecked = about.some((f) => f.message === 'not_checked')
+  // What is ticked now, not what was sent: the screen says what goes.
+  const rest = chosen.filter((f) => !refused.includes(f.id))
   const without = () => {
-    const rest = (release.variables ?? []).filter((f) => !refused.includes(f.id))
     setPicked((now) => Object.fromEntries(Object.entries(now).filter(([id]) => !refused.includes(id))))
     release.mutate(rest, { onSuccess: onClose })
   }
   const ready = !off && !!length && !!place.data
+  const readyWithout = !why(refused) && !!length && !!place.data
+  // The refusal is above what was scrolled to: the focus takes the reader there.
+  const refusal = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    if (release.error) refusal.current?.focus()
+  }, [release.error])
   return (
     <Dialog open onOpenChange={(open) => !open && !release.isPending && onClose()}>
       <Dialog.Content
@@ -286,16 +292,18 @@ function ReleaseDialog({ task, onClose }: { task: TaskDetail; onClose: () => voi
       >
         <div className="grid grid-cols-1 gap-4">
           {release.isError && (
-            <Notice tone="danger" icon title="It was not released">
-              <div className="grid grid-cols-1 justify-items-start gap-2">
-                <p className="wrap-anywhere">{errorMessage(release.error)}</p>
-                {!!refused.length && (
-                  <Button size="sm" disabled={!length || !place.data || release.isPending} onClick={without}>
-                    {unchecked ? 'Release without files' : refused.length === 1 ? 'Release without it' : 'Release without them'}
-                  </Button>
-                )}
-              </div>
-            </Notice>
+            <div ref={refusal} tabIndex={-1}>
+              <Notice tone="danger" icon title="It was not released">
+                <div className="grid grid-cols-1 justify-items-start gap-2">
+                  <p className="wrap-anywhere">{errorMessage(release.error)}</p>
+                  {!!refused.length && (
+                    <Button size="sm" disabled={!readyWithout || release.isPending} onClick={without}>
+                      {unchecked && !rest.length ? 'Release without files' : refused.length === 1 ? 'Release without it' : 'Release without them'}
+                    </Button>
+                  )}
+                </div>
+              </Notice>
+            </div>
           )}
           {place.isError ? (
             <Notice tone="danger" icon title="Where it would be posted could not be loaded">

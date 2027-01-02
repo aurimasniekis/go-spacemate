@@ -152,7 +152,8 @@ the requester.
   hands over in 24 hours count against the limit for one person, and those of one
   task against the limit for a task.
 - A SpaceMan after 0.1.35 also lists what was taken back. SpaceMate deletes its
-  copy of such a file at its next look. It forgets that a file was taken back
+  copy of such a file at its next look, if the list of files in the same answer
+  can be read too. It forgets that a file was taken back
   after about a day, if nothing else uses it: after more than 30 days, when a
   task is only looked at every 12 hours, one that is missed stays as below.
 - A file that SpaceMan only no longer lists is hidden at the next look, kept for
@@ -181,7 +182,8 @@ the requester.
 | A file is over a limit, or there is no room | the task names the file and the reason, and it is tried again every hour |
 | What arrives is not what was announced | tried again, then not taken |
 
-A file that could not be fetched for 30 days is given up.
+A file that could not be fetched for 30 days is given up. While SpaceMan still
+lists it, or when it lists it again, it has one more try, at most once a day.
 
 ## When SpaceMan is down
 

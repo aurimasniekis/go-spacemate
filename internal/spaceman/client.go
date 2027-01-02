@@ -242,6 +242,8 @@ type InboxItem struct {
 // RequesterFiles is the list of an item, read on its own: what cannot be read
 // of it must not take the rest of the item with it.
 type RequesterFiles struct {
+	// Sent says that the answer has the field.
+	Sent  bool
 	Files []RequesterFile
 	// Unreadable says that the list, or an entry of it, could not be read, so
 	// Files may not be all.
@@ -253,10 +255,10 @@ type RequesterFiles struct {
 func (l *RequesterFiles) UnmarshalJSON(raw []byte) error {
 	var entries []json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil || entries == nil {
-		*l = RequesterFiles{Unreadable: true}
+		*l = RequesterFiles{Sent: true, Unreadable: true}
 		return nil //nolint:nilerr // the error is kept as Unreadable
 	}
-	*l = RequesterFiles{}
+	*l = RequesterFiles{Sent: true}
 	for _, e := range entries {
 		var f RequesterFile
 		// A null entry reads as nothing, without an error.
